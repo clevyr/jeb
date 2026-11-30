@@ -1,0 +1,2 @@
+{"v":1,"name":"job-hang","seed":24,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}}]}

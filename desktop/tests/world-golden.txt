@@ -1,0 +1,127 @@
+== 1 fresh
+tables=chronicle_day,import_log,job_state,local_name,migration_log,raw_day,raw_fact,townsfolk
+user_version=1
+migration_log=1@1780000000
+mode=600
+journal=wal
+== 6a reopen
+migration_log rows=1 at=1780000000
+== 7 rollback
+outcome=migrationFailed(1, injected failure after the schema)
+user_version after failure=0
+tables after failure=0
+later open=ready
+== 8 tooNew
+outcome=tooNew(99)
+user_version=99
+writes=rejected
+== 9 busy
+while open=busy
+after close=ready
+== 10 badHome
+relative=badHome
+old home=oldHome
+== 12 character once
+update character=character is written once
+last_seen update=ok
+== 13 local name
+empty=rejected
+33=rejected
+32=ok
+cascade=yes
+== 14 strict
+text into at=rejected
+int into at=ok
+== 2 mirror
+chronicle=2026-05-27|story.thread|pie|7
+import_log=story.json|imported|1|1780000000|0
+story.json in place=yes
+migrated dir=no
+== 3 moveAside
+import_log=a.json|imported|2|1780000000|1;b.json|imported|1|1780000000|1
+migrated=a.json,b.json,b.json.1
+b.json kept=older copy
+== 4 malformed
+import_log=gone.json|missing|0|1780000000|0;good.json|imported|1|1780000000|0;story.json|skipped|0|1780000000|0
+log=skipped story.json: not the expected story shape
+user_version=1
+step 91=story.json|skipped|0|1780000000|0
+== 5 crash
+child exit=1
+user_version after crash=0
+tables after crash=0
+file moved after crash=no
+second open=crash.json|imported|1|1780000000|1
+rows=2026-01-01|fixture|crash.json-0|0
+migrated mode=700
+== 6 idempotent
+rows=2026-01-01|fixture|m.json-0|0;2026-05-27|story.thread|pie|7
+import_log after reopen=m.json|imported|1|1780000000|1;story.json|imported|1|1780000000|0
+after half-done move=m.json|imported|1|1780000000|1;story.json|imported|1|1780000000|0
+== 16 backup
+result=done(world-20260528.db.lzma)
+mode=600
+dir mode=700
+backup user_version=1
+backup row=f1
+== 17 keep 2
+after three days=world-20260529.db.lzma,world-20260530.db.lzma
+same day again=world-20260529.db.lzma,world-20260530.db.lzma
+== 18 restore newest
+open=ready
+recovery=restored(2026-05-29)
+rows=new,old
+corrupt=world.db.corrupt-20260602-202640
+log=Jeb's world was restored from the backup of 2026-05-29
+== 19 fall back
+recovery=restored(2026-05-28)
+rows=old
+damaged backup kept=yes
+log=Jeb's world was restored from the backup of 2026-05-28
+== 20 fresh
+recovery=fresh
+user_version=1
+townsfolk=0
+log=Jeb's world could not be restored, so it starts fresh
+== 21 one corrupt set
+after two corruptions=world.db.corrupt-20260528-212640
+== 22 tooNew backup
+backup=failed
+backups dir=no
+== 23 not corruption
+outcome=cannotOpen
+recovery=none
+world.db identical=yes
+corrupt sets=world.db.corrupt-20200101-000000
+== 24 cannot move aside
+outcome=cannotOpen
+damaged file kept=yes
+corrupt sets=world.db.corrupt-20200101-000000
+== 11 thinning
+raw_fact=sim|presence|away|1
+raw_day=2026-04-18|sim|presence|away|2|5
+chronicle_day=2025-01-01|story.thread|pie|3;<now-400d>|sim.inbox||4
+thin again=unchanged
+later fold=3|15
+== 15a status ready
+{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":1,"skipped":[],"state":"ready","v":1}
+== 15b status after backup
+{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":1,"skipped":[],"state":"ready","v":1}
+== 15c status tooNew
+{"at":"2026-05-28T20:26:40Z","check":"ok","found":99,"import":"notStarted","importedAt":null,"lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":99,"skipped":[],"state":"tooNew","v":1}
+== 15d status restored
+{"at":"2026-05-30T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"restored","restoredFrom":"2026-05-28","schema":1,"skipped":[],"state":"ready","v":1}
+== 15e status busy
+no file
+== 25 record and jobs
+raw_fact=sim|presence|1780000000|away|nil|1;sim|inbox|1780000001|nil|mention|nil;sim|status|1780000002|ok|nil|nil
+job round trip=ok
+rejected=0
+== 25 tooNew
+rejected=2
+tables=0
+== 26 backupDue
+none=true
+today=false
++6d=false
++7d=true

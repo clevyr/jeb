@@ -111,7 +111,7 @@ final class Env {
     let logs = Locked<[String]>([])
     var serve: [String] = []
 
-    init(_ name: String, scenario: String, custom: [String: String] = [:], grants: Bool = true, manifest: Bool = true, systemClock: Bool = false, marker: Bool = true) {
+    init(_ name: String, scenario: String, custom: [String: String] = [:], grants: Bool = true, manifest: Bool = true, systemClock: Bool = false, marker: Bool = true, sink: RawFactSink? = nil, jobs: Any? = nil) {
         dir = workDir + "/" + name
         root = dir + "/root"
         home = dir + "/home"
@@ -131,6 +131,7 @@ final class Env {
             var e = m["exec"] as? [String: Any] ?? [:]
             e["serve"] = serve
             m["exec"] = e
+            if let jobs = jobs { m["jobs"] = jobs }
             try? JSONSerialization.data(withJSONObject: m).write(to: URL(fileURLWithPath: sim + "/plugin.json"))
         }
         if grants {
@@ -139,7 +140,7 @@ final class Env {
         }
         if marker { fm.createFile(atPath: pdir + "/enabled", contents: Data()) }
         let c: HostClock = systemClock ? SystemClock() : clock
-        host = ConnectorHost(root: root, home: home, clock: c)
+        host = ConnectorHost(root: root, home: home, clock: c, facts: sink)
         let pubs = self.pubs, logs = self.logs, clock = self.clock
         host.onPublish = { r in pubs.update { $0.append((clock.nowMs, r)) } }
         host.log = { l in logs.update { $0.append(l) } }
@@ -278,6 +279,8 @@ check("U6 manifest: not an object is bad_json", { if case .failure(let e) = Plug
 check("U6 manifest: manifestVersion 2", problem { $0["manifestVersion"] = 2 }, "manifest_version")
 check("U6 manifest: kind", problem { $0["kind"] = "theme" }, "kind")
 check("U6 manifest: id with a capital", problem { $0["id"] = "Com.Jeb" }, "id")
+check("U6 manifest: the id jeb is reserved for the built-in backup", problem { $0["id"] = "jeb" }, "id")
+check("U6 manifest: an id that only starts with jeb is fine", problem { $0["id"] = "jeb.x" }, "ok")
 check("U6 manifest: empty id", problem { $0["id"] = "" }, "id")
 check("U6 manifest: id of 65 chars", problem { $0["id"] = String(repeating: "a", count: 65) }, "id")
 check("U6 manifest: empty name", problem { $0["name"] = "" }, "name")
@@ -292,6 +295,58 @@ check("U6 manifest: eventsPerMinute above 30", problem { nested(&$0, "limits") {
 check("U6 manifest: maxLineBytes 0", problem { nested(&$0, "limits") { $0["maxLineBytes"] = 0 } }, "limits")
 check("U6 manifest: no limits means the defaults", { switch PluginManifest.parse(manifestData { $0["limits"] = nil }, dir: "/p") { case .success(let m): return "\(m.eventsPerMinute)/\(m.maxLineBytes)"; case .failure: return "fail" } }(), "30/16384")
 check("U6 grants: strict shape", "\(GrantFile.parse(Data("{\"v\":1,\"emits\":[\"a@1\"],\"accepts\":[]}".utf8))?.emits ?? [])/\(GrantFile.parse(Data("{\"v\":2,\"emits\":[],\"accepts\":[]}".utf8)) == nil)/\(GrantFile.parse(Data("{\"v\":1,\"emits\":[],\"accepts\":[],\"x\":1}".utf8)) == nil)", "[\"a@1\"]/true/true")
+
+// MARK: - J1 to J7: the jobs block (3.14)
+
+func jobObj(id: String = "presence", every: Any = "1h", argv: Any = ["job", "presence"], timeout: Any = "20s") -> [String: Any] {
+    ["id": id, "every": every, "argv": argv, "timeout": timeout]
+}
+func jobsOf(_ jobs: Any?) -> (jobs: [JobSpec], rejected: String) {
+    switch PluginManifest.parse(manifestData { $0["jobs"] = jobs }, dir: "/p") {
+    case .success(let m): return (m.jobs, m.jobsRejected?.rawValue ?? "-")
+    case .failure(let e): return ([], "manifest:\(e.rawValue)")
+    }
+}
+func jr(_ jobs: Any?) -> String { let r = jobsOf(jobs); return "\(r.jobs.count)/\(r.rejected)" }
+
+check("J1 jobs: absent gives none and no reason", { switch PluginManifest.parse(manifestData { $0["jobs"] = nil }, dir: "/p") { case .success(let m): return "\(m.jobs.count)/\(m.jobsRejected == nil)"; case .failure: return "fail" } }(), "0/true")
+check("J1 jobs: an empty array is none and no reason", jr([Any]()), "0/-")
+check("J1 jobs: not an array", jr("x"), "0/not_array")
+check("J2 jobs: one valid job parsed exactly", { jobsOf([jobObj(every: "7d", timeout: "2m")]).jobs == [JobSpec(id: "presence", every: 604800, argv: ["job", "presence"], timeout: 120)] ? "exact" : "differs" }(), "exact")
+check("J3 jobs: four are fine", jr((1...4).map { jobObj(id: "j\($0)") }), "4/-")
+check("J3 jobs: five are too many", jr((1...5).map { jobObj(id: "j\($0)") }), "0/too_many")
+check("J4 every: 59m is too short", jr([jobObj(every: "59m")]), "0/every_too_short")
+check("J4 every: 3599s is too short", jr([jobObj(every: "3599s")]), "0/every_too_short")
+check("J4 every: 1h is fine", jobsOf([jobObj(every: "1h")]).jobs.first.map { "\($0.every)" } ?? "none", "3600.0")
+check("J4 every: 60m is fine", jr([jobObj(every: "60m")]), "1/-")
+check("J4 every: 365d is fine, 366d is not", "\(jr([jobObj(every: "365d")]))|\(jr([jobObj(every: "366d")]))", "1/-|0/bad_every")
+for bad in ["1.5h", "01h", "+1h", "1 h", "1w", "", "h", "0h", "-1h", "1H"] {
+    check("J4 every: \"\(bad)\" is bad", jr([jobObj(every: bad)]), "0/bad_every")
+}
+check("J4 every: a number is bad", jr([jobObj(every: 3600)]), "0/bad_every")
+check("J5 timeout: 0s", jr([jobObj(timeout: "0s")]), "0/bad_timeout")
+check("J5 timeout: 121s", jr([jobObj(timeout: "121s")]), "0/bad_timeout")
+check("J5 timeout: 3m", jr([jobObj(timeout: "3m")]), "0/bad_timeout")
+check("J5 timeout: 120s", jr([jobObj(timeout: "120s")]), "1/-")
+check("J5 timeout: 1s", jr([jobObj(timeout: "1s")]), "1/-")
+check("J5 timeout: 2m is 120 s", jobsOf([jobObj(timeout: "2m")]).jobs.first.map { "\($0.timeout)" } ?? "none", "120.0")
+check("J6 id: 32 chars is fine", jr([jobObj(id: String(repeating: "a", count: 32))]), "1/-")
+check("J6 id: digits and hyphen are fine", jr([jobObj(id: "a-1")]), "1/-")
+for (n, id) in [("uppercase", "Presence"), ("33 chars", String(repeating: "a", count: 33)), ("empty", ""), ("underscore", "a_b"), ("dot", "a.b")] {
+    check("J6 id: \(n)", jr([jobObj(id: id)]), "0/bad_id")
+}
+check("J6 id: duplicate", jr([jobObj(id: "a"), jobObj(id: "a")]), "0/duplicate_id")
+check("J7 argv: empty array", jr([jobObj(argv: [String]())]), "0/bad_argv")
+check("J7 argv: 8 entries are fine", jr([jobObj(argv: Array(repeating: "a", count: 8))]), "1/-")
+check("J7 argv: 9 entries", jr([jobObj(argv: Array(repeating: "a", count: 9))]), "0/bad_argv")
+check("J7 argv: an empty string", jr([jobObj(argv: [""])]), "0/bad_argv")
+check("J7 argv: a space", jr([jobObj(argv: ["a b"])]), "0/bad_argv")
+check("J7 argv: 64 bytes fine, 65 not", "\(jr([jobObj(argv: [String(repeating: "a", count: 64)])]))|\(jr([jobObj(argv: [String(repeating: "a", count: 65)])]))", "1/-|0/bad_argv")
+check("J7 argv: non-ASCII", jr([jobObj(argv: ["caf\u{e9}"])]), "0/bad_argv")
+check("J7 argv: a control byte", jr([jobObj(argv: ["a\tb"])]), "0/bad_argv")
+check("J7 argv: not strings", jr([jobObj(argv: [1])]), "0/bad_argv")
+check("J7 argv: missing", jr([["id": "a", "every": "1h", "timeout": "5s"]]), "0/bad_argv")
+check("J7 job: an unknown key", jr([{ var j = jobObj(); j["extra"] = 1; return j }()]), "0/unknown_key")
 
 // MARK: - U7: negotiation
 
@@ -659,6 +714,7 @@ do {
     let e = Env("i19", scenario: "quiet-day")
     e.host.rescan()
     e.waitConnected("I19")
+    check("R7 version(of:) gives an enabled plugin's manifest version, nil for an unknown one", "\(e.host.version(of: simId) != nil)/\(e.host.version(of: "nope") == nil)", "true/true")
     try? fm.removeItem(atPath: e.pdir + "/enabled")
     e.host.rescan()
     waitFor("I19 stopped") { e.rep?.host == .stopped && e.host.childCount == 0 }
@@ -717,6 +773,186 @@ do {
     e.finish()
     e.host.retry(id: simId)
     check("I23 retry after stopAll spawns nothing", "\(e.host.childCount)/\(e.spawns)", "0/1")
+}
+
+// MARK: - F1 to F4: accepted events become raw facts
+
+final class FakeSink: RawFactSink {
+    private let box = Locked<[RawFact]>([])
+    func record(_ fact: RawFact) { box.update { $0.append(fact) } }
+    var facts: [RawFact] { box.get() }
+}
+func fmt(_ f: RawFact) -> String { "\(f.plugin)|\(f.kind)|\(Int64(f.at.timeIntervalSince1970 * 1000))|\(f.e1 ?? "-")|\(f.e2 ?? "-")|\(f.n.map(String.init) ?? "-")" }
+
+do {
+    let t: Int64 = 1_234_567
+    let map = { (d: DomainEvent) in ConnectorHost.rawFacts(plugin: "p", d, atMs: t).map(fmt).joined(separator: ",") }
+    check("F1 status", map(.status(.rateLimited, retryAfterS: 30)), "p|status|\(t)|rate_limited|-|30")
+    check("F1 presence", map(.presence(.meeting, untilMin: 45)), "p|presence|\(t)|meeting|-|45")
+    check("F1 presence none", map(.presence(.noStatus, untilMin: 0)), "p|presence|\(t)|none|-|0")
+    check("F1 inbox", map(.inbox(letters: 4, mentions: 2)), "p|inbox.letters|\(t)|-|-|4,p|inbox.mentions|\(t)|-|-|2")
+    check("F1 post result carries no ref", map(.postResult(ref: PostRef(value: 0xdeadbeef), outcome: .notInChannel)), "p|post_result|\(t)|not_in_channel|-|-")
+}
+
+do {
+    let sink = FakeSink()
+    let e = Env("f2", scenario: "in-a-meeting", sink: sink)
+    e.host.rescan()
+    waitFor("F2 presence fact recorded") { sink.facts.count == 2 }
+    check("F2 facts in order", sink.facts.map(fmt).joined(separator: ","), "\(simId)|status|\(e.t0)|connected|-|0,\(simId)|presence|\(e.t0)|meeting|-|45")
+    e.finish()
+    let r = FakeSink()
+    let b = Env("f2b", scenario: "hostile-seq", sink: r)
+    b.host.rescan()
+    waitFor("F2 parked") { b.rep?.host == .parked }
+    check("F2 only the accepted event produced facts (inbox: letters and mentions)", "\(r.facts.map { $0.kind }.joined(separator: ","))/\(b.rep?.dropped[.seqRegressed] ?? -1)", "inbox.letters,inbox.mentions/20")
+    b.finish()
+    let h = FakeSink()
+    let n = Env("f2c", scenario: "new-townsfolk", sink: h)
+    n.host.rescan()
+    waitFor("F2 unknown type dropped") { n.rep?.dropped[.unknownType] == 1 }
+    check("F2 a rejected event yields no fact", h.facts.map(fmt).joined(separator: ","), "\(simId)|status|\(n.t0)|connected|-|0")
+    n.finish()
+}
+
+do {
+    let e = Env("f3", scenario: "busy-morning")
+    e.host.rescan()
+    waitFor("F3 last letters") { e.rep?.snapshot.state == .connected && e.rep?.snapshot.letters == 4 }
+    check("F3 nil sink: same snapshot as I4", "\(e.rep?.snapshot.letters ?? -1)/\(e.rep?.dropped.values.reduce(0, +) ?? -1)", "4/0")
+    e.finish()
+}
+
+do {
+    let sink = FakeSink()
+    let e = Env("f4", scenario: "quiet-day", sink: sink)
+    e.host.rescan()
+    e.waitConnected("F4")
+    e.clock.advance(ms: 60_000)
+    waitFor("F4 the ping reaches the plugin") { e.received.contains("\"method\":\"ping\"") }
+    e.clock.advance(ms: 1)
+    check("F4 handshake and ping/pong add no facts beyond the one status", sink.facts.map(fmt).joined(separator: ","), "\(simId)|status|\(e.t0)|connected|-|0")
+    e.finish()
+}
+
+// MARK: - J8: a bad jobs block does not stop serve
+
+do {
+    let e = Env("j8", scenario: "quiet-day", jobs: [jobObj(id: "ok1"), jobObj(id: "ok2", every: "59m"), jobObj(id: "ok3")])
+    e.host.rescan()
+    e.waitConnected("J8")
+    let m = PluginManifest.parse(fm.contents(atPath: e.root + "/sim/plugin.json") ?? Data(), dir: e.root + "/sim")
+    check("J8 one bad job drops them all and sets the reason", { if case .success(let x) = m { return "\(x.jobs.count)/\(x.jobsRejected?.rawValue ?? "nil")" }; return "fail" }(), "0/every_too_short")
+    check("J8 the plugin still serves", "\(e.rep?.snapshot.state == .connected)/\(e.rep?.lastError?.rawValue ?? "nil")", "true/nil")
+    e.finish()
+}
+
+// MARK: - R1 to R8: background jobs (3.14)
+
+func startJob(_ e: Env, _ job: String) -> Locked<JobOutcome?> {
+    let box = Locked<JobOutcome?>(nil)
+    e.host.runJob(plugin: simId, job: job) { box.set($0) }
+    return box
+}
+func runJobSync(_ e: Env, _ job: String, _ name: String) -> String {
+    let box = startJob(e, job)
+    waitFor(name) { box.get() != nil }
+    return box.get()?.rawValue ?? "nil"
+}
+func gone(_ pid: Int32) -> Bool { kill(pid, 0) == -1 && errno == ESRCH }
+
+do {
+    let sink = FakeSink()
+    let e = Env("r1", scenario: "quiet-day", sink: sink)
+    e.host.rescan()
+    e.waitConnected("R1")
+    let servePid = e.host.pid(id: simId)
+    let before = sink.facts.count
+    check("R1 job-ok ends ok", runJobSync(e, "ok", "R1 outcome"), "ok")
+    check("R1 the job's two events became facts through the sink", sink.facts.dropFirst(before).map { "\($0.plugin)|\($0.kind)|\($0.e1 ?? "-")|\($0.n.map(String.init) ?? "-")" }.joined(separator: ","),
+          "\(simId)|status|connected|0,\(simId)|presence|meeting|30")
+    check("R1 the serve connection is untouched", "\(e.rep?.snapshot.state == .connected)/\(e.rep?.host == nil)/\(e.rep?.restarts ?? -1)/\(e.host.pid(id: simId) == servePid)", "true/true/0/true")
+    check("R1 the job left no child", "\(e.host.childCount)/\(e.host.jobPid(plugin: simId) == nil)", "1/true")
+    e.finish()
+}
+
+do {
+    let e = Env("r2", scenario: "quiet-day")
+    e.host.rescan()
+    e.waitConnected("R2")
+    check("R2 job-fail (exit 3) ends failed", runJobSync(e, "fail", "R2 outcome"), "failed")
+    e.finish()
+}
+
+do {
+    let e = Env("r3", scenario: "quiet-day")
+    e.host.rescan()
+    e.waitConnected("R3")
+    check("R3 job-crash (killed by a signal) ends crashed", runJobSync(e, "crash", "R3 outcome"), "crashed")
+    e.finish()
+}
+
+do {
+    let e = Env("r4", scenario: "quiet-day")
+    e.host.rescan()
+    e.waitConnected("R4")
+    let box = startJob(e, "hang")
+    waitFor("R4 job spawned") { e.host.jobPid(plugin: simId) != nil }
+    let pid = e.host.jobPid(plugin: simId) ?? 0
+    check("R4 still running before the timeout", "\(box.get() == nil)", "true")
+    e.clock.advance(ms: 2000)
+    waitFor("R4 outcome") { box.get() != nil }
+    check("R4 job-hang overruns its 2 s timeout: timedOut", box.get()?.rawValue ?? "nil", "timedOut")
+    waitFor("R4 child gone") { e.host.jobPid(plugin: simId) == nil && gone(pid) }
+    check("R4 no leftover child but the serve one", "\(e.host.childCount)", "1")
+    e.finish()
+}
+
+do {
+    let e = Env("r5", scenario: "quiet-day")
+    e.host.rescan()
+    e.waitConnected("R5")
+    var outcomes: [String] = []
+    for i in 1...5 { outcomes.append(runJobSync(e, "crash", "R5 crash \(i)")) }
+    check("R5 five crashes in a row", outcomes.joined(separator: ","), "crashed,crashed,crashed,crashed,crashed")
+    check("R5 the host never parks jobs itself: the sixth run still runs", runJobSync(e, "ok", "R5 sixth"), "ok")
+    check("R5 serve stays connected", "\(e.rep?.snapshot.state == .connected)/\(e.rep?.host == nil)/\(e.rep?.restarts ?? -1)", "true/true/0")
+    e.finish()
+}
+
+do {
+    let e = Env("r6", scenario: "quiet-day")
+    e.host.rescan()
+    e.waitConnected("R6")
+    check("R6 an unknown job is skipped", runJobSync(e, "nope", "R6 unknown"), "skipped")
+    e.finish()
+    let off = Env("r6b", scenario: "quiet-day", marker: false)
+    check("R6 a plugin that is not enabled is skipped", runJobSync(off, "ok", "R6 disabled"), "skipped")
+    check("R6 and nothing was spawned", "\(off.host.childCount)/\(exists(off.data + "/events.log"))", "0/false")
+}
+
+do {
+    let e = Env("r7", scenario: "quiet-day")
+    check("R7 jobs() lists the simulator's jobs", e.host.jobs().map { "\($0.plugin):\($0.spec.id):\($0.spec.argv.joined(separator: " ")):\(Int($0.spec.timeout))" }.joined(separator: ","),
+          "\(simId):ok:job ok:10,\(simId):fail:job fail:10,\(simId):crash:job crash:10,\(simId):hang:job hang:2")
+    check("R7 serve and job runners share one plugin.log sink", "\(e.host.sharesLogSink(e.pdir + "/plugin.log"))", "true")
+    check("R7 every is an hour", "\(e.host.jobs().first.map { Int($0.spec.every) } ?? 0)", "3600")
+    try? fm.removeItem(atPath: e.pdir + "/enabled")
+    check("R7 a disabled plugin lists nothing", "\(e.host.jobs().count)", "0")
+}
+
+do {
+    let e = Env("r8", scenario: "quiet-day")
+    e.host.rescan()
+    e.waitConnected("R8")
+    let box = startJob(e, "hang")
+    waitFor("R8 job spawned") { e.host.jobPid(plugin: simId) != nil }
+    let pid = e.host.jobPid(plugin: simId) ?? 0
+    e.host.stopAllAndWait(reason: .appQuit, timeoutS: 3)
+    check("R8 no child left", "\(e.host.childCount)/\(gone(pid))", "0/true")
+    waitFor("R8 the job reported") { box.get() != nil }
+    check("R8 the stopped job reports skipped, not a crash", box.get()?.rawValue ?? "nil", "skipped")
+    check("R8 a job after quit is skipped", runJobSync(e, "ok", "R8 after quit"), "skipped")
 }
 
 // MARK: - I21: the real clock

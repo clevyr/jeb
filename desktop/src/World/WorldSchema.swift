@@ -1,0 +1,125 @@
+// The world store's schema and its ordered migrations (docs/design/connectors.md, 3.13). Foundation + SQLite3 only,
+// so the world test compiles it standalone. Written to the SQLite 3.37 feature set: STRICT, UPSERT and RETURNING are
+// fine; no JSON functions, no FTS5. Times are INTEGER unix seconds; days are TEXT 'YYYY-MM-DD'.
+//
+// A migration is a closure that runs inside the store's own BEGIN IMMEDIATE ... COMMIT. It must not open a
+// transaction itself. The store sets `user_version` and writes the migration_log row in the same transaction after
+// the closure returns, so a throw here rolls everything back and leaves `user_version` where it was.
+
+import Foundation
+import SQLite3
+
+/// What a migration may know about its run. `home` is the data folder (S2's import reads the JSON files from here).
+struct MigrationContext {
+    let home: String
+    let now: Date
+    var sources: [ImportSource] = WorldImport.sources
+    var log: (String) -> Void = WorldImport.defaultLog
+}
+
+struct WorldMigration {
+    let version: Int
+    let apply: (WorldConnection, MigrationContext) throws -> Void
+}
+
+enum WorldSchema {
+    /// The schema number this build writes. A database with a larger `user_version` is left alone.
+    static let current = 1
+
+    static let migrations: [WorldMigration] = [
+        WorldMigration(version: 1, apply: migration1),
+    ]
+
+    static let tableNames = [
+        "raw_fact", "raw_day", "chronicle_day", "townsfolk", "local_name", "job_state", "migration_log", "import_log",
+    ]
+
+    /// Migration 1: the first schema. Hook point for chunk 2d S2: the one-time JSON import runs at the end of this
+    /// function, inside the same transaction, so a failed import rolls the schema back too.
+    static func migration1(_ db: WorldConnection, _ context: MigrationContext) throws {
+        for sql in migration1Statements { try db.exec(sql) }
+        try importLegacyData(db, context)
+    }
+
+    /// The one-time JSON import (WorldImport.swift). Runs inside the migration transaction.
+    static func importLegacyData(_ db: WorldConnection, _ context: MigrationContext) throws {
+        try WorldImport.run(db, context)
+    }
+
+    private static let migration1Statements = [
+        """
+        CREATE TABLE raw_fact(
+            id INTEGER PRIMARY KEY,
+            plugin TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            at INTEGER NOT NULL,
+            e1 TEXT,
+            e2 TEXT,
+            n INTEGER
+        ) STRICT
+        """,
+        "CREATE INDEX raw_fact_plugin_kind_at ON raw_fact(plugin, kind, at)",
+        """
+        CREATE TABLE raw_day(
+            day TEXT NOT NULL,
+            plugin TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            e1 TEXT NOT NULL DEFAULT '',
+            count INTEGER NOT NULL,
+            sum INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(day, plugin, kind, e1)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE chronicle_day(
+            day TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            e1 TEXT NOT NULL DEFAULT '',
+            n INTEGER NOT NULL,
+            PRIMARY KEY(day, kind, e1)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE townsfolk(
+            id TEXT PRIMARY KEY,
+            character TEXT NOT NULL,
+            first_seen INTEGER NOT NULL,
+            last_seen INTEGER NOT NULL,
+            dormant INTEGER NOT NULL DEFAULT 0 CHECK(dormant IN (0,1))
+        ) STRICT
+        """,
+        """
+        CREATE TRIGGER townsfolk_character_once BEFORE UPDATE OF character ON townsfolk
+        WHEN NEW.character IS NOT OLD.character
+        BEGIN SELECT RAISE(ABORT, 'character is written once'); END
+        """,
+        """
+        CREATE TABLE local_name(
+            folk_id TEXT PRIMARY KEY REFERENCES townsfolk(id) ON DELETE CASCADE,
+            name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 32)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE job_state(
+            plugin TEXT NOT NULL,
+            job TEXT NOT NULL,
+            last_run INTEGER,
+            last_outcome TEXT,
+            crashes INTEGER NOT NULL DEFAULT 0,
+            parked INTEGER NOT NULL DEFAULT 0,
+            version TEXT,
+            PRIMARY KEY(plugin, job)
+        ) STRICT
+        """,
+        "CREATE TABLE migration_log(version INTEGER PRIMARY KEY, at INTEGER NOT NULL) STRICT",
+        """
+        CREATE TABLE import_log(
+            source TEXT PRIMARY KEY,
+            outcome TEXT NOT NULL,
+            rows INTEGER NOT NULL DEFAULT 0,
+            at INTEGER NOT NULL,
+            moved INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """,
+    ]
+}

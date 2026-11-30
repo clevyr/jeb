@@ -16,6 +16,45 @@
 
 import Foundation
 
+// MARK: - World contracts (implemented by World in desktop/src/World/World.swift; the host records RawFacts through RawFactSink)
+
+/// One accepted event reduced to what the raw tier keeps: the kind, up to two enum values and a count. No free text.
+struct RawFact: Equatable {
+    let plugin: String
+    let kind: String
+    let at: Date
+    let e1: String?
+    let e2: String?
+    let n: Int?
+}
+
+/// Where the host sends accepted facts. `record` never blocks the caller.
+protocol RawFactSink: AnyObject {
+    func record(_ fact: RawFact)
+}
+
+enum JobOutcome: String { case ok, failed, timedOut, crashed, skipped }
+
+struct JobRecord: Equatable {
+    var lastRun: Date?
+    var lastOutcome: JobOutcome?
+    var crashes: Int
+    var parked: Bool
+    /// The plugin version when this record was last saved; a parked record resumes when the plugin's version differs.
+    var version: String?
+}
+
+/// Durable per-job state (design 3.14).
+protocol JobStateStore: AnyObject {
+    func load(plugin: String, job: String) -> JobRecord?
+    func save(plugin: String, job: String, _ record: JobRecord)
+}
+
+/// What the job queue (S8) calls to run one job. `completion` runs once, on the host queue.
+protocol JobRunner: AnyObject {
+    func runJob(plugin: String, job: String, completion: @escaping (JobOutcome) -> Void)
+}
+
 // MARK: - Clock
 
 protocol HostTimer: AnyObject { func cancel() }
@@ -69,6 +108,68 @@ enum ManifestProblem: String, Error {
     case limits
 }
 
+/// One declared background job (3.14), already checked; `argv` is appended to `exec.path` when the job runs.
+struct JobSpec: Equatable {
+    let id: String
+    let every: TimeInterval
+    let argv: [String]
+    let timeout: TimeInterval
+}
+
+/// Why a `jobs` block was dropped. The block is all or nothing; the plugin itself still loads and serves.
+enum JobsReject: String, Error, Equatable {
+    case notArray = "not_array"
+    case tooMany = "too_many"
+    case unknownKey = "unknown_key"
+    case badId = "bad_id"
+    case duplicateId = "duplicate_id"
+    case badEvery = "bad_every"
+    case everyTooShort = "every_too_short"
+    case badTimeout = "bad_timeout"
+    case badArgv = "bad_argv"
+}
+
+enum JobsParse {
+    static let maxJobs = 4, minEvery: TimeInterval = 3600, maxEvery: TimeInterval = 365 * 86400, maxTimeout: TimeInterval = 120
+
+    /// "<positive int><s|m|h|d>": no sign, no leading zero, no space, no decimal. Seconds, or nil.
+    static func duration(_ s: String) -> TimeInterval? {
+        let b = Array(s.utf8)
+        guard b.count >= 2, b.count <= 10, let unit = b.last else { return nil }
+        let digits = b.dropLast()
+        guard digits.first != 0x30, digits.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }), let n = Int(String(decoding: digits, as: UTF8.self)) else { return nil }
+        switch unit {
+        case 0x73: return TimeInterval(n)
+        case 0x6D: return TimeInterval(n) * 60
+        case 0x68: return TimeInterval(n) * 3600
+        case 0x64: return TimeInterval(n) * 86400
+        default: return nil
+        }
+    }
+
+    /// The `jobs` value of a manifest (nil when absent) to the specs, or the first reason it is rejected.
+    static func parse(_ raw: Any?) -> Result<[JobSpec], JobsReject> {
+        guard let raw = raw else { return .success([]) }
+        guard let list = raw as? [Any] else { return .failure(.notArray) }
+        if list.count > maxJobs { return .failure(.tooMany) }
+        var out: [JobSpec] = [], seen = Set<String>()
+        for item in list {
+            guard let j = item as? [String: Any] else { return .failure(.unknownKey) }
+            if !Set(j.keys).isSubset(of: ["id", "every", "argv", "timeout"]) { return .failure(.unknownKey) }
+            guard let id = j["id"] as? String, (1...32).contains(id.utf8.count),
+                  id.utf8.allSatisfy({ ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2D }) else { return .failure(.badId) }
+            if !seen.insert(id).inserted { return .failure(.duplicateId) }
+            guard let everyS = j["every"] as? String, let every = duration(everyS), every <= maxEvery else { return .failure(.badEvery) }
+            if every < minEvery { return .failure(.everyTooShort) }
+            guard let toS = j["timeout"] as? String, let timeout = duration(toS), timeout >= 1, timeout <= maxTimeout else { return .failure(.badTimeout) }
+            guard let argv = j["argv"] as? [String], (1...8).contains(argv.count),
+                  argv.allSatisfy({ (1...64).contains($0.utf8.count) && $0.utf8.allSatisfy { $0 >= 0x21 && $0 <= 0x7E } }) else { return .failure(.badArgv) }
+            out.append(JobSpec(id: id, every: every, argv: argv, timeout: timeout))
+        }
+        return .success(out)
+    }
+}
+
 /// plugins/<name>/plugin.json (3.3), checked as far as the host needs. `network`, `secrets` and `reaches` are
 /// declarations for `jebctl` to show; the host ignores them.
 struct PluginManifest: Equatable {
@@ -87,6 +188,10 @@ struct PluginManifest: Equatable {
     let protocolMax: Int
     let eventsPerMinute: Int
     let maxLineBytes: Int
+    /// The declared background jobs (3.14); empty when absent or when the block was rejected.
+    var jobs: [JobSpec] = []
+    /// Why the `jobs` block was dropped, or nil. A rejected block never stops the plugin from loading or serving.
+    var jobsRejected: JobsReject? = nil
 
     static func parse(_ data: Data, dir: String) -> Result<PluginManifest, ManifestProblem> {
         func bad(_ p: ManifestProblem) -> Result<PluginManifest, ManifestProblem> { .failure(p) }
@@ -94,7 +199,7 @@ struct PluginManifest: Equatable {
         guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return bad(.badJson) }
         guard let mv = obj["manifestVersion"] as? Int, mv == 1 else { return bad(.manifestVersion) }
         guard let kind = obj["kind"] as? String, kind == "connector" else { return bad(.kind) }
-        guard let id = obj["id"] as? String, (1...64).contains(id.utf8.count), let first = id.utf8.first, isLowerAlnum(first),
+        guard let id = obj["id"] as? String, id != "jeb", (1...64).contains(id.utf8.count), let first = id.utf8.first, isLowerAlnum(first),
               id.utf8.allSatisfy({ isLowerAlnum($0) || $0 == 0x2E || $0 == 0x2D }) else { return bad(.id) }
         guard let name = obj["name"] as? String, (1...32).contains(name.utf8.count), name.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E }) else { return bad(.name) }
         guard let exec = obj["exec"] as? [String: Any], let path = exec["path"] as? String, let relative = cleanRelative(path),
@@ -110,8 +215,13 @@ struct PluginManifest: Equatable {
         }
         guard let emits = (obj["emits"] ?? []) as? [String], let accepts = (obj["accepts"] ?? []) as? [String] else { return bad(.badJson) }
         let version = obj["version"] as? String ?? "0.0.0"
-        return .success(PluginManifest(id: id, name: name, version: version, dir: dir, executable: dir + "/" + relative, serve: serve, setup: setup, forget: forget,
-                                       emits: emits, accepts: accepts, protocolMin: lo, protocolMax: hi, eventsPerMinute: perMinute, maxLineBytes: maxLine))
+        var m = PluginManifest(id: id, name: name, version: version, dir: dir, executable: dir + "/" + relative, serve: serve, setup: setup, forget: forget,
+                               emits: emits, accepts: accepts, protocolMin: lo, protocolMax: hi, eventsPerMinute: perMinute, maxLineBytes: maxLine)
+        switch JobsParse.parse(obj["jobs"]) {
+        case .success(let j): m.jobs = j
+        case .failure(let r): m.jobsRejected = r
+        }
+        return .success(m)
     }
 
     private static func isLowerAlnum(_ c: UInt8) -> Bool { (c >= 0x61 && c <= 0x7A) || (c >= 0x30 && c <= 0x39) }
@@ -392,6 +502,7 @@ private final class LogSink {
     let path: String
     private var fd: Int32 = -1
     private var size = 0
+    private let lock = NSLock()
 
     init(path: String) {
         self.path = path
@@ -407,6 +518,8 @@ private final class LogSink {
     }
 
     func write(_ bytes: [UInt8]) {
+        lock.lock(); defer { lock.unlock() }
+        if fd < 0 { openFile() }       // another runner of the same plugin may have closed the shared sink
         guard fd >= 0 else { return }
         if size + bytes.count > Self.maxBytes {
             Darwin.close(fd)
@@ -419,6 +532,7 @@ private final class LogSink {
     }
 
     func close() {
+        lock.lock(); defer { lock.unlock() }
         if fd >= 0 { Darwin.close(fd) }
         fd = -1
     }
@@ -426,7 +540,7 @@ private final class LogSink {
 
 // MARK: - The host
 
-final class ConnectorHost {
+final class ConnectorHost: JobRunner {
     /// Reports for every plugin the host knows, on the host queue, at most once a second.
     var onPublish: (([String: PluginReport]) -> Void)?
     /// Ids, enum names and counts only; never a plugin's text.
@@ -436,13 +550,28 @@ final class ConnectorHost {
     private let home: String
     private let clock: HostClock
     private let hostVersion: String
+    private let facts: RawFactSink?
     private let q = DispatchQueue(label: "com.jeb.connector-host")
     private var slots: [String: Slot] = [:]
+    /// Running jobs, one per plugin, kept apart from `slots`: a job never touches the serve connection or its status.json.
+    private var jobSlots: [String: Slot] = [:]
     private var quitting = false
     private var lastPublishMs: Int64?
     private var publishTimer: HostTimer?
     private var waiters: [(id: String?, fire: () -> Void)] = []
     private var scratch = [UInt8](repeating: 0, count: 65536)
+    /// One plugin.log writer per log path, shared by the serve runner and job runners so the byte count and rotation stay in step. On `q`.
+    private var sinks: [String: LogSink] = [:]
+
+    private func sink(for path: String) -> LogSink {
+        if let s = sinks[path] { return s }
+        let s = LogSink(path: path)
+        sinks[path] = s
+        return s
+    }
+
+    /// Test seam: whether two lookups of the same path give the same sink.
+    func sharesLogSink(_ path: String) -> Bool { q.sync { sink(for: path) === sink(for: path) } }
 
     private static let outboundCap = 256 * 1024
     private static let stderrLineCap = 4096
@@ -453,7 +582,8 @@ final class ConnectorHost {
     private static let exitCapMs: Int64 = 2000
 
     /// No I/O here; `root` is where plugin folders live, `home` is the Jeb home that holds the markers and per-plugin files.
-    init(root: String, home: String, clock: HostClock = SystemClock(), hostVersion: String = "dev") {
+    init(root: String, home: String, clock: HostClock = SystemClock(), hostVersion: String = "dev", facts: RawFactSink? = nil) {
+        self.facts = facts
         self.root = root
         self.home = home
         self.clock = clock
@@ -511,6 +641,7 @@ final class ConnectorHost {
         q.sync {
             quitting = true
             for slot in slots.values { stopSlot(slot, reason: reason) }
+            for slot in jobSlots.values where slot.phase == .starting || slot.phase == .running { beginStop(slot, reason: reason, intent: .stop(.stopped)) }
             if let then = then { waiters.append((nil, then)) }
             releaseWaiters()
         }
@@ -522,7 +653,7 @@ final class ConnectorHost {
         stopAll(reason: reason) { done.signal() }
         if done.wait(timeout: .now() + .seconds(max(0, timeoutS))) == .timedOut {
             q.sync {
-                for slot in slots.values { if let r = slot.runner, r.process.isRunning { kill(r.process.processIdentifier, SIGKILL) } }
+                for slot in Array(slots.values) + Array(jobSlots.values) { if let r = slot.runner, r.process.isRunning { kill(r.process.processIdentifier, SIGKILL) } }
             }
             _ = done.wait(timeout: .now() + .milliseconds(500))
         }
@@ -531,10 +662,35 @@ final class ConnectorHost {
     func report(id: String) -> PluginReport? { q.sync { slots[id].map(makeReport) } }
 
     /// Children that have not been fully reaped (a running one, or one whose exit is still being collected).
-    var childCount: Int { q.sync { slots.values.filter { $0.runner != nil }.count } }
+    var childCount: Int { q.sync { slots.values.filter { $0.runner != nil }.count + jobSlots.values.filter { $0.runner != nil }.count } }
 
     /// The running child's process id, for tests that check it is gone.
     func pid(id: String) -> Int32? { q.sync { slots[id]?.runner.map { $0.process.processIdentifier } } }
+
+    /// The running job child's process id, for tests that check it is gone.
+    func jobPid(plugin: String) -> Int32? { q.sync { jobSlots[plugin]?.runner.map { $0.process.processIdentifier } } }
+
+    /// Every enabled plugin's valid jobs (a manifest that loads, an executable inside its folder, a grants file), in plugin id order.
+    func jobs() -> [(plugin: String, spec: JobSpec)] {
+        q.sync {
+            markedIds().flatMap { id -> [(plugin: String, spec: JobSpec)] in
+                guard let m = loadManifest(id: id), executableContained(m), readGrants(id) != nil else { return [] }
+                return m.jobs.map { (plugin: id, spec: $0) }
+            }
+        }
+    }
+
+    /// The manifest version of an enabled plugin, nil when it has no loadable manifest.
+    func version(of plugin: String) -> String? {
+        q.sync { markedIds().contains(plugin) ? loadManifest(id: plugin)?.version : nil }
+    }
+
+    /// Runs one declared job of an enabled plugin as its own child process on the same wire as `serve` (design 3.14), beside the
+    /// serve connection. `completion` gets `.skipped` at once (no child) for an unknown job, a plugin that is not enabled, a job already running, or a host that is quitting. Safe to call from any thread, including from a
+    /// completion callback: the work is queued on the host queue.
+    func runJob(plugin: String, job: String, completion: @escaping (JobOutcome) -> Void) {
+        q.async { self.runJobLocked(plugin: plugin, job: job, completion: completion) }
+    }
 
     // MARK: types
 
@@ -557,7 +713,16 @@ final class ConnectorHost {
         var held = false
         var dropsDirty = false
         var backoffTimer: HostTimer?
+        /// Set for a job's slot, which lives in `jobSlots` and never in `slots`.
+        var job: JobRun?
+        var isJob: Bool { job != nil }
         init(id: String) { self.id = id }
+    }
+
+    private final class JobRun {
+        var completion: ((JobOutcome) -> Void)?
+        var timedOut = false
+        init(completion: @escaping (JobOutcome) -> Void) { self.completion = completion }
     }
 
     private final class Runner {
@@ -621,6 +786,10 @@ final class ConnectorHost {
             return m
         }
         return nil
+    }
+
+    private func readGrants(_ id: String) -> (emits: [String], accepts: [String])? {
+        FileManager.default.contents(atPath: pluginDir(id) + "/grants.json").flatMap { GrantFile.parse($0) }
     }
 
     private func executableContained(_ m: PluginManifest) -> Bool {
@@ -702,22 +871,39 @@ final class ConnectorHost {
             return
         }
         guard let m = loadManifest(id: slot.id), executableContained(m) else { fail(slot, .badManifest); return }
-        guard let raw = FileManager.default.contents(atPath: pluginDir(slot.id) + "/grants.json"), let g = GrantFile.parse(raw) else { fail(slot, .noGrants); return }
+        guard let g = readGrants(slot.id) else { fail(slot, .noGrants); return }
+        guard let (r, grants) = launch(slot, m, g, args: m.serve) else { abnormalStart(slot); return }
+        slot.phase = .starting
+        slot.snapshot = ConnectorSnapshot.empty
+        slot.protocolVersion = nil
+        slot.version = nil
+        log?("\(slot.id) spawn")
+        send(r, ConnectorWire.initialize(id: 1, hostVersion: hostVersion, grants: grants))
+        arm(r, "init", Self.handshakeMs) { [weak self, weak slot, weak r] in
+            guard let self = self, let slot = slot, let r = r else { return }
+            self.restart(slot, r, r.outbuf.isEmpty ? .initTimeout : .stalled)
+        }
+        writeStatus(slot)
+        markDirty()
+    }
+
+    /// Makes the data directory and the pipes, spawns the child with `args`, and puts its readers on the host queue. The runner is
+    /// the slot's; nil (nothing left open) when a pipe or the spawn fails. The caller sets the phase and sends `initialize`.
+    private func launch(_ slot: Slot, _ m: PluginManifest, _ g: (emits: [String], accepts: [String]), args: [String]) -> (Runner, Grants)? {
         let dir = pluginDir(slot.id), dataDir = dir + "/data"
         try? FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         _ = chmod(dataDir, 0o700)
-        guard let inP = HostFiles.makePipe(), let outP = HostFiles.makePipe() else { abnormalStart(slot); return }
+        guard let inP = HostFiles.makePipe(), let outP = HostFiles.makePipe() else { return nil }
         guard let errP = HostFiles.makePipe() else {
             for fd in [inP.read, inP.write, outP.read, outP.write] { close(fd) }
-            abnormalStart(slot)
-            return
+            return nil
         }
         let grants = Grants.offer(connectorId: m.id, manifestEmits: m.emits, manifestAccepts: m.accepts, grantedEmits: g.emits, grantedAccepts: g.accepts,
                                   eventsPerMinute: m.eventsPerMinute, maxLineBytes: m.maxLineBytes)
-        let r = Runner(manifest: m, sink: LogSink(path: dir + "/plugin.log"), grants: grants, stdinFd: inP.write, nowMs: clock.nowMs)
+        let r = Runner(manifest: m, sink: sink(for: dir + "/plugin.log"), grants: grants, stdinFd: inP.write, nowMs: clock.nowMs)
         let p = r.process
         p.executableURL = URL(fileURLWithPath: m.executable)
-        p.arguments = m.serve
+        p.arguments = args
         p.currentDirectoryURL = URL(fileURLWithPath: dataDir)
         p.environment = ["PATH": "/usr/bin:/bin", "HOME": ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory(),
                          "LANG": ProcessInfo.processInfo.environment["LANG"] ?? "en_US.UTF-8", "JEB_CONNECTOR_ID": m.id, "JEB_CONNECTOR_DATA": dataDir]
@@ -730,8 +916,7 @@ final class ConnectorHost {
         do { try p.run() } catch {
             for fd in [inP.read, inP.write, outP.read, outP.write, errP.read, errP.write] { close(fd) }
             r.sink.close()
-            abnormalStart(slot)
-            return
+            return nil
         }
         for fd in [inP.read, outP.write, errP.write] { close(fd) }   // the child's ends
         _ = fcntl(inP.write, F_SETFL, O_NONBLOCK)
@@ -739,20 +924,9 @@ final class ConnectorHost {
         _ = fcntl(outP.read, F_SETFL, O_NONBLOCK)
         _ = fcntl(errP.read, F_SETFL, O_NONBLOCK)
         slot.runner = r
-        slot.phase = .starting
-        slot.snapshot = ConnectorSnapshot.empty
-        slot.protocolVersion = nil
-        slot.version = nil
         r.outSource = makeReader(fd: outP.read, slot: slot, runner: r, isErr: false)
         r.errSource = makeReader(fd: errP.read, slot: slot, runner: r, isErr: true)
-        log?("\(slot.id) spawn")
-        send(r, ConnectorWire.initialize(id: 1, hostVersion: hostVersion, grants: grants))
-        arm(r, "init", Self.handshakeMs) { [weak self, weak slot, weak r] in
-            guard let self = self, let slot = slot, let r = r else { return }
-            self.restart(slot, r, r.outbuf.isEmpty ? .initTimeout : .stalled)
-        }
-        writeStatus(slot)
-        markDirty()
+        return (r, grants)
     }
 
     /// A start that could not even spawn: counted like an abnormal exit.
@@ -762,6 +936,63 @@ final class ConnectorHost {
         abnormal(slot, ranMs: 0)
         writeStatus(slot)
         markDirty()
+    }
+
+    // MARK: jobs
+
+    private func runJobLocked(plugin: String, job: String, completion: @escaping (JobOutcome) -> Void) {
+        guard !quitting, jobSlots[plugin] == nil, markerExists(plugin),
+              let m = loadManifest(id: plugin), executableContained(m), let spec = m.jobs.first(where: { $0.id == job }),
+              let g = readGrants(plugin) else { completion(.skipped); return }
+        let slot = Slot(id: plugin)
+        slot.job = JobRun(completion: completion)
+        guard let (r, grants) = launch(slot, m, g, args: spec.argv) else { completion(.failed); return }
+        jobSlots[plugin] = slot
+        slot.phase = .starting
+        log?("\(plugin) job \(job) spawn")
+        send(r, ConnectorWire.initialize(id: 1, hostVersion: hostVersion, grants: grants))
+        arm(r, "init", Self.handshakeMs) { [weak self, weak slot, weak r] in
+            guard let self = self, let slot = slot, let r = r else { return }
+            self.restart(slot, r, r.outbuf.isEmpty ? .initTimeout : .stalled)
+        }
+        arm(r, "jobtimeout", Int64(spec.timeout * 1000)) { [weak self, weak slot, weak r] in
+            guard let self = self, let slot = slot, let r = r, r.intent == .none else { return }
+            slot.job?.timedOut = true
+            self.log?("\(plugin) job \(job) timeout")
+            self.beginStop(slot, reason: .parked, intent: .stop(.stopped))
+        }
+    }
+
+    /// The job's child is gone and its pipes are done: report how it ended (the job queue counts crashes).
+    private func finishJob(_ slot: Slot, _ r: Runner) {
+        r.cancelTimers()
+        r.process.terminationHandler = nil
+        closeStdin(r)
+        r.outSource?.cancel()
+        r.outSource = nil
+        if !r.errBuf.isEmpty { flushStderr(r, hold: false) }
+        r.errSource?.cancel()
+        r.errSource = nil
+        r.sink.close()
+        slot.runner = nil
+        let outcome: JobOutcome
+        if slot.job?.timedOut == true {
+            outcome = .timedOut
+        } else if r.intent == .stop(.stopped) {
+            outcome = .skipped          // the host itself stopped it on quit
+        } else if r.intent != .none {
+            outcome = .failed           // ended for misbehaving on the wire
+        } else if r.process.terminationReason == .uncaughtSignal {
+            outcome = .crashed
+        } else {
+            outcome = r.process.terminationStatus == 0 ? .ok : .failed
+        }
+        if jobSlots[slot.id] === slot { jobSlots[slot.id] = nil }
+        log?("\(slot.id) job exit \(outcome.rawValue)")
+        let done = slot.job?.completion
+        slot.job?.completion = nil
+        done?(outcome)
+        releaseWaiters()
     }
 
     // MARK: reading
@@ -842,8 +1073,10 @@ final class ConnectorHost {
         let now = clock.nowMs
         if case .dropped(let reason, _) = reject {
             slot.dropped[reason, default: 0] += 1
-            slot.dropsDirty = true
-            markDirty()
+            if !slot.isJob {
+                slot.dropsDirty = true
+                markDirty()
+            }
         }
         let result = r.guardState.refused(reject, atMs: now)
         if result.reply, let line = ConnectorWire.reply(to: reject) { send(r, line) }
@@ -861,10 +1094,11 @@ final class ConnectorHost {
         case .event(_, let domain):
             let before = slot.snapshot
             slot.snapshot = before.folding(domain, atMs: clock.nowMs)
-            if slot.snapshot != before {
+            if slot.snapshot != before, !slot.isJob {
                 if slot.snapshot.state != before.state { writeStatus(slot) }
                 markDirty()
             }
+            for fact in Self.rawFacts(plugin: r.manifest.id, domain, atMs: clock.nowMs) { facts?.record(fact) }
         case .initialized:
             guard let narrow = r.pendingNarrow else { return }
             r.pendingNarrow = nil
@@ -873,6 +1107,7 @@ final class ConnectorHost {
             r.timers["init"]?.cancel()
             r.timers["init"] = nil
             slot.phase = .running
+            if slot.isJob { return }   // a job is not pinged; its timeout is the guard
             armPing(slot, r)
             writeStatus(slot)
             markDirty()
@@ -892,6 +1127,27 @@ final class ConnectorHost {
                 r.timers["pong"] = nil
             case .shutdownDone: break
             }
+        }
+    }
+
+    /// The raw-tier row for one accepted domain event. Only enum values (e1, e2) and one count (n) are kept; a post ref and
+    /// anything else that is not an enum value from the Sanitize schema never reaches the fact.
+    ///   status      e1 = state                     n = retryAfterS
+    ///   presence    e1 = presence kind             n = untilMin
+    ///   inbox       two facts: inbox.letters n = letters, inbox.mentions n = mentions (no enums)
+    ///   post_result e1 = outcome (the ref is not kept)
+    static func rawFacts(plugin: String, _ event: DomainEvent, atMs: Int64) -> [RawFact] {
+        let at = Date(timeIntervalSince1970: Double(atMs) / 1000)
+        switch event {
+        case .status(let state, let retryAfterS):
+            return [RawFact(plugin: plugin, kind: "status", at: at, e1: state.rawValue, e2: nil, n: retryAfterS)]
+        case .presence(let kind, let untilMin):
+            return [RawFact(plugin: plugin, kind: "presence", at: at, e1: kind.rawValue, e2: nil, n: untilMin)]
+        case .inbox(let letters, let mentions):
+            return [RawFact(plugin: plugin, kind: "inbox.letters", at: at, e1: nil, e2: nil, n: letters),
+                    RawFact(plugin: plugin, kind: "inbox.mentions", at: at, e1: nil, e2: nil, n: mentions)]
+        case .postResult(_, let outcome):
+            return [RawFact(plugin: plugin, kind: "post_result", at: at, e1: outcome.rawValue, e2: nil, n: nil)]
         }
     }
 
@@ -1015,6 +1271,7 @@ final class ConnectorHost {
             closeStdin(r)
             arm(r, "ladder", Self.stepMs, step2)
         }
+        if slot.isJob { return }
         writeStatus(slot)
         markDirty()
     }
@@ -1039,6 +1296,7 @@ final class ConnectorHost {
     }
 
     private func finish(_ slot: Slot, _ r: Runner) {
+        if slot.isJob { finishJob(slot, r); return }
         r.cancelTimers()
         r.process.terminationHandler = nil
         closeStdin(r)
@@ -1095,7 +1353,7 @@ final class ConnectorHost {
         var keep: [(id: String?, fire: () -> Void)] = []
         var ready: [() -> Void] = []
         for w in waiters {
-            let done = w.id.map { slots[$0]?.runner == nil } ?? !slots.values.contains { $0.runner != nil }
+            let done = w.id.map { slots[$0]?.runner == nil } ?? (!slots.values.contains { $0.runner != nil } && !jobSlots.values.contains { $0.runner != nil })
             if done { ready.append(w.fire) } else { keep.append(w) }
         }
         waiters = keep

@@ -4,7 +4,7 @@
 import Foundation
 
 struct SimOptions: Equatable {
-    enum Mode: Equatable { case scenario(String), live, setup, forget }
+    enum Mode: Equatable { case scenario(String), live, setup, forget, job(String) }
     var mode: Mode
     var seed: Int?
     var scenariosDir: String?
@@ -14,6 +14,7 @@ struct SimOptions: Equatable {
     static func parse(_ args: [String]) -> SimOptions? {
         guard let first = args.first else { return nil }
         if first == "setup" || first == "forget" { return args.count == 1 ? SimOptions(mode: first == "setup" ? .setup : .forget) : nil }
+        if first == "job" { return args.count == 2 ? SimOptions(mode: .job(args[1])) : nil }
         guard first == "serve" else { return nil }
         var mode: Mode?
         var o = SimOptions(mode: .live)
@@ -192,6 +193,9 @@ final class SimRunner {
                 if s == "ack" { live?.ack() }
                 if !s.hasPrefix("expect:") { io.log(s) }
             case .exit(let code): io.finish(code)
+            case .abort:
+                io.log("abort")
+                kill(getpid(), SIGKILL)   // dies by a signal like a crash, without a crash report
             }
         }
     }

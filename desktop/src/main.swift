@@ -772,9 +772,9 @@ var connectorReports: [String: PluginReport] = [:]
 
 /// Starts the host, once this instance is alone (App.onAlone): a rescan now, every minute, and when the farm's tools post
 /// com.jeb.desktop.connectors-changed.
-func startConnectors() {
+func startConnectors(facts: RawFactSink? = nil) {
     guard connectors == nil, env["JEB_BENCH"] == nil, let root = pluginRoot else { return }
-    let host = ConnectorHost(root: root, home: jebHome, clock: SystemClock(), hostVersion: buildStamp)
+    let host = ConnectorHost(root: root, home: jebHome, clock: SystemClock(), hostVersion: buildStamp, facts: facts)
     host.log = { log("connectors: \($0)") }
     host.onPublish = { reports in DispatchQueue.main.async { connectorReports = reports } }
     connectors = host
@@ -785,7 +785,58 @@ func startConnectors() {
     log("connectors: host started on \(root)")
     host.rescan()
 }
-desktop.onAlone = { startConnectors() }
+
+/// The world store (World/World.swift) and the job queue. Both are touched from the main thread only, after the open.
+var world: World?
+var jobQueue: JobQueue?
+/// Stands in for the host when there are no plugins: the queue then has no jobs, only the built-in backup (run in-process).
+final class NoJobs: JobRunner {
+    func runJob(plugin: String, job: String, completion: @escaping (JobOutcome) -> Void) { completion(.skipped) }
+}
+
+/// Opens the world off the main thread (a quick_check or the first-run import can be slow), then starts the connectors and the job queue
+/// on main. A world that is not writable (too new, busy, cannot open, ...) leaves the connectors as they were: no facts, no queue.
+func startWorld() {
+    guard env["JEB_BENCH"] == nil else { return }
+    DispatchQueue.global(qos: .utility).async {
+        let opened = World.open(home: jebHome, log: { log("world: \($0)") })
+        let writable = opened.store.isWritable
+        if writable { opened.thin(now: Date()) }
+        DispatchQueue.main.async {
+            world = opened
+            if writable {
+                log("world: open and writable at \(jebHome)")
+            } else {
+                log("world: not writable (the store is closed or read-only); connectors run without facts and jobs")
+                opened.close()
+                world = nil
+            }
+            startConnectors(facts: writable ? opened : nil)
+            guard writable else { return }
+            let host = connectors
+            let queue = JobQueue(runner: host ?? NoJobs(), jobs: { host?.jobs() ?? [] }, state: opened,
+                                 conditions: SystemConditions(), clock: SystemClock(),
+                                 backup: JobQueue.Backup(due: { opened.backupDue(now: $0) }, run: {
+                                     if case .done = opened.backup() { return .ok }
+                                     return .failed
+                                 }),
+                                 version: { host?.version(of: $0) }, log: { log("jobs: \($0)") })
+            jobQueue = queue
+            queue.start()
+            log("world: job queue started\(host == nil ? " (no plugins; backup only)" : "")")
+            // thinning, daily: the minute tick checks, the work runs off the main thread
+            var lastThin = Date()
+            let previous = desktop.onMinute
+            desktop.onMinute = {
+                previous?()
+                guard Date().timeIntervalSince(lastThin) >= 86_400 else { return }
+                lastThin = Date()
+                DispatchQueue.global(qos: .utility).async { opened.thin(now: Date()) }
+            }
+        }
+    }
+}
+desktop.onAlone = { startWorld() }
 desktop.start()
 if env["JEB_PROBE"] == "1" { desktop.startProbe() }
 let statusMenu = StatusMenu(app: desktop)
@@ -803,7 +854,10 @@ log("started (occlusion pause \(noPause ? "off" : "on"), idle pause after \(Int(
 /// Stops cleanly (SIGUSR1: a newer instance has taken over, reason .handover; the menu's Quit and the other signals, .appQuit):
 /// the connector children first (up to 7 s).
 func shutDown(reason: ShutdownReason = .appQuit) -> Never {
+    jobQueue?.stop()
     connectors?.stopAllAndWait(reason: reason, timeoutS: 7)
+    world?.flush()
+    world?.close()
     unlink(heartbeatFile)
     desktop.logStats()
     exit(0)
