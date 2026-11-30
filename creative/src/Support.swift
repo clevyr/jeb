@@ -88,9 +88,14 @@ func isPrintable(_ s: String) -> Bool {
 
 // ---- regular expressions (ICU; Python `re` text) ----
 
+// The test runner calls rx() from several worker threads, so the cache is guarded; a compiled
+// NSRegularExpression is immutable and safe to share once built.
 private var rxCache: [String: NSRegularExpression] = [:]
+private let rxLock = NSLock()
 func rx(_ pattern: String, _ o: NSRegularExpression.Options = []) -> NSRegularExpression {
     let key = "\(o.rawValue):\(pattern)"
+    rxLock.lock()
+    defer { rxLock.unlock() }
     if let r = rxCache[key] { return r }
     let r = try! NSRegularExpression(pattern: pattern, options: o)
     rxCache[key] = r
