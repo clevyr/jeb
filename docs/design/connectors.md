@@ -1,8 +1,8 @@
 # Connectors: design proposal (Slack first)
 
-Status: proposal. Nothing here is built yet.
+Status: in progress. Chunks 1 and 2 (wire, Sanitize, simulator, host, wiring) are built. Everything else is a proposal.
 
-Date: 2026-11-25
+Date: 2026-11-25. Revised 2026-11-30: the world store and background jobs (sections 3.13 and 3.14), quiet mode, and the single release (section 5).
 
 This document proposes how Jeb could talk to outside services, starting with Slack. External facts are marked **[verified]** when they come from the live documentation read on 2026-11-25, and **[assumption]** when they still need checking. Assumptions A1 to A15 in section 4.0 are checked in chunk 0 of the plan.
 
@@ -83,6 +83,7 @@ Slack (TLS) <-> jeb-slack (child process; reads its own Keychain items)
                    | stdin/stdout: NDJSON JSON-RPC, events only
                    v
 JebDesktop  [ConnectorHost on a private serial queue] -> Sanitize -> ConnectorSnapshot (enums and counts)
+                   |                                                    |-> world.db (raw tier, section 3.13)
                    |                                                    |-> desktop scene and menu (main thread, at most 1 Hz)
                    |                                                    \-> JEB_HOME/connectors.json (0600, at most 1 KiB)
                    v                                                              |
@@ -90,7 +91,7 @@ JEB_HOME/plugins/<id>/status.json  <- jebctl doctor                            v
                                                     mod reads at decision points only -> band lines and visits
 ```
 
-The store is untouched. Claude Code's settings are untouched. No new LaunchAgent is added.
+The store is untouched. The app is the only process that writes `world.db` (section 3.13). Claude Code's settings are untouched. No new LaunchAgent is added.
 
 ### 3.2 Plugin host
 
@@ -395,6 +396,65 @@ Labels are held in memory by `PluginUI` and dropped when the panel closes. They 
 
 **Feel.** Typing searches after a 250 ms pause. The arrow keys move through results, Return adds, Delete removes the last chip, and Escape clears the search. An empty selection shows what it means ("Listening in every channel Jeb is invited to"). Save is explicit. A failed save keeps the edit and shows the error in the page.
 
+### 3.13 World store (`world.db`)
+
+**What it is.** One SQLite database, `JEB_HOME/world.db` (0600), holding what Jeb remembers about its world: connector facts, townsfolk, places and the chronicle. It uses the system `libsqlite3` (`import SQLite3`), not a bundled copy, and is written to the SQLite 3.37 feature set: STRICT tables, RETURNING, UPSERT, WAL, partial indexes and window functions. No JSON functions and no FTS5, because no free text is stored. At open the app checks `sqlite3_libversion_number() >= 3037000` and, below that, runs without the world store and says so in doctor. macOS 15, the minimum, ships a newer SQLite.
+
+**Owner.** The desktop app only, through one connection on the host's private serial queue. Nothing else opens it for writing. `jebctl doctor` may open it read-only (`SQLITE_OPEN_READONLY`) to report state. The mod cannot read SQLite (open question 23).
+
+**World API.** All reads and writes go through one small Swift interface in `desktop/src/World/`. No SQL appears outside it. The connector host writes through it now. The random decision-maker, which comes after the connectors, will read through the same interface.
+
+**Three tiers.**
+
+| Tier | Holds | Lifetime |
+|---|---|---|
+| Raw facts | Accepted connector events after Sanitize: kind, enums, counts, time | Thinned. Older rows are folded into per-day rows and then dropped. Windows are open question 25. |
+| World things | Townsfolk, places, recurring callers: the things the story refers to | Never deleted. Unused things go dormant and can come back when they are seen again, with their history intact. |
+| Chronicle | Per-day enums and counts of what happened | Kept. It is small by construction and keeps the story coherent after raw facts are thinned. |
+
+Pruning follows the story: nothing a chronicle row or a world thing points at is removed without being folded first.
+
+**Keeping it from corrupting.** The goal is that it cannot corrupt in normal use:
+- WAL journal mode with `synchronous=NORMAL`. A power cut can lose the last few commits but cannot corrupt the file.
+- Every write is a transaction. Multi-row changes (thinning, migrations, imports) are one transaction each.
+- One writer, one connection, one queue. No process copies, moves or edits the live file while it is open.
+- `PRAGMA quick_check` at app start and after each backup.
+
+**Backups.** Weekly, and once after the first migration, the app writes a copy with `VACUUM INTO` to a temporary file, checks it with `quick_check`, and compresses it with LZMA from Apple's Compression framework (no new library) to `JEB_HOME/backups/world-<YYYYMMDD>.db.lzma` (0600). The two newest backups are kept. A backup is skipped under the same conditions as jobs (section 3.14).
+
+**If it corrupts anyway.** When `quick_check` fails or the file cannot be opened:
+1. The damaged file is moved aside as `world.db.corrupt-<stamp>`. Only the newest such copy is kept.
+2. The newest backup that decompresses and passes `quick_check` is restored, and the loss is logged in plain words ("Jeb's world was restored from the backup of 2026-12-07").
+3. If no backup is usable, the app starts a fresh, empty world and says so once. The farm, the store and the user's settings live outside `world.db` and are unaffected.
+
+Doctor shows the last backup date, the last check result, and any restore or fresh start.
+
+**Schema versions.** `PRAGMA user_version` holds the schema number. Changes are ordered migrations from that number, each in its own transaction. A database newer than the build is left alone and reported, never downgraded. The first migration includes the one-time import of today's JSON data (section 5, chunk 2d).
+
+### 3.14 Background jobs
+
+Connector work runs as queued background jobs, aimed at the least CPU, battery and network a job can use.
+
+**Declared in the manifest.** A plugin lists its jobs in an optional `jobs` block:
+
+```json
+"jobs": [
+  { "id": "presence", "every": "120s", "argv": ["job", "presence"], "timeout": "20s" },
+  { "id": "folk-refresh", "every": "7d", "argv": ["job", "folk-refresh"], "timeout": "60s" }
+]
+```
+
+`id` is `[a-z0-9-]`, at most 32 characters. `every` is a minimum interval, never a schedule to catch up on. `argv` is appended to `exec.path`. `timeout` is at most 120 s. A job speaks the same wire as `serve` (section 3.4), so everything it reports passes `Sanitize.accept`, and its accepted events land in the raw tier.
+
+**One plugin process at a time.** The host runs jobs from a single queue, oldest due first, one process at a time across all plugins. A job that overruns its timeout gets the shutdown ladder (section 3.2) and counts as an abnormal exit. Whether a long-lived `serve` connection may run beside the queue is open question 24.
+
+**When the Mac is busy, jobs wait.** No job or backup starts while:
+- the Mac is going to sleep or asleep (`NSWorkspace` sleep and wake notifications),
+- Low Power Mode is on (`ProcessInfo.isLowPowerModeEnabled`),
+- the thermal state is `serious` or `critical` (`ProcessInfo.thermalState`).
+
+A running job is allowed to finish. Missed runs are not replayed: when conditions clear, each overdue job runs once.
+
 ## 4. First connector: Slack
 
 ### 4.0 External facts and assumptions
@@ -460,10 +520,11 @@ The connector is read-only, and by default it cannot read DMs at all. The limit 
 | `users.profile:read` | bot | The owner's status; townsfolk pronouns and title (A12) | On |
 | `connections:write` | app-level | Socket Mode (A1) | On |
 | none | bot | `tokens_revoked`, `app_uninstalled` | On |
+| `dnd:read` | bot | Quiet mode: the owner's Do Not Disturb state | On |
 | `im:history` + event `message.im` | bot | Counting DMs to @Jeb | **Opt-in** ("Allow DMs" in setup) |
 | `chat:write` | bot | Approved posts | Chunk 6 only, opt-in; needs a reinstall (A7) |
 
-Added for the settings panel (chunk 4b, used from chunk 5): `channels:read` and `users:read`, read only for searches the panel sends. Not requested: `channels:history`, `chat:write.public`, `dnd:read`, or any user scope.
+Added for the settings panel (chunk 4b, used from chunk 5): `channels:read` and `users:read`, read only for searches the panel sends. Added for quiet mode (decided, owner 2026-11-30): `dnd:read`, so Slack's Do Not Disturb quiets Jeb the way a meeting status does (question 7). Not requested: `channels:history`, `chat:write.public`, or any user scope.
 
 **Channel whitelist.** A bot only receives `app_mention` from channels it has been invited to. Inviting @Jeb is the outer whitelist, and Slack enforces it. Chunk 4b adds an inner one: in the settings panel (section 3.12) the user picks which channels count and which people's DMs count. The plugin stores those IDs in its data directory and drops anything else before counting. Searching needs `channels:read` and `users:read`, added to both app manifests in chunk 5 (decided, questions 19 to 22). The app itself still stores no channel or user list.
 
@@ -508,7 +569,7 @@ On a 429 the plugin honours `Retry-After`, emits `connector.status {state:"rate_
 
 - With no network at start, or after sleep, the plugin reports `offline` and reconnects with backoff. The desktop hides the flag after 10 minutes stale, and the band ignores `connectors.json` once `now - at > ttl`. Otherwise Jeb works as today.
 - Events missed while offline are missed (A2). Counts are ambience, not a ledger.
-- Counts live in plugin memory, so a restart resets them.
+- Live counts live in plugin memory, so a plugin restart resets them. What was accepted before the restart is already in the raw tier of `world.db`.
 - On Slack's routine refresh (`refresh_requested`, `warning`), the plugin opens the new connection before closing the old one. Refreshes are **[verified]**. The overlap technique is an assumption (A2).
 
 ### 4.9 Revocation
@@ -537,7 +598,7 @@ The profile is re-read at most weekly per member, and an unchanged mapping sends
 
 **Identity.** `folk` is `HMAC-SHA256(workspaceKey, teamId + userId)`, cut to 16 lowercase hex. `workspaceKey` is 32 random bytes in the plugin's Keychain items (account `folk`). The same person always maps to the same `folk`, but it can't be traced back to them without the key, and two workspaces can never be linked. The user ID-to-folk table stays in plugin memory and `JEB_CONNECTOR_DATA` only.
 
-**In the app.** The host keeps one record per townsfolk in `JEB_HOME/townsfolk.json` (0600). The generated character is saved once and never re-rolled, so later generator changes affect new arrivals only:
+**In the app.** The host keeps one record per townsfolk in the world-things tier of `world.db` (section 3.13). The generated character is saved once and never re-rolled, so later generator changes affect new arrivals only. A record, shown as JSON:
 
 ```json
 {
@@ -552,7 +613,7 @@ The profile is re-read at most weekly per member, and an unchanged mapping sends
 ```
 
 - Everything else in Jeb (story, visits, relationships, a later Jebverse) points at `id`, never at `folk`. Changing how `folk` is made, rotating the key (`keyId`), or merging two sources into one person never breaks a history.
-- The owner may rename a townsfolk ("the beekeeper is Dana"). That label is stored locally in a separate `townsfolk-names.json` (0600) and is never synced, logged or sent anywhere.
+- The owner may rename a townsfolk ("the beekeeper is Dana"). That label is stored in its own local-only table in `world.db`, and is never synced, logged or sent anywhere.
 - The character generator and what it makes are the surprise. Tests check the mechanics only: a record is written once, its schema, and that `character` never changes after the first write.
 
 **Jebverse later.** A shared world syncs townsfolk records (`id`, `traits`, `character`, `story`) and never `folk`, Slack IDs or local names. For two teammates' Jebs to agree that a townsfolk is the same person, they need the same `workspaceKey`. Sharing it is an explicit opt-in, with a plain warning that anyone holding the key and a list of user IDs can tell who is who. Until then each install has its own key, and the `schema` and `keyId` fields keep the later migration simple.
@@ -567,9 +628,9 @@ The profile is re-read at most weekly per member, and an unchanged mapping sends
 
 ## 5. Phased plan
 
-Nothing ships before chunk 1, so each chunk ships alone. New mod tests go in new files.
+**One release (decided, owner 2026-11-30).** The chunks merge to `main` as they finish, but no release is cut until chunk 5, the first Slack connector, is done. That release carries the macOS 15 minimum (already on `main`), every chunk through 5, and the world.db data migration together. Its notes say "requires macOS 15". New mod tests go in new files.
 
-**Chunk 0: spike (not shipped).** On a throwaway workspace and a scratch macOS user, check A1 to A15, measure the Keychain prompt after re-signing ad-hoc versus with a self-signed identity, and measure `URLSessionWebSocketTask` reconnect behaviour. Output: a short decision record. Risk: none to users.
+**Chunk 0: spike (not shipped).** On a throwaway workspace and a scratch macOS user, check A1 to A15, measure the Keychain prompt after re-signing ad-hoc versus with a self-signed identity, and measure `URLSessionWebSocketTask` reconnect behaviour, check `dnd.info` with `dnd:read` for quiet mode, and find whether a Mac Focus state can be read without new entitlements. Output: a short decision record. Risk: none to users.
 
 **Chunk 1: wire codec and Sanitize (pure, unused).**
 Files: `desktop/src/ConnectorWire.swift`, `desktop/src/Sanitize.swift`, `desktop/src/build.sh`, `desktop/tests/sanitize-test.swift`.
@@ -584,8 +645,8 @@ Files: `plugins/sim/` (plugin.json, src/, scenarios/, build.sh), `desktop/src/Co
 Host items from the chunk 1 review: the reply bucket, the token screen in the splitter, parking after repeated seq regressions, a fresh `SeqState` per spawn, and the host-side protocol check (section 3.2).
 Tests: the seam is `ConnectorHost(root:home:clock:)` built with a fixture root that holds the simulator. The root is an init parameter, not an environment variable, so no production override exists. Fixtures cover a good plugin (observe the wire transcript and `status.json`), one that ignores shutdown (gone within 6.5 s), a crash loop (restart times on a fake clock, parked after 5), a flood (dropped counts, snapshot publishes at most 1 Hz), a 1 MiB line, a token leak (parked), and an old protocol (`incompatible`). With no markers, no process is spawned and no `plugins/` directory is created. Risk: medium. Nothing runs without a marker, and only `jebctl` in chunk 4 can create one.
 
-**Chunk 2d: world.db and the data migration.**
-The rest of the world.db design (tiers, jobs, pruning) comes with the rewrite of this document. This step is fixed now: existing installs keep their data. The first time a world.db build runs, it imports the JSON data Jeb keeps today under `~/Library/Application Support/Jeb` (`story.json`, `notifications.json`, and any other world state there at the time) once.
+**Chunk 2d: world.db, the data migration, and the job queue.**
+The store, backups and recovery follow section 3.13, and the job queue follows section 3.14. The data migration is a required step: existing installs keep their data. The first time a world.db build runs, it imports the JSON data Jeb keeps today under `~/Library/Application Support/Jeb` (`story.json`, `notifications.json`, and any other world state there at the time) once.
 - The import is one transaction. A crash or a quit part-way leaves no half-imported database, and the next start runs it again.
 - The schema version lives in `PRAGMA user_version`. Later changes are ordered migrations from that number. A database newer than the build is left alone and reported, never downgraded.
 - The JSON originals stay in place until the import commits, then are moved aside (`migrated/`), never deleted.
@@ -593,8 +654,8 @@ The rest of the world.db design (tiers, jobs, pruning) comes with the rewrite of
 - It runs after the existing move from `~/.claude/jeb-desktop` (`desktop/cli/Home.swift`), so it always reads the current data folder.
 - `jebctl doctor` shows the migration state: not started, done (with the date), or skipped files.
 
-Files (proposed): `desktop/src/WorldStore.swift` (open, `user_version`, migrations), `desktop/src/WorldImport.swift` (the JSON import), `desktop/src/build.sh` (FILES), `desktop/cli/Doctor.swift`, `desktop/tests/world-import-test.swift`.
-Tests: the seam is the import run against a fixture data folder, observed by the database rows, `user_version`, and the files moved aside. Cases: a full old home, an empty home, a malformed `story.json` (skipped, the rest imported), a crash simulated mid-import (nothing committed, the second run completes), a second run after success (no change), and a database newer than the build (left alone). Doctor goldens for each state. Risk: medium. It touches every user's existing data once, mitigated by the single transaction and by never deleting the originals.
+Files (proposed): `desktop/src/World/` (`WorldStore.swift`: open, `user_version`, migrations, `quick_check`; `WorldImport.swift`: the JSON import; `WorldBackup.swift`: backup, restore, fresh start; `World.swift`: the world API), `desktop/src/JobQueue.swift`, `desktop/src/ConnectorHost.swift` (jobs, raw-tier writes), `desktop/src/build.sh` (FILES), `desktop/cli/Doctor.swift`, `desktop/tests/world-test.swift`, `desktop/tests/job-queue-test.swift`, sim scenarios with jobs.
+Tests: the seam is the import run against a fixture data folder, observed by the database rows, `user_version`, and the files moved aside. Cases: a full old home, an empty home, a malformed `story.json` (skipped, the rest imported), a crash simulated mid-import (nothing committed, the second run completes), a second run after success (no change), and a database newer than the build (left alone). Doctor goldens for each state. Backup and recovery, through the store seam with a fixture folder: a backup round-trips; a damaged file is moved aside and the newest good backup restored; a damaged backup falls back to the older one; no usable backup starts a fresh world; observed by files on disk and the world API's return values. Job queue, through `JobQueue` with a fake clock and fake power, thermal and sleep sources: one process at a time across two sim plugins (observed by the spawn log), no start while asleep, in Low Power Mode or at `serious` thermal state, one run per overdue job after conditions clear, a timeout runs the shutdown ladder. Risk: medium. It touches every user's existing data once, mitigated by the single transaction and by never deleting the originals.
 
 **Chunk 3: band file and desktop surface.**
 Files: `desktop/src/ConnectorHost.swift` (writes and removes `connectors.json`), `desktop/src/Homestead.swift` (flag and poses), a mailbox-flag sprite, `mod/hooks/outside.ts`, `mod/hooks/flags.ts`, `mod/hooks/register.tsx`, `mod/hooks/visits.ts`, `mod/tests/outside.test.tsx`, `desktop/tests/connectors-file-test.swift`.
@@ -624,11 +685,11 @@ Tests: through the menu test hook, a Post click produces exactly one outbound wi
 4. **One Jeb Slack app or one per workspace?** *Recommendation:* a per-workspace internal app from the shipped manifest now. A distributed app needs the HTTPS redirect from question 1.
 5. **A user token for "you were mentioned anywhere" or unread counts?** *Recommendation:* no for v1. It would expose all of the user's DMs and channels to the plugin.
 6. **Should Jeb post at all?** *Recommendation:* ship chunk 5 read-only, then decide on chunk 6 after use. If it ships, keep per-post approval of the exact text.
-7. **May Slack presence quiet the band?** *Recommendation:* yes. `meeting` and `focus` cap talk at `ambient`, never raise it, and leave `silent` alone.
+7. **May Slack presence quiet the band?** *Decided (owner, 2026-11-30):* yes, and Slack's Do Not Disturb (`dnd:read`) counts too. A Mac Focus state joins it if chunk 0 finds it readable. `meeting` and `focus` cap talk at `ambient`, never raise it, and leave `silent` alone.
 8. **Letters without the mailbox upgrade?** *Recommendation:* the flag appears only on an owned mailbox. Otherwise show a count in the menu only, so the game's economy stays intact.
 9. **Setup surface: Terminal or a menu window?** *Recommendation:* Terminal (`jebctl connector add`) for v1, where the plugin reads tokens itself. A window would make the app the Keychain item's creator and the host a token handler.
 10. **Apple Health in-app versus ad-hoc signing.** HealthKit needs entitlements and a provisioning profile, which ad-hoc signing cannot carry **[assumption: Apple HealthKit entitlement docs]**. Whether HealthKit is available on macOS at all also needs checking. *Recommendation:* put Health behind the signing decision in question 3, and route it through `Sanitize.accept` when it comes.
-11. **Persist inbox counts across restarts?** *Recommendation:* no. Losing them is harmless and nothing is stored.
+11. **Persist inbox counts across restarts?** *Superseded (owner, 2026-11-30):* accepted events now land in the raw tier of `world.db` (section 3.13). Live counts still reset with the plugin.
 12. **Sibling `connectors.json` or keys in `flags.json`?** *Recommendation:* a sibling file with the same reader and writer code, so connector churn can never push user preferences past their 4 KiB cap.
 13. **Allow sideloaded connectors before a connector marketplace?** *Recommendation:* no. v1 loads only from the signed `~/.jeb/current/plugins`. Developers test with a dev build and a separate `JEB_HOME`.
 14. **Count connector activity in telemetry?** *Recommendation:* no, apart from doctor's local `status.json`.
@@ -640,3 +701,6 @@ Tests: through the menu test hook, a Post click produces exactly one outbound wi
 20. **Names that aren't ASCII.** Sanitize accepts printable ASCII only and no escapes. *Decided (owner, 2026-11-30):* for v1 the plugin folds labels to ASCII (Müller to Muller) and drops what can't fold. Widening Sanitize to UTF-8 is its own decision.
 21. **Private channels.** They need `groups:read`. *Decided (owner, 2026-11-30):* no. List public channels plus those Jeb was invited to.
 22. **`users:read` exposure.** It lets the bot read the whole member list, not just people who call on Jeb. *Decided (owner, 2026-11-30):* accept it for search only. The plugin keeps no copy beyond the stored whitelist IDs, and it replaces question 15's reason for avoiding the scope.
+23. **How the mod sees the world.** The mod cannot read SQLite. *Recommendation:* the app writes a small summary text file next to `connectors.json` (0600, a few KiB, enums and counts only), rewritten at most once a minute, and the mod reads it at decision points as it reads `connectors.json` today. Open until the owner decides.
+24. **Slack mentions through an idle Socket Mode connection.** Queued jobs suit polling (presence, profiles), but mentions and DMs arrive as pushed events. *Options:* keep one idle `serve` connection for Slack beside the job queue, or poll for mentions in a job and accept the delay. *Recommendation:* let chunk 0 measure the idle connection's CPU, wake-ups and battery cost, then decide. Unconfirmed.
+25. **Thinning windows.** *Recommendation:* raw facts stay as rows for 30 days, then fold into per-day rows kept for a year, then drop. The chronicle and world things are never thinned.
