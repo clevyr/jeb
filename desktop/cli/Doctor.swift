@@ -74,6 +74,61 @@ struct DoctorReport {
     var jebctl = "jebctl"
 }
 
+/// What the World group of the report holds: the printed lines (without the heading), the repair steps and the problem count.
+struct WorldLines: Equatable {
+    var lines: [String] = []
+    var steps: [FixStep] = []
+    var problems = 0
+}
+
+/// The World group, built from the bytes of world-status.json (the desktop app's note on its world store). Pure: no SQLite, no disk.
+/// nil when there is no file (no group at all); an unparseable file or one with an unknown `v` is a single note, never a crash.
+func worldLines(_ data: Data?) -> WorldLines? {
+    guard let data = data else { return nil }
+    var r = WorldLines()
+    func fix(_ what: String, _ step: FixStep) { r.lines.append("  FIX   " + what); r.steps.append(step); r.problems += 1 }
+    let unreadable = "  note  The world status file can't be read; Jeb rewrites it the next time it runs"
+    guard let j = try? Json.parse(data), j.object != nil, j["v"]?.int == 1, let state = j["state"]?.string else {
+        r.lines = [unreadable]
+        return r
+    }
+    let check = j["check"]?.string ?? "none", recovery = j["recovery"]?.string ?? "none"
+    let backup = j["lastBackup"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+    switch state {
+    case "ready":
+        let schema = j["schema"]?.int.map { "schema \($0), " } ?? ""
+        if check == "failed" {
+            fix("The world store failed its self-check; restarting Jeb lets it recover from a backup", .restartAll)
+        } else {
+            r.lines.append("  ok    The world store is ready (\(schema)last backup \(backup ?? "none yet"))")
+        }
+    case "tooNew":
+        fix("The world store was written by a newer Jeb; update this one (connectors run without facts or jobs until then)", .update)
+    case "cannotOpen":
+        fix("The world store can't be opened; connectors run without facts or jobs", .restartAll)
+    case "migrationFailed":
+        fix("The world store could not be upgraded; connectors run without facts or jobs until Jeb is updated", .update)
+    case "sqliteTooOld":
+        fix("This Mac's SQLite is too old for the world store; update Jeb, and macOS if it persists", .update)
+    default:
+        r.lines = [unreadable]
+        return r
+    }
+    switch recovery {
+    case "restored":
+        r.lines.append("  note  The world store was restored from the backup of \(j["restoredFrom"]?.string ?? "an earlier day")")
+    case "fresh":
+        r.lines.append("  note  The world store started fresh; the damaged copy was set aside next to it")
+    default: break
+    }
+    let skipped = (j["skipped"]?.array ?? []).compactMap { $0.string }
+    if !skipped.isEmpty { r.lines.append("  note  The first-run import skipped: \(skipped.joined(separator: ", "))") }
+    for id in (j["parkedJobs"]?.array ?? []).compactMap({ $0.string }) {
+        r.lines.append("  note  Jobs for \(id) are paused after 3 failures in a row; they resume when the plugin is updated")
+    }
+    return r
+}
+
 /// Runs every check without printing. checkNetwork false skips the GitHub releases check (the silent passes of --fix).
 func diagnose(checkNetwork: Bool = true) -> DoctorReport {
     let fm = FileManager.default
@@ -238,6 +293,14 @@ func diagnose(checkNetwork: Bool = true) -> DoctorReport {
         } catch {
             fix("GitHub releases can't be reached (\(error))", .network)
         }
+    }
+
+    // World: read from world-status.json only; no file, no group
+    if let w = worldLines(fm.contents(atPath: stateHome + "/world-status.json")) {
+        section("World")
+        w.lines.forEach(out)
+        steps += w.steps
+        bad += w.problems
     }
 
     return DoctorReport(lines: lines, steps: steps, problems: bad, jebctl: jebctlName)

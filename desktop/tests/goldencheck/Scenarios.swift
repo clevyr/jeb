@@ -107,6 +107,19 @@ func status() {
                   ("layout", "bundle"), ("installed", [obj(("tag", "v1.4.0"), ("stamp", nil), ("at", 1))])))
     write("runtime/doctor/bundle-paused-failed.txt", sb.snapshot(sb.jc(["doctor"]), plists: false))
     write("runtime/doctor/bundle-paused-failed-fix-dry-run.txt", sb.snapshot(sb.jc(["doctor", "--fix", "--dry-run"]), plists: false))
+    // World: doctor reads world-status.json (written by the desktop app) and prints a World group only when it exists
+    let worldRest = "\"check\":\"ok\",\"import\":\"done\",\"importedAt\":\"2026-05-28T20:26:40Z\",\"schema\":1,\"skipped\":[],\"v\":1"
+    let worldStatuses: [(String, String)] = [
+        ("ready", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":null,\"lastBackup\":\"2026-05-21\",\"recovery\":\"none\",\"restoredFrom\":null,\"state\":\"ready\"}"),
+        ("too-new", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":9,\"lastBackup\":null,\"recovery\":\"none\",\"restoredFrom\":null,\"state\":\"tooNew\"}"),
+        ("restored", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":null,\"lastBackup\":\"2026-05-21\",\"recovery\":\"restored\",\"restoredFrom\":\"2026-05-21\",\"state\":\"ready\"}"),
+        ("unreadable", "{\"v\":1,\"state\":"),
+    ]
+    for (name, body) in worldStatuses {
+        sb = bundleSB("doctor-world-" + name)
+        writeText(sb.state + "/world-status.json", body)
+        write("runtime/doctor/world-" + name + ".txt", sb.snapshot(sb.jc(["doctor"]), plists: false))
+    }
     for m in ["dev", "release"] { retiredClone("runtime/doctor/clone-" + m) }
 }
 
