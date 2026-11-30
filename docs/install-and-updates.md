@@ -14,7 +14,7 @@ What is in the repo, what Jeb needs, how to install it by hand, and how updates 
 
 ## Requirements
 
-- macOS 12 or later, logged in to a desktop session. A release install needs nothing else from the system: no Python, and the release carries the prebuilt app and helper tools, so there's no Xcode, Command Line Tools, git, Homebrew or compiler on your Mac, and nothing is compiled or notarized.
+- macOS 15 or later, logged in to a desktop session. A release install needs nothing else from the system: no Python, and the release carries the prebuilt app and helper tools, so there's no Xcode, Command Line Tools, git, Homebrew or compiler on your Mac, and nothing is compiled or notarized.
 - Claude Code, signed in with your own account.
 - Access to github.com and release-assets.githubusercontent.com. Installs and updates download releases over plain HTTPS: no GitHub account, sign-in or `gh`. Downloads trust the certificates in macOS's keychain; behind a TLS-inspecting proxy, install its root certificate there.
 - Developers also need the Xcode Command Line Tools (`xcode-select --install`): `swiftc` to build the app, `jebctl`, `jebgates`, `jebart` and the release tool, `lipo` for `./release`, and git for working on the repo.

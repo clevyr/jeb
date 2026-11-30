@@ -4,7 +4,7 @@
 # nothing is exported or executed here. A running instance sees the new binary and
 # hands over to it. JEB_OUT names another output (e.g. JebDesktop.dev, for checks that
 # must not hand the live desktop over to a build under review). JEB_UNIVERSAL=1 builds arm64 and
-# x86_64 (macOS 12) and joins them with lipo; the release ships that binary.
+# x86_64 (macOS 15) and joins them with lipo; the release ships that binary.
 set -e
 cd "$(dirname "$0")"
 OUT="${JEB_OUT:-JebDesktop}"
@@ -12,7 +12,7 @@ FILES="main.swift Store.swift Farm.swift Live.swift Story.swift FarmScene.swift 
 FW="-framework AppKit -framework QuartzCore -framework Metal"
 if [ -n "$JEB_UNIVERSAL" ]; then
   for a in arm64 x86_64; do
-    swiftc -O $FILES -target "$a-apple-macos12" -o "$OUT.$a.tmp" $FW
+    swiftc -O $FILES -target "$a-apple-macos15" -o "$OUT.$a.tmp" $FW
   done
   lipo -create "$OUT.arm64.tmp" "$OUT.x86_64.tmp" -output "$OUT.tmp"
   rm -f "$OUT.arm64.tmp" "$OUT.x86_64.tmp"

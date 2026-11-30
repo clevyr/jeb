@@ -11,6 +11,10 @@ let prune = ["mod/art", "desktop/src/fixtures/band-out.txt", "desktop/src/fixtur
 /// What every bundle must hold, or no zip is made (the smoke gate of `jebctl apply` reads the manifest, the gates the art).
 let required = ["install", "desktop/bin/jebctl", "desktop/release-signers", "desktop/src/fixtures/smoke.json", "mod", "mod/hooks/pixel-art.ts", ".claude-plugin/marketplace.json", "app/JebDesktop", "app/detect", "app/png2raw"]
 
+/// The oldest macOS the release runs on, written to the manifest as minimumMacOS (a jebctl that reads it refuses a newer release
+/// before downloading the zip). Keep in step with the build target and with min_macos in install.sh.
+let minimumMacOS = "15.0"
+
 private func strip(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
 private func sha256(of path: String) -> String { sha256Hex(FileManager.default.contents(atPath: path) ?? Data()) }
@@ -129,6 +133,7 @@ func makeBundles(tag: String, ref: String, appDir: String, out: String, key: Str
     chmod(installer, 0o755)
     let man = out + "/Jeb-\(tag)-manifest.json"
     writeDoc(.object([("schema", .int(1)), ("repo", .string(repo)), ("tag", .string(tag)), ("version", .string(version)), ("commit", .string(commit)), ("created", .string(utcStamp())),
+                      ("minimumMacOS", .string(minimumMacOS)),
                       ("bundles", .object(bundles)), ("jebctl", .object([("name", .string("jebctl-macos")), ("sha256", .string(ctlSum)), ("size", .int(ctlBytes))]))]), man)
     let sig = man + ".sig"
     unlink(sig)

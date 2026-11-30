@@ -115,7 +115,7 @@ func infoPlist(stamp: String, mod: String, icon: Bool) -> String {
       <key>CFBundleVersion</key><string>\(esc(stamp))</string>
       <key>CFBundleShortVersionString</key><string>\(esc(stamp))</string>
       <key>LSUIElement</key><true/>
-      <key>LSMinimumSystemVersion</key><string>12.0</string>
+      <key>LSMinimumSystemVersion</key><string>15.0</string>
       <key>NSAppSleepDisabled</key><true/>
       \(icon ? "<key>CFBundleIconFile</key><string>Jeb</string>" : "")
       \(mod.isEmpty ? "" : "<key>JebMod</key><string>\(esc(mod))</string>")

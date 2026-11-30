@@ -97,7 +97,8 @@ func pruneNow() {
 struct BundleError {
     var why: String
     var permanent: Bool         // a bad signature, tag, hash, size or content: the tag is not retried (a signature rejection is, once the pin changes)
-    var kind: String?           // signature, size, sha, content or arch; nil when not permanent
+    var kind: String?           // signature, size, sha, content, arch or os; nil when not permanent
+    var os: (have: String, need: String)? = nil     // kind os: this Mac's macOS and the release's minimum; retried when the Mac's changes
 }
 
 /// Download, verify and unpack release `tag` into ~/.jeb/versions/<tag>. Returns (path, nil), or (nil, error): network or a
@@ -127,7 +128,13 @@ func fetchBundle(_ tag: String, log: (String) -> Void, pin: String = pinnedSigne
         return done((nil, BundleError(why: "\(tag): \(error)", permanent: false, kind: nil)))
     }
     if let err = verifyManifest(paths[0], sig: paths[1], tag: tag, pin: pin) { return bad(err.reason, err.kind) }
-    let want = readText(paths[0]).flatMap { try? Json.parse($0) }?["bundles"]?[arch]
+    let manifest = readText(paths[0]).flatMap { try? Json.parse($0) }
+    // before the zip is fetched: a release for a newer macOS could not run here (no minimumMacOS: no floor)
+    if let need = manifest?["minimumMacOS"]?.string, !need.isEmpty, versionLess(macosVersion(), need) {
+        let have = macosVersion()
+        return done((nil, BundleError(why: "Jeb \(tag) needs macOS \(need); this Mac has \(have)", permanent: true, kind: "os", os: (have, need))))
+    }
+    let want = manifest?["bundles"]?[arch]
     guard let w = want, w.object != nil, w["name"]?.string == zname, let size = w["size"]?.int else {
         return bad("\(zname) does not match the signed manifest (hash or size)", "sha")
     }
@@ -352,8 +359,12 @@ func followBundle(gatesOnly: Bool, quick: Bool, _ S: (String, String, String?) -
             stop("app download failed; will retry")
             return 0
         }
-        rlog("follow: \(t) rejected (\(e.kind ?? "content")): \(e.why); " + (e.kind == "signature" ? "it is retried when the pinned signers change" : "it will not be retried"))
-        markFailed(&rs, t, kind: e.kind ?? "content")
+        if e.kind == "os" {
+            rlog("follow: \(e.why); it is looked at again when macOS changes")
+        } else {
+            rlog("follow: \(t) rejected (\(e.kind ?? "content")): \(e.why); " + (e.kind == "signature" ? "it is retried when the pinned signers change" : "it will not be retried"))
+        }
+        markFailed(&rs, t, kind: e.kind ?? "content", os: e.os)
         try? saveRState(rs)
     }
     guard let tag = tag, let ver = ver else {

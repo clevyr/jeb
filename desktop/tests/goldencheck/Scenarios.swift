@@ -449,10 +449,11 @@ func installShCases(_ sb: SB) {
     let tree = sb.root + "/install-tree"
     mkdirs(tree + "/latest/download")
     writeText(tree + "/latest/download/jebctl-macos", "#!/bin/sh\necho \"stub jebctl: $*\"\nexit 3\n")
-    func go(_ home: String, _ args: [String]) -> String {
+    func go(_ home: String, _ args: [String], stubs: String? = nil) -> String {
         var env = BASE_ENV
         env["JEB_TOOLS_DIR"] = nil
-        for (k, v) in ["HOME": sb.root + "/" + home, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "JEB_RELEASE_BASE": "file://" + tree] { env[k] = v }
+        let path = (stubs.map { $0 + ":" } ?? "") + "/usr/bin:/bin:/usr/sbin:/sbin"
+        for (k, v) in ["HOME": sb.root + "/" + home, "PATH": path, "JEB_RELEASE_BASE": "file://" + tree] { env[k] = v }
         mkdirs(sb.root + "/" + home)
         return rcOutErr(runProcess(["/bin/sh", script] + args, env: env, cwd: sb.root), sb)
             + section("~/.jeb/bin afterwards", listDir(sb.root + "/" + home + "/.jeb/bin").joined(separator: "\n"))
@@ -460,6 +461,15 @@ func installShCases(_ sb: SB) {
     write("release/tool/install-sh-passes-args.txt", go("home-ok", ["--no-agents", "--dry-run"]))
     unlink(tree + "/latest/download/jebctl-macos")
     write("release/tool/install-sh-download-fails.txt", go("home-fail", []))
+    // a Mac below the floor: a stub sw_vers says 11.7 and a stub curl records any call; the message and 1, nothing downloaded
+    let stubs = sb.root + "/install-stubs", calls = sb.root + "/install-curl-calls"
+    mkdirs(stubs)
+    unlink(calls)
+    writeText(stubs + "/sw_vers", "#!/bin/sh\necho 11.7\n")
+    writeText(stubs + "/curl", "#!/bin/sh\necho \"curl $*\" >> \"\(calls)\"\nexit 1\n")
+    for f in ["sw_vers", "curl"] { chmod(stubs + "/" + f, 0o755) }
+    write("release/tool/install-sh-old-macos.txt", go("home-old", [], stubs: stubs)
+          + section("curl calls", readText(calls) ?? "(none)"))
 }
 
 func releaseTool() {

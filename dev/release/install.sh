@@ -7,11 +7,32 @@
 # $JEB_RELEASE_BASE overrides the release location and $JEB_TOOLS_DIR the folder (tests).
 # Everything is inside main, called on the last line, so a partly downloaded script runs nothing and the shell has
 # read the whole script before jebctl starts (when piped, jebctl shares the shell's stdin).
+# min_macos (in main) is the oldest macOS the release runs on; keep it in step with minimumMacOS in dev/release/Bundles.swift.
 set -eu
 
 main() {
     if [ "$(uname -s)" != Darwin ]; then
         echo "Jeb runs on macOS only." >&2
+        exit 1
+    fi
+    min_macos=15.0
+    # true when version $1 is lower than $2, compared number by number
+    version_lt() {
+        a=$1
+        b=$2
+        while [ -n "$a" ] || [ -n "$b" ]; do
+            x=${a%%.*}
+            y=${b%%.*}
+            case $a in *.*) a=${a#*.} ;; *) a= ;; esac
+            case $b in *.*) b=${b#*.} ;; *) b= ;; esac
+            [ "${x:-0}" -lt "${y:-0}" ] && return 0
+            [ "${x:-0}" -gt "${y:-0}" ] && return 1
+        done
+        return 1
+    }
+    mac=$(sw_vers -productVersion 2>/dev/null || true)
+    if [ -n "$mac" ] && version_lt "$mac" "$min_macos"; then
+        echo "Jeb needs macOS $min_macos or later; this Mac has $mac." >&2
         exit 1
     fi
     base="${JEB_RELEASE_BASE:-https://github.com/clevyr/jeb/releases}"

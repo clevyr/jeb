@@ -52,7 +52,7 @@ cat > "$out/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$stamp</string>
   <key>CFBundleShortVersionString</key><string>$stamp</string>
   <key>LSUIElement</key><true/>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSAppSleepDisabled</key><true/>
   $icon_key
   $mod_key

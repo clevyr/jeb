@@ -41,6 +41,7 @@ Write signature to $SB/out/Jeb-v9.9.9-manifest.json.sig
   "sha256": "$SHA256",
   "size": "$SIZE"
  },
+ "minimumMacOS": "15.0",
  "repo": "clevyr/jeb",
  "schema": 1,
  "tag": "v9.9.9",

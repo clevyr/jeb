@@ -11,7 +11,7 @@ case "${1:-}" in --update) update=1;; "") ;; *) echo "usage: sh desktop/tests/ru
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/jeb-connector-host.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cp "$here/connector-host-test.swift" "$tmp/main.swift"     # top-level code must be main.swift when more than one file compiles
-swiftc -warnings-as-errors -target "$(uname -m)-apple-macos12" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$tmp/main.swift" -o "$tmp/connector-host-test"
+swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$tmp/main.swift" -o "$tmp/connector-host-test"
 JEB_OUT="$tmp/jeb-sim" sh "$root/plugins/sim/build.sh"
 mkdir -p "$tmp/home" "$tmp/work"
 rc=0

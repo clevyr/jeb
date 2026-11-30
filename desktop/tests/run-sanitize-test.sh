@@ -8,7 +8,7 @@ case "${1:-}" in --update) update=1;; "") ;; *) echo "usage: sh desktop/tests/ru
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/jeb-sanitize.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cp "$here/sanitize-test.swift" "$tmp/main.swift"     # top-level code must be main.swift when more than one file compiles
-swiftc -warnings-as-errors -target "$(uname -m)-apple-macos12" "$here/../src/ConnectorWire.swift" "$here/../src/Sanitize.swift" "$tmp/main.swift" -o "$tmp/sanitize-test"
+swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$here/../src/ConnectorWire.swift" "$here/../src/Sanitize.swift" "$tmp/main.swift" -o "$tmp/sanitize-test"
 rc=0
 "$tmp/sanitize-test" "$tmp/produced.txt" > "$tmp/out.txt" || rc=1   # no pipe: a pipe would report tee's status, not the test's
 cat "$tmp/out.txt"

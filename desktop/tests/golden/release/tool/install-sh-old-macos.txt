@@ -1,0 +1,15 @@
+## rc
+1
+
+## stdout
+(empty)
+
+## stderr
+Jeb needs macOS 15.0 or later; this Mac has 11.7.
+
+## ~/.jeb/bin afterwards
+(empty)
+
+## curl calls
+(none)
+

@@ -6,6 +6,10 @@ import Foundation
 final class HttpServer {
     struct Route { var status: Int; var headers: [(String, String)]; var body: Data }
     var routes: [String: Route] = [:]
+    private let lock = NSLock()
+    private var seen: [String] = []
+    /// The paths asked for so far, in order (what a test checks was or was not requested).
+    var requests: [String] { lock.lock(); defer { lock.unlock() }; return seen }
     private(set) var port: UInt16 = 0
     private var fd: Int32 = -1
 
@@ -50,6 +54,7 @@ final class HttpServer {
         }
         let line = String(decoding: req, as: UTF8.self).split(separator: "\r\n", maxSplits: 1).first ?? ""
         let path = line.split(separator: " ").count > 1 ? String(line.split(separator: " ")[1]) : "/"
+        lock.lock(); seen.append(path); lock.unlock()
         let r = routes[path] ?? Route(status: 404, headers: [("Content-Length", "9")], body: Data("not found".utf8))
         let reason = r.status == 200 ? "OK" : r.status == 302 ? "Found" : r.status == 404 ? "Not Found" : "Status"
         var head = "HTTP/1.0 \(r.status) \(reason)\r\n"

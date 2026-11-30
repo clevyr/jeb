@@ -218,6 +218,7 @@ func diagnose(checkNetwork: Bool = true) -> DoctorReport {
     check(!["rolled-back", "rejected", "rollback-failed", "swap-failed"].contains(last ?? ""),
           ok: "Last update result: \(last.flatMap { $0.isEmpty ? nil : $0 } ?? "none")",
           fix: "The last update failed (\(last ?? "")); the log is \(shortPath(updateLogPath))", .retry)
+    for line in osFailureLines(loadRState()) { out("  note  " + line + "; it is tried again when macOS is updated") }
     let pinned = isRegularFile(pinnedSignersPath)
     if check(pinned, ok: "Release signing key pinned", fix: "The release signing key isn't pinned", .reinstall) {
         let covers = splitLines(readText(pinnedSignersPath) ?? "").contains { keyLine($0)?.ns?.names.contains("jeb-release") ?? false }
