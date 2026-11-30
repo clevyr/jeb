@@ -1,0 +1,6 @@
+{"v":1,"name":"busy-morning","seed":7,"onShutdown":"comply","onEOF":"exit",
+ "handshake":{"reply":"ok","protocol":1,"version":"0.1.0"},
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}},
+          {"emit":"slack.inbox","data":{"letters":{"rand":[1,5]},"mentions":0},"repeat":4},
+          {"wait":"ack"},
+          {"emit":"slack.inbox","data":{"letters":0,"mentions":0}}]}

@@ -1,0 +1,4 @@
+{"v":1,"name":"in-a-meeting","seed":3,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}},
+          {"emit":"slack.presence","data":{"kind":"meeting","untilMin":45}},
+          {"wait":"ping"}]}

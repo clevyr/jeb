@@ -1,0 +1,7 @@
+{"v":1,"name":"hostile-bad-json","seed":11,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\"","expect":"bad_json"},
+          {"raw":"not json","expect":"bad_json"},
+          {"raw":"[1,2,3]","expect":"bad_json"},
+          {"raw":"{\"jsonrpc\":\"2.0\",\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{}}","expect":"bad_json"},
+          {"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"slack.inbox\\u0041\",\"v\":1,\"seq\":1,\"data\":{}}}","expect":"bad_json"},
+          {"raw":"{\"jsonrpc\":\"2.0\",\"note\":\"é\"}","expect":"bad_json"}]}

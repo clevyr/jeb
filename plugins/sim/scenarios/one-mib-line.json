@@ -1,0 +1,2 @@
+{"v":1,"name":"one-mib-line","seed":13,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"slack.inbox\",\"v\":1,\"seq\":1,\"data\":{\"letters\":0,\"mentions\":0,\"pad\":\"@p@\"}}}","pad":1048576,"expect":"oversize"}]}

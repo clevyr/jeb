@@ -6,7 +6,8 @@
 #   The Swift tools (the probe jebctl, dev/release/release, desktop/gates/jebgates, art/jebart) run with the clock and pid pinned
 #   through JEB_TEST_NOW / JEB_TEST_PID.
 #   --only <prefix> only the goldens whose path starts with <prefix>, e.g. runtime/follow or release/steps/auto-minor;
-#                   --only dev-run runs just dev/run's own test (desktop/tests/dev-run.sh) and --only defaults just run-defaults-test.sh
+#                   --only dev-run runs just dev/run's own test (desktop/tests/dev-run.sh), --only defaults just run-defaults-test.sh
+#                   --only sanitize just run-sanitize-test.sh, --only connector-host just run-connector-host-test.sh, --only sim just plugins/sim/tests/run-sim-test.sh (the connector simulator)
 #   --update        write the produced files into desktop/tests/golden (for intentional deviations; review the diff)
 #   --render        also run the parity compare against the frozen band-out.txt (needs a built desktop/src/JebDesktop)
 #
@@ -32,7 +33,10 @@ done
 EXTRA=0
 case "$ONLY" in ""|dev-run*) sh "$ROOT/desktop/tests/dev-run.sh" || EXTRA=1;; esac
 case "$ONLY" in ""|defaults*) sh "$ROOT/desktop/tests/run-defaults-test.sh" || EXTRA=1;; esac
-case "$ONLY" in dev-run*|defaults*) exit $EXTRA;; esac
+case "$ONLY" in ""|sanitize*) sh "$ROOT/desktop/tests/run-sanitize-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|connector-host*) sh "$ROOT/desktop/tests/run-connector-host-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|sim*) sh "$ROOT/plugins/sim/tests/run-sim-test.sh" || EXTRA=1;; esac
+case "$ONLY" in dev-run*|defaults*|sanitize*|connector-host*|sim*) exit $EXTRA;; esac
 TMP=${TMPDIR:-/tmp}; TMP=${TMP%/}      # macOS's default TMPDIR ends in "/"; a "//" in a path would dodge the normalizer
 
 # build the checker when a source is newer than the binary. Explicit file list.

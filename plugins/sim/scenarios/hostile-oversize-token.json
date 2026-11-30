@@ -1,0 +1,2 @@
+{"v":1,"name":"hostile-oversize-token","seed":10,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"slack.inbox\",\"v\":1,\"seq\":1,\"data\":{\"letters\":0,\"mentions\":0,\"pad\":\"@p@@t@\"}}}","pad":1048576,"token":"bot","expect":"token_shape"}]}

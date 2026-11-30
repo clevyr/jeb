@@ -1,0 +1,3 @@
+{"v":1,"name":"unsupported-protocol","seed":17,"onShutdown":"comply","onEOF":"exit",
+ "handshake":{"reply":"unsupported","protocol":2},
+ "steps":[]}

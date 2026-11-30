@@ -1,0 +1,2 @@
+{"v":1,"name":"event-flood","seed":6,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"emit":"slack.inbox","data":{"letters":{"rand":[0,99]},"mentions":0},"repeat":40}]}

@@ -1,0 +1,3 @@
+{"v":1,"name":"token-revoked","seed":5,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"emit":"connector.status","data":{"state":"revoked","retryAfterS":0}},
+          {"exit":0}]}

@@ -1,0 +1,3 @@
+{"v":1,"name":"hostile-token","seed":9,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"slack.inbox\",\"v\":1,\"seq\":1,\"data\":{\"letters\":1,\"mentions\":0,\"note\":\"@t@\"}}}","token":"bot","expect":"token_shape"},
+          {"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"slack.inbox\",\"v\":1,\"seq\":2,\"data\":{\"letters\":1,\"mentions\":0,\"note\":\"@t@\"}}}","token":"app","expect":"token_shape"}]}

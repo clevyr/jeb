@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "kind": "connector",
+  "id": "com.jeb.sim",
+  "publisher": "jeb",
+  "name": "Simulator",
+  "version": "0.1.0",
+  "engines": { "jeb": ">=1.10.0" },
+  "protocol": { "min": 1, "max": 1 },
+  "exec": {
+    "path": "./jeb-sim",
+    "serve": ["serve", "--live"],
+    "setup": ["setup"],
+    "forget": ["forget"]
+  },
+  "emits": ["connector.status@1", "slack.presence@1", "slack.inbox@1", "slack.post.result@1"],
+  "accepts": ["jeb.ack@1", "jeb.post@1"],
+  "reaches": ["desktop", "band", "menu"],
+  "secrets": { "keychainService": "com.jeb.connector.sim", "accounts": [] },
+  "network": { "hosts": [] },
+  "limits": { "eventsPerMinute": 30, "maxLineBytes": 16384 },
+  "integrity": null
+}

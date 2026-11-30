@@ -1,0 +1,3 @@
+{"v":1,"name":"old-protocol","seed":16,"onShutdown":"comply","onEOF":"exit",
+ "handshake":{"reply":"protocol:2"},
+ "steps":[]}

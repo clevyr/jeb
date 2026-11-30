@@ -99,3 +99,7 @@ dev/release/release.tmp
 art/jebart
 art/jebart.*
 art/jebart-tests
+
+# The connector simulator (built by plugins/sim/build.sh; never bundled)
+plugins/sim/jeb-sim
+plugins/*/*.tmp

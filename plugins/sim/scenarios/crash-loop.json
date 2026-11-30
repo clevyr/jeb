@@ -1,0 +1,3 @@
+{"v":1,"name":"crash-loop","seed":15,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}},
+          {"exit":3}]}

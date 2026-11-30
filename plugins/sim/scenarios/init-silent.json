@@ -1,0 +1,3 @@
+{"v":1,"name":"init-silent","seed":18,"onShutdown":"comply","onEOF":"exit",
+ "handshake":{"reply":"silent"},
+ "steps":[]}

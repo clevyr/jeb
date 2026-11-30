@@ -1,0 +1,2 @@
+{"v":1,"name":"no-read","seed":20,"onShutdown":"ignore","onEOF":"ignore","noRead":true,
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}}]}

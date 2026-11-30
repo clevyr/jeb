@@ -1,0 +1,3 @@
+{"v":1,"name":"new-townsfolk","seed":4,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}},
+          {"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"slack.folk\",\"v\":1,\"seq\":2,\"data\":{\"folk\":\"0123456789abcdef\",\"pronouns\":\"they\",\"palette\":3,\"hours\":\"day\",\"craft\":\"build\",\"chatter\":\"some\"}}}","expect":"unknown_type"}]}

@@ -1,0 +1,2 @@
+{"v":1,"name":"reply-flood","seed":8,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"raw":"this is not json","repeat":150,"expect":"bad_json"}]}

@@ -1,0 +1,32 @@
+== status starting
+{"v":1,"state":"starting","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":null,"protocol":null,"version":null}
+== status running connected
+{"v":1,"state":"connected","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":null,"protocol":1,"version":"0.1.0"}
+== status running rate_limited
+{"v":1,"state":"rate_limited","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":null,"protocol":1,"version":"0.1.0"}
+== status revoked
+{"v":1,"state":"revoked","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":null,"protocol":1,"version":"0.1.0"}
+== status config error
+{"v":1,"state":"error","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":"no_grants","protocol":null,"version":null}
+== status backoff
+{"v":1,"state":"backoff","restarts":3,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":"crash","protocol":1,"version":"0.1.0"}
+== status parked
+{"v":1,"state":"parked","restarts":4,"parkedAt":1700000123,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":"seq_regressed","protocol":1,"version":"0.1.0"}
+== status incompatible
+{"v":1,"state":"incompatible","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":"incompatible","protocol":null,"version":null}
+== status stopping
+{"v":1,"state":"stopping","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":null,"protocol":1,"version":"0.1.0"}
+== status stopped
+{"v":1,"state":"stopped","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":null,"protocol":1,"version":"0.1.0"}
+== status every drop count large
+{"v":1,"state":"connected","restarts":99999,"parkedAt":1700000123,"dropped":{"oversize":99999999,"bad_json":99999999,"unknown_type":99999999,"not_granted":99999999,"field_not_allowed":99999999,"out_of_range":99999999,"seq_regressed":99999999,"rate_limited":99999999,"token_shape":99999999},"lastError":"token_shape","protocol":255,"version":"99.99.99"}
+== I3 status connected
+{"v":1,"state":"connected","restarts":0,"parkedAt":null,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":null,"protocol":1,"version":"0.1.0"}
+== I3 received.ndjson
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"host":{"name":"jeb-desktop","version":"dev"},"connector":{"id":"com.jeb.sim"},"grants":{"emits":["connector.status@1","slack.presence@1","slack.inbox@1","slack.post.result@1"],"accepts":["jeb.ack@1","jeb.post@1"]},"limits":{"maxLineBytes":16384,"eventsPerMinute":30,"pingEveryS":60}}}
+{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{"reason":"app_quit"}}
+== I3 events.log
+spawn
+exit 0
+== I13 status parked
+{"v":1,"state":"parked","restarts":4,"parkedAt":1030,"dropped":{"oversize":0,"bad_json":0,"unknown_type":0,"not_granted":0,"field_not_allowed":0,"out_of_range":0,"seq_regressed":0,"rate_limited":0,"token_shape":0},"lastError":"crash","protocol":1,"version":"0.1.0"}

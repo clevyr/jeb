@@ -1,0 +1,780 @@
+# accept
+valid design inbox [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":42,"data":{"letters":2,"mentions":1}}}
+  out:   ok event seq=42 slack.inbox letters=2 mentions=1
+  reply: -
+valid design presence [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":43,"data":{"kind":"meeting","untilMin":45}}}
+  out:   ok event seq=43 slack.presence kind=meeting untilMin=45
+  reply: -
+valid design status [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":44,"data":{"state":"connected","retryAfterS":0}}}
+  out:   ok event seq=44 connector.status state=connected retryAfterS=0
+  reply: -
+valid status rate_limited 3600 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":1,"data":{"state":"rate_limited","retryAfterS":3600}}}
+  out:   ok event seq=1 connector.status state=rate_limited retryAfterS=3600
+  reply: -
+valid presence none 0 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":1,"data":{"kind":"none","untilMin":0}}}
+  out:   ok event seq=1 slack.presence kind=none untilMin=0
+  reply: -
+valid presence vacation 1440 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":1,"data":{"kind":"vacation","untilMin":1440}}}
+  out:   ok event seq=1 slack.presence kind=vacation untilMin=1440
+  reply: -
+valid inbox 0 0 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":1,"data":{"letters":0,"mentions":0}}}
+  out:   ok event seq=1 slack.inbox letters=0 mentions=0
+  reply: -
+valid post result posted [G+post/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":5,"data":{"ref":"a1b2c3d4","outcome":"posted"}}}
+  out:   ok event seq=5 slack.post.result ref=a1b2c3d4 outcome=posted
+  reply: -
+valid spaces tabs trailing CR [G/S]
+  in:    { "jsonrpc" : "2.0",\x09"method":"event", "params":{"type":"slack.inbox","v":1,"seq":6,"data":{"letters":3,"mentions":4}} }\x0d
+  out:   ok event seq=6 slack.inbox letters=3 mentions=4
+  reply: -
+valid reordered keys [G/S]
+  in:    {"method":"event","params":{"data":{"mentions":1,"letters":2},"seq":7,"v":1,"type":"slack.inbox"},"jsonrpc":"2.0"}
+  out:   ok event seq=7 slack.inbox letters=2 mentions=1
+  reply: -
+valid seq 0 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":0,"data":{"letters":1,"mentions":1}}}
+  out:   ok event seq=0 slack.inbox letters=1 mentions=1
+  reply: -
+valid seq 4294967295 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":4294967295,"data":{"letters":1,"mentions":1}}}
+  out:   ok event seq=4294967295 slack.inbox letters=1 mentions=1
+  reply: -
+valid initialized [G/S]
+  in:    {"jsonrpc":"2.0","method":"initialized","params":{}}
+  out:   ok initialized
+  reply: -
+valid design initialize result [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(243 bytes)
+  out:   ok response id=1 initialize protocol=1 version=1.0.0 emits=connector.status@1,slack.presence@1,slack.inbox@1,slack.post.result@1 accepts=jeb.ack@1,jeb.post@1
+  reply: -
+valid initialize result, unknown name dropped [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(259 bytes)
+  out:   ok response id=1 initialize protocol=1 version=1.0.0 emits=connector.status@1,slack.presence@1,slack.inbox@1,slack.post.result@1 accepts=jeb.ack@1,jeb.post@1
+  reply: -
+valid design unsupported-protocol error [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":[1],"requested":2}}}
+  out:   ok response id=1 unsupported_protocol supported=1 requested=2
+  reply: -
+valid ping result [G/S]
+  in:    {"jsonrpc":"2.0","id":9,"result":{}}
+  out:   ok response id=9 pong
+  reply: -
+valid shutdown result [G/S]
+  in:    {"jsonrpc":"2.0","id":12,"result":{}}
+  out:   ok response id=12 shutdown_done
+  reply: -
+valid ping result, empty bucket [G/Sdry]
+  in:    {"jsonrpc":"2.0","id":9,"result":{}}
+  out:   ok response id=9 pong
+  reply: -
+valid line of exactly 16384 bytes [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.in...(16384 bytes)
+  out:   ok event seq=3 slack.inbox letters=1 mentions=1
+  reply: -
+clamp letters 150 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":2,"data":{"letters":150,"mentions":1}}}
+  out:   ok event seq=2 slack.inbox letters=99 mentions=1
+  reply: -
+clamp mentions 100 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":2,"data":{"letters":1,"mentions":100}}}
+  out:   ok event seq=2 slack.inbox letters=1 mentions=99
+  reply: -
+clamp retryAfterS 7200 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":2,"data":{"state":"error","retryAfterS":7200}}}
+  out:   ok event seq=2 connector.status state=error retryAfterS=3600
+  reply: -
+clamp untilMin 7 up to 15 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":7}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=15
+  reply: -
+clamp untilMin 1 up to 15 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":1}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=15
+  reply: -
+clamp untilMin 14 up to 15 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":14}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=15
+  reply: -
+clamp untilMin 15 stays [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":15}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=15
+  reply: -
+clamp untilMin 46 up to 60 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":46}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=60
+  reply: -
+clamp untilMin 1439 up to 1440 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":1439}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=1440
+  reply: -
+clamp untilMin 2000 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":2000}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=1440
+  reply: -
+clamp untilMin 4294967295 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":2,"data":{"kind":"meeting","untilMin":4294967295}}}
+  out:   ok event seq=2 slack.presence kind=meeting untilMin=1440
+  reply: -
+token xoxb in an enum slot [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":5,"data":{"state":"xoxb-123","retryAfterS":0}}}
+  out:   reject dropped reason=token_shape seq=null parks
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"token_shape"}}\n
+token xapp in an extra key [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":5,"data":{"letters":1,"mentions":1,"xapp-1":2}}}
+  out:   reject dropped reason=token_shape seq=null parks
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"token_shape"}}\n
+token inside invalid JSON [G/S]
+  in:    hello xoxp-abc
+  out:   reject dropped reason=token_shape seq=null parks
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"token_shape"}}\n
+token inside an oversize line [G/S]
+  in:    xoxb-                                                       ...(16390 bytes)
+  out:   reject dropped reason=token_shape seq=null parks
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"token_shape"}}\n
+token xoxe- after a colon [G/S]
+  in:    {"a":xoxe-1}
+  out:   reject dropped reason=token_shape seq=null parks
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"token_shape"}}\n
+oversize 16385 bytes [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.in...(16385 bytes)
+  out:   reject dropped reason=oversize seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"oversize"}}\n
+NUL byte [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":3,"data":{"letters":1,"mentions":1}}}\x00
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+invalid UTF-8 C3 28 [G/S]
+  in:    {"jsonrpc":"2.0","method":"initialized","params":{"a":"\xc3("}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+bad_json non-ASCII [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":5,"data":{"state":"m\xc3\xa9","retryAfterS":0}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+control byte 0x01 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":3,"data":{"letters":1,"mentions":1}}}\x01
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+DEL byte 0x7F [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":3,"data":{"letters":1,"mentions":1}}}\x7f
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+LF inside the line [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":3,"data":{"letters":1,"mentions":1}}}\n
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+empty line [G/S]
+  in:    
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+not JSON [G/S]
+  in:    hello
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+array root [G/S]
+  in:    []
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+trailing garbage [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":8,"data":{"letters":1,"mentions":1}}}x
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+trailing comma [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":8,"data":{"letters":2,"mentions":1,}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+duplicate key at the root [G/S]
+  in:    {"jsonrpc":"2.0","jsonrpc":"2.0","method":"initialized","params":{}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+duplicate key in data [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":8,"data":{"letters":2,"letters":3,"mentions":1}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+jsonrpc 1.0 [G/S]
+  in:    {"jsonrpc":"1.0","method":"initialized","params":{}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+jsonrpc missing [G/S]
+  in:    {"method":"initialized","params":{}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+jsonrpc an int [G/S]
+  in:    {"jsonrpc":2,"method":"initialized","params":{}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+leading zero seq [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":042,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+leading plus [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":+4,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+bare minus [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":-,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+number over 24 bytes [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":8,"data":{"letters":1000000000000000000000000,"mentions":1}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+backslash u escape [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":8,"data":{"state":"conn\\u0065cted","retryAfterS":0}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+backslash n escape [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":8,"data":{"state":"a\\nb","retryAfterS":0}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+bad literal [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":8,"data":{"letters":tru,"mentions":1}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+depth 6 [G/S]
+  in:    {"jsonrpc":"2.0","method":"initialized","params":{"a":{"b":{"c":{"d":{}}}}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+17 members in an array [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(326 bytes)
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+string of 65 bytes [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":8,"data":{"state":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","retryAfterS":0}}}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+request int id echoed [G/S]
+  in:    {"jsonrpc":"2.0","id":3,"method":"ping"}
+  out:   reject method_not_found id=3
+  reply: {"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}\n
+request id 2147483647 echoed [G/S]
+  in:    {"jsonrpc":"2.0","id":2147483647,"method":"ping"}
+  out:   reject method_not_found id=2147483647
+  reply: {"jsonrpc":"2.0","id":2147483647,"error":{"code":-32601,"message":"Method not found"}}\n
+request with an extra top-level key [G/S]
+  in:    {"jsonrpc":"2.0","id":3,"method":"ping","foo":1}
+  out:   reject method_not_found id=3
+  reply: {"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}\n
+request with extra keys and params [G/S]
+  in:    {"jsonrpc":"2.0","id":4,"method":"event","params":{},"foo":1,"bar":[]}
+  out:   reject method_not_found id=4
+  reply: {"jsonrpc":"2.0","id":4,"error":{"code":-32601,"message":"Method not found"}}\n
+request extra key, id out of range not echoed [G/S]
+  in:    {"jsonrpc":"2.0","id":2147483648,"method":"ping","foo":1}
+  out:   reject method_not_found id=null
+  reply: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n
+request extra key, duplicate key still bad_json [G/S]
+  in:    {"jsonrpc":"2.0","id":3,"method":"ping","foo":1,"foo":2}
+  out:   reject dropped reason=bad_json seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"bad_json"}}\n
+request extra key, token shape still wins [G/S]
+  in:    {"jsonrpc":"2.0","id":3,"method":"ping","foo":"xoxb-1"}
+  out:   reject dropped reason=token_shape seq=null parks
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"token_shape"}}\n
+request id 2147483648 not echoed [G/S]
+  in:    {"jsonrpc":"2.0","id":2147483648,"method":"ping"}
+  out:   reject method_not_found id=null
+  reply: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n
+request negative id not echoed [G/S]
+  in:    {"jsonrpc":"2.0","id":-1,"method":"ping"}
+  out:   reject method_not_found id=null
+  reply: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n
+request fraction id not echoed [G/S]
+  in:    {"jsonrpc":"2.0","id":1.5,"method":"ping"}
+  out:   reject method_not_found id=null
+  reply: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n
+request string id not echoed [G/S]
+  in:    {"jsonrpc":"2.0","id":"x","method":"ping"}
+  out:   reject method_not_found id=null
+  reply: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n
+request method initialize [G/S]
+  in:    {"jsonrpc":"2.0","id":4,"method":"initialize","params":{}}
+  out:   reject method_not_found id=4
+  reply: {"jsonrpc":"2.0","id":4,"error":{"code":-32601,"message":"Method not found"}}\n
+response id not issued [G/S]
+  in:    {"jsonrpc":"2.0","id":99,"result":{}}
+  out:   reject unknown_response
+  reply: -
+response string id [G/S]
+  in:    {"jsonrpc":"2.0","id":"9","result":{}}
+  out:   reject unknown_response
+  reply: -
+response negative id [G/S]
+  in:    {"jsonrpc":"2.0","id":-9,"result":{}}
+  out:   reject unknown_response
+  reply: -
+response result and error [G/S]
+  in:    {"jsonrpc":"2.0","id":9,"result":{},"error":{}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+response neither result nor error [G/S]
+  in:    {"jsonrpc":"2.0","id":9}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+response with params [G/S]
+  in:    {"jsonrpc":"2.0","id":9,"result":{},"params":{}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+ping result with a key [G/S]
+  in:    {"jsonrpc":"2.0","id":9,"result":{"ok":true}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+ping answered with an error [G/S]
+  in:    {"jsonrpc":"2.0","id":9,"error":{"code":-32010,"message":"x","data":{"supported":[1],"requested":2}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+shutdown result with a key [G/S]
+  in:    {"jsonrpc":"2.0","id":12,"result":{"a":1}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+initialize answered with {} [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+initialize result extra key [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(253 bytes)
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+initialize result protocol a string [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":"1","connector"...(245 bytes)
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+initialize result protocol 0 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":0,"connector":{...(243 bytes)
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result protocol 256 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":256,"connector"...(245 bytes)
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result wrong connector id [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(243 bytes)
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result version 1.0.0-beta [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(248 bytes)
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result version 1.0 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(241 bytes)
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result version 12345.0.0 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(247 bytes)
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result version 1.2.3 kept [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{...(243 bytes)
+  out:   ok response id=1 initialize protocol=1 version=1.2.3 emits=connector.status@1,slack.presence@1,slack.inbox@1,slack.post.result@1 accepts=jeb.ack@1,jeb.post@1
+  reply: -
+initialize result capability Slack.inbox@1 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{"id":"com.jeb.slack","version":"1.0.0"},"capabilities":{"emits":["Slack.inbox@1"],"accepts":["jeb.ack@1","jeb.post@1"]}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result capability slack.inbox@0 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{"id":"com.jeb.slack","version":"1.0.0"},"capabilities":{"emits":["slack.inbox@0"],"accepts":["jeb.ack@1","jeb.post@1"]}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result capability slack.inbox@10000 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{"id":"com.jeb.slack","version":"1.0.0"},"capabilities":{"emits":["slack.inbox@10000"],"accepts":["jeb.ack@1","jeb.post@1"]}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result capability no version [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{"id":"com.jeb.slack","version":"1.0.0"},"capabilities":{"emits":["slack.inbox"],"accepts":["jeb.ack@1","jeb.post@1"]}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+initialize result emits an int [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{"id":"com.jeb.slack","version":"1.0.0"},"capabilities":{"emits":[1],"accepts":["jeb.ack@1","jeb.post@1"]}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+initialize result outbound name in emits dropped [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"connector":{"id":"com.jeb.slack","version":"1.0.0"},"capabilities":{"emits":["jeb.ack@1","slack.inbox@1"],"accepts":["jeb.ack@1","jeb.post@1"]}}}
+  out:   ok response id=1 initialize protocol=1 version=1.0.0 emits=slack.inbox@1 accepts=jeb.ack@1,jeb.post@1
+  reply: -
+error code -32000 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"unsupported protocol","data":{"supported":[1],"requested":2}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+error code a fraction [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010.0,"message":"unsupported protocol","data":{"supported":[1],"requested":2}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+error message empty [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"","data":{"supported":[1],"requested":2}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+error supported empty [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":[],"requested":2}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+error supported 9 entries [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":[1,2,3,4,5,6,7,8,9],"requested":2}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+error supported 0 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":[0],"requested":2}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+error supported a string [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":["1"],"requested":2}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+error requested 256 [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":[1],"requested":256}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+error data extra key [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":[1],"requested":2,"x":1}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+error supported 1,2 kept [G/S]
+  in:    {"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"unsupported protocol","data":{"supported":[1,2],"requested":3}}}
+  out:   ok response id=1 unsupported_protocol supported=1,2 requested=3
+  reply: -
+notification method log [G/S]
+  in:    {"jsonrpc":"2.0","method":"log","params":{"msg":"x"}}
+  out:   reject dropped reason=unknown_type seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"unknown_type"}}\n
+notification method not a string [G/S]
+  in:    {"jsonrpc":"2.0","method":5,"params":{}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+neither method nor id [G/S]
+  in:    {"jsonrpc":"2.0","params":{}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+initialized with params content [G/S]
+  in:    {"jsonrpc":"2.0","method":"initialized","params":{"a":1}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+initialized without params [G/S]
+  in:    {"jsonrpc":"2.0","method":"initialized"}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+event without params [G/S]
+  in:    {"jsonrpc":"2.0","method":"event"}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+unknown type foo.bar [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"foo.bar","v":1,"seq":8,"data":{}}}
+  out:   reject dropped reason=unknown_type seq=8
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":8,"reason":"unknown_type"}}\n
+slack.inbox v2 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":2,"seq":9,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=unknown_type seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"unknown_type"}}\n
+slack.inbox v0 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":0,"seq":9,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=unknown_type seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"unknown_type"}}\n
+slack.inbox v negative [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":-1,"seq":9,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=unknown_type seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"unknown_type"}}\n
+outbound jeb.ack sent inbound [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.ack","v":1,"seq":9,"data":{"what":"inbox"}}}
+  out:   reject dropped reason=unknown_type seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"unknown_type"}}\n
+outbound jeb.post sent inbound [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.post","v":1,"seq":9,"data":{}}}
+  out:   reject dropped reason=unknown_type seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"unknown_type"}}\n
+post.result under G not granted [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":9,"data":{"ref":"a1b2c3d4","outcome":"posted"}}}
+  out:   reject dropped reason=not_granted seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"not_granted"}}\n
+inbox under G0 not granted [G0/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":9,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=not_granted seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"not_granted"}}\n
+jeb.ack under G0 is unknown_type [G0/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.ack","v":1,"seq":9,"data":{"what":"inbox"}}}
+  out:   reject dropped reason=unknown_type seq=9
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":9,"reason":"unknown_type"}}\n
+params extra key ts [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":10,"ts":5,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=10
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":10,"reason":"field_not_allowed"}}\n
+params seq missing [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+extra root key [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","extra":1,"params":{"type":"slack.inbox","v":1,"seq":11,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=11
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":11,"reason":"field_not_allowed"}}\n
+v a string [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":"1","seq":12,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=12
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":12,"reason":"field_not_allowed"}}\n
+v a fraction [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1.0,"seq":12,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=12
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":12,"reason":"field_not_allowed"}}\n
+type an int [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":5,"v":1,"seq":13,"data":{}}}
+  out:   reject dropped reason=field_not_allowed seq=13
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":13,"reason":"field_not_allowed"}}\n
+params an array [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":[]}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+event with an id key is a request [G/S]
+  in:    {"jsonrpc":"2.0","id":5,"method":"event","params":{}}
+  out:   reject method_not_found id=5
+  reply: {"jsonrpc":"2.0","id":5,"error":{"code":-32601,"message":"Method not found"}}\n
+data extra channel key [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":45,"data":{"letters":2,"mentions":1,"channel":"C0123"}}}
+  out:   reject dropped reason=field_not_allowed seq=45
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":45,"reason":"field_not_allowed"}}\n
+data key missing [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":46,"data":{"letters":2}}}
+  out:   reject dropped reason=field_not_allowed seq=46
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":46,"reason":"field_not_allowed"}}\n
+data wrong key [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":46,"data":{"letters":2,"mention":1}}}
+  out:   reject dropped reason=field_not_allowed seq=46
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":46,"reason":"field_not_allowed"}}\n
+data an array [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":47,"data":[]}}
+  out:   reject dropped reason=field_not_allowed seq=47
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":47,"reason":"field_not_allowed"}}\n
+data empty [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":47,"data":{}}}
+  out:   reject dropped reason=field_not_allowed seq=47
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":47,"reason":"field_not_allowed"}}\n
+untilMin 45.5 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":21,"data":{"kind":"meeting","untilMin":45.5}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+untilMin 45.0 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":21,"data":{"kind":"meeting","untilMin":45.0}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+untilMin 4.5e1 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":21,"data":{"kind":"meeting","untilMin":4.5e1}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+letters a string [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":21,"data":{"letters":"2","mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+letters true [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":21,"data":{"letters":true,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+letters null [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":21,"data":{"letters":null,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+letters an object [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":21,"data":{"letters":{"a":1},"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+letters an array [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":21,"data":{"letters":[1],"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=21
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":21,"reason":"field_not_allowed"}}\n
+letters -1 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":22,"data":{"letters":-1,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=22
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":22,"reason":"out_of_range"}}\n
+letters -0 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":22,"data":{"letters":-0,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=22
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":22,"reason":"out_of_range"}}\n
+untilMin -15 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":22,"data":{"kind":"meeting","untilMin":-15}}}
+  out:   reject dropped reason=out_of_range seq=22
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":22,"reason":"out_of_range"}}\n
+letters 99999999999 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":22,"data":{"letters":99999999999,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=22
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":22,"reason":"out_of_range"}}\n
+letters 4294967296 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":22,"data":{"letters":4294967296,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=22
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":22,"reason":"out_of_range"}}\n
+letters 24 digits [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":22,"data":{"letters":999999999999999999999999,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=22
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":22,"reason":"out_of_range"}}\n
+seq -1 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":-1,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+seq 4294967296 [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":4294967296,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"out_of_range"}}\n
+seq a string [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":"43","data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+seq a fraction [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":4.5,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=field_not_allowed seq=null
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"field_not_allowed"}}\n
+type error before range error [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":23,"data":{"letters":-1,"mentions":"x"}}}
+  out:   reject dropped reason=field_not_allowed seq=23
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":23,"reason":"field_not_allowed"}}\n
+state an int [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":24,"data":{"state":1,"retryAfterS":0}}}
+  out:   reject dropped reason=field_not_allowed seq=24
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":24,"reason":"field_not_allowed"}}\n
+kind null [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":24,"data":{"kind":null,"untilMin":0}}}
+  out:   reject dropped reason=field_not_allowed seq=24
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":24,"reason":"field_not_allowed"}}\n
+state sleeping [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":25,"data":{"state":"sleeping","retryAfterS":0}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+state Connected [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":25,"data":{"state":"Connected","retryAfterS":0}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+state SECRET [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":25,"data":{"state":"SECRET","retryAfterS":0}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+kind unknown [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.presence","v":1,"seq":25,"data":{"kind":"nap","untilMin":0}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+outcome unknown [G+post/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":25,"data":{"ref":"a1b2c3d4","outcome":"sent"}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+ref not issued [G+post/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":25,"data":{"ref":"deadbeef","outcome":"posted"}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+ref uppercase [G+post/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":25,"data":{"ref":"A1B2C3D4","outcome":"posted"}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+ref 7 chars [G+post/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":25,"data":{"ref":"a1b2c3d","outcome":"posted"}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+ref 9 chars [G+post/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":25,"data":{"ref":"a1b2c3d44","outcome":"posted"}}}
+  out:   reject dropped reason=out_of_range seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"out_of_range"}}\n
+ref an int [G+post/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":25,"data":{"ref":5,"outcome":"posted"}}}
+  out:   reject dropped reason=field_not_allowed seq=25
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":25,"reason":"field_not_allowed"}}\n
+seq 42 after 42 [G/S42]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":42,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=seq_regressed seq=42
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":42,"reason":"seq_regressed"}}\n
+seq 41 after 42 [G/S42]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":41,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=seq_regressed seq=41
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":41,"reason":"seq_regressed"}}\n
+seq 43 after 42 [G/S42]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":43,"data":{"letters":1,"mentions":1}}}
+  out:   ok event seq=43 slack.inbox letters=1 mentions=1
+  reply: -
+seq 0 with no last [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":0,"data":{"letters":1,"mentions":1}}}
+  out:   ok event seq=0 slack.inbox letters=1 mentions=1
+  reply: -
+empty bucket [G/Sdry]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":50,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=rate_limited seq=50
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":50,"reason":"rate_limited"}}\n
+bucket refilled after 2 s [G/Srefill]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":51,"data":{"letters":1,"mentions":1}}}
+  out:   ok event seq=51 slack.inbox letters=1 mentions=1
+  reply: -
+extra key beats unknown enum [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"connector.status","v":1,"seq":20,"data":{"state":"sleeping","retryAfterS":0,"x":1}}}
+  out:   reject dropped reason=field_not_allowed seq=20
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":20,"reason":"field_not_allowed"}}\n
+not granted beats extra key [G/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.post.result","v":1,"seq":20,"data":{"ref":"a1b2c3d4","outcome":"posted","x":1}}}
+  out:   reject dropped reason=not_granted seq=20
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":20,"reason":"not_granted"}}\n
+seq_regressed beats empty bucket [G/S42dry]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":40,"data":{"letters":1,"mentions":1}}}
+  out:   reject dropped reason=seq_regressed seq=40
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":40,"reason":"seq_regressed"}}\n
+out_of_range beats seq_regressed [G/S42]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"slack.inbox","v":1,"seq":41,"data":{"letters":-1,"mentions":1}}}
+  out:   reject dropped reason=out_of_range seq=41
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":41,"reason":"out_of_range"}}\n
+unknown_type beats not_granted [G0/S]
+  in:    {"jsonrpc":"2.0","method":"event","params":{"type":"foo.bar","v":1,"seq":20,"data":{}}}
+  out:   reject dropped reason=unknown_type seq=20
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":20,"reason":"unknown_type"}}\n
+token shape beats oversize and bad JSON [G/S]
+  in:    xoxb-\x01\x01\x01
+  out:   reject dropped reason=token_shape seq=null parks
+  reply: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"token_shape"}}\n
+# wire
+initialize (design 3.4)
+  bytes: {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"host":{"name":"jeb-desktop","version":"1.10.0"},"connector":{"id":"com.jeb.slack"},"grants":{"emits":["connector.status@1","slack.presence@1","slack.inbox@1"],"accepts":["jeb.ack@1"]},"limits":{"maxLineBytes":16384,"eventsPerMinute":30,"pingEveryS":60}}}\n
+initialize with post.result granted
+  bytes: {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocol":1,"host":{"name":"jeb-desktop","version":"1.10.0+dev-1"},"connector":{"id":"com.jeb.slack"},"grants":{"emits":["connector.status@1","slack.presence@1","slack.inbox@1","slack.post.result@1"],"accepts":["jeb.ack@1"]},"limits":{"maxLineBytes":16384,"eventsPerMinute":30,"pingEveryS":60}}}\n
+ping 9
+  bytes: {"jsonrpc":"2.0","id":9,"method":"ping"}\n
+ping 2147483647
+  bytes: {"jsonrpc":"2.0","id":2147483647,"method":"ping"}\n
+shutdown 12 app_quit
+  bytes: {"jsonrpc":"2.0","id":12,"method":"shutdown","params":{"reason":"app_quit"}}\n
+shutdown 13 disabled
+  bytes: {"jsonrpc":"2.0","id":13,"method":"shutdown","params":{"reason":"disabled"}}\n
+shutdown 13 handover
+  bytes: {"jsonrpc":"2.0","id":13,"method":"shutdown","params":{"reason":"handover"}}\n
+shutdown 13 update
+  bytes: {"jsonrpc":"2.0","id":13,"method":"shutdown","params":{"reason":"update"}}\n
+shutdown 13 parked
+  bytes: {"jsonrpc":"2.0","id":13,"method":"shutdown","params":{"reason":"parked"}}\n
+ack 7 inbox
+  bytes: {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.ack","v":1,"seq":7,"data":{"what":"inbox"}}}\n
+post 8 farm_report (design 3.4)
+  bytes: {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.post","v":1,"seq":8,"data":{"ref":"a1b2c3d4","template":"farm_report","text":"Jeb's farm today: 3 cows home, 2 harvests in."}}}\n
+post with a quote and a backslash
+  bytes: {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.post","v":1,"seq":9,"data":{"ref":"0000002a","template":"harvest_done","text":"say \\"hi\\" \\\\ ok"}}}\n
+post back_from_break, 280 bytes
+  bytes: {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.post","v":1,"seq":10,"data":{"ref":"a1b2c3d4","template":"back_from_break","text":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}\n
+post with every printable ASCII byte
+  bytes: {"jsonrpc":"2.0","method":"event","params":{"type":"jeb.post","v":1,"seq":11,"data":{"ref":"a1b2c3d4","template":"farm_report","text":" !\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"}}}\n
+rejected 45 field_not_allowed (design 3.4)
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":45,"reason":"field_not_allowed"}}\n
+rejected null oversize
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":null,"reason":"oversize"}}\n
+rejected 1 bad_json
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":1,"reason":"bad_json"}}\n
+rejected 1 unknown_type
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":1,"reason":"unknown_type"}}\n
+rejected 1 not_granted
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":1,"reason":"not_granted"}}\n
+rejected 1 out_of_range
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":1,"reason":"out_of_range"}}\n
+rejected 1 seq_regressed
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":1,"reason":"seq_regressed"}}\n
+rejected 1 rate_limited
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":1,"reason":"rate_limited"}}\n
+rejected 1 token_shape
+  bytes: {"jsonrpc":"2.0","method":"rejected","params":{"seq":1,"reason":"token_shape"}}\n
+-32601 id 3
+  bytes: {"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}\n
+-32601 id null
+  bytes: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n
+-32601 id out of range
+  bytes: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n
+-32601 id negative
+  bytes: {"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}\n

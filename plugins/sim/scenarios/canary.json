@@ -1,0 +1,2 @@
+{"v":1,"name":"canary","seed":22,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"raw":"{\"jsonrpc\":\"2.0\",\"method\":\"event\",\"params\":{\"type\":\"slack.inbox\",\"v\":1,\"seq\":1,\"data\":{\"letters\":1,\"mentions\":0,\"CANARY\":1}}}","expect":"field_not_allowed"}]}

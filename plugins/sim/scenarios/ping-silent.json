@@ -1,0 +1,2 @@
+{"v":1,"name":"ping-silent","seed":19,"onShutdown":"comply","onEOF":"exit","answerPings":false,
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}}]}
