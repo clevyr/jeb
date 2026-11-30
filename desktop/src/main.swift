@@ -40,6 +40,10 @@
 // joining every Space (the old behaviour, for comparison); JEB_PROBE=1 logs every
 // Space, activation, occlusion, screen, sleep and lock notification with the
 // render state (Probe.swift).
+// Connectors (ConnectorHost.swift): the host starts once this instance is alone (no hand-over, or the older instance
+// has gone), on the plugins folder of the installed app (~/.jeb/current/plugins), or
+// plugins/ beside desktop/ for a dev build (stamp "dev"); none under JEB_BENCH. It rescans every minute and on the
+// Darwin notification com.jeb.desktop.connectors-changed, and its children stop before the app exits.
 
 import AppKit
 import QuartzCore
@@ -258,6 +262,9 @@ final class App {
     private let builtAt = modified(executablePath)
     private var seenBinary: Date?, triedBinary: Date?
     private var tookOver = false
+    /// Fired once, when this instance is alone: no hand-over, or the older instance has gone.
+    var onAlone: (() -> Void)?
+    private var aloneFired = false
     private let heartbeat = Heartbeat()
     /// The older instance this one takes over from: the one that started it, or (a start by the
     /// launch agent while another instance runs) the one with a heartbeat.
@@ -335,6 +342,8 @@ final class App {
                     exit(0)
                 }
             }
+            // Handed over and the older instance is gone: this one is alone.
+            if tookOver, !aloneFired, let from = handoffFrom, kill(from, 0) != 0 { fireAlone() }
             checkBinary()
             updatePause()
         }
@@ -346,6 +355,7 @@ final class App {
             let night = isNightHour(Int(hourNow()))
             let holidayChanged = art.refreshHoliday() // a holiday began or ended: new scenes and menu-bar head
             if holidayChanged { onArt?(art) }
+            onMinute?()
             if night != lastNight || holidayChanged {
                 lastNight = night
                 windows.forEach { $0.replaceScene(art: art) }
@@ -359,6 +369,15 @@ final class App {
         }
         if settings.bool(forKey: "broadcast") { openBroadcast(activate: false) }
     }
+
+    /// Once, however many paths reach it.
+    private func fireAlone() {
+        guard !aloneFired else { return }
+        aloneFired = true
+        onAlone?()
+    }
+    /// Every minute, with the clock's other things (the connector host's rescan).
+    var onMinute: (() -> Void)?
 
     /// The store changed (or may have): what the scenes draw from it, re-read and applied.
     private func storeChanged(by how: String) {
@@ -552,17 +571,19 @@ final class App {
         guard let from = handoffFrom else {
             tookOver = true
             if let file = env["JEB_PID_FILE"] { try? "\(getpid())\n".write(toFile: file, atomically: true, encoding: .utf8) }
+            fireAlone()
             return
         }
         guard !windows.isEmpty else { log("handoff: waiting for a desktop Space before taking over"); return }
         tookOver = true
         if let file = env["JEB_PID_FILE"] { try? "\(getpid())\n".write(toFile: file, atomically: true, encoding: .utf8) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             // Only ever an older JebDesktop (this build or an earlier one).
             var buffer = [CChar](repeating: 0, count: 4096)
             guard proc_pidpath(from, &buffer, UInt32(buffer.count)) > 0,
                   (String(cString: buffer) as NSString).lastPathComponent == (executablePath as NSString).lastPathComponent else {
                 log("handoff: pid \(from) is not an older JebDesktop; leaving it")
+                self?.fireAlone() // nothing was told to stop: whatever that pid is, it is not an instance of this app
                 return
             }
             kill(from, SIGUSR1) // "handed over"
@@ -736,6 +757,35 @@ startedByLaunchd()
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let desktop = App(artSource: artSource, art: art)
+
+// Connectors (ConnectorHost.swift). The host's own methods never run on its queue's callbacks: onPublish hops to main.
+/// The plugins folder: the installed app's, or (a dev build only) plugins/ beside desktop/; else none, and no host.
+let pluginRoot: String? = {
+    if Bundle.main.bundleIdentifier != nil { return AgentHeal.liveRoot + "/plugins" }
+    guard buildStamp == "dev" else { return nil }
+    return Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
+        .appendingPathComponent("../../plugins").standardizedFileURL.path
+}()
+var connectors: ConnectorHost?
+/// The latest reports of every plugin the host knows (main thread); the menu reads them in a later chunk.
+var connectorReports: [String: PluginReport] = [:]
+
+/// Starts the host, once this instance is alone (App.onAlone): a rescan now, every minute, and when the farm's tools post
+/// com.jeb.desktop.connectors-changed.
+func startConnectors() {
+    guard connectors == nil, env["JEB_BENCH"] == nil, let root = pluginRoot else { return }
+    let host = ConnectorHost(root: root, home: jebHome, clock: SystemClock(), hostVersion: buildStamp)
+    host.log = { log("connectors: \($0)") }
+    host.onPublish = { reports in DispatchQueue.main.async { connectorReports = reports } }
+    connectors = host
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+        DispatchQueue.main.async { connectors?.rescan() }
+    }, "com.jeb.desktop.connectors-changed" as CFString, nil, .deliverImmediately)
+    desktop.onMinute = { host.rescan() }
+    log("connectors: host started on \(root)")
+    host.rescan()
+}
+desktop.onAlone = { startConnectors() }
 desktop.start()
 if env["JEB_PROBE"] == "1" { desktop.startProbe() }
 let statusMenu = StatusMenu(app: desktop)
@@ -750,8 +800,10 @@ statusMenu.onSample = { updateNotifier.preview {} }
 AgentHeal.atStartup()       // a release install's dropped agents are loaded again, off the main thread
 log("started (occlusion pause \(noPause ? "off" : "on"), idle pause after \(Int(idleSeconds)) s, art \(artPath))")
 
-/// Stops cleanly (SIGUSR1: a newer instance has taken over; the menu's Quit).
-func shutDown() -> Never {
+/// Stops cleanly (SIGUSR1: a newer instance has taken over, reason .handover; the menu's Quit and the other signals, .appQuit):
+/// the connector children first (up to 7 s).
+func shutDown(reason: ShutdownReason = .appQuit) -> Never {
+    connectors?.stopAllAndWait(reason: reason, timeoutS: 7)
     unlink(heartbeatFile)
     desktop.logStats()
     exit(0)
@@ -763,7 +815,7 @@ for sig in [SIGTERM, SIGINT, SIGUSR1] {
     let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
     source.setEventHandler {
         log("signal \(sig): exiting\(sig == SIGUSR1 ? " (handed over)" : "")")
-        shutDown()
+        shutDown(reason: sig == SIGUSR1 ? .handover : .appQuit)
     }
     source.resume()
     signalSources.append(source)
