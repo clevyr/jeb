@@ -204,6 +204,7 @@ private func freshInstall(_ f: StandaloneFlags, tag: String, headerDrawn: Bool, 
     if Style.pretty { fin(got.path == nil ? "failed" : "ok (\(newest))") }
     guard let ver = got.path else {
         let e = got.err
+        if e?.kind == "os" { die("jebctl: \(e?.why ?? ""); nothing was installed") }
         die("jebctl: " + (e?.permanent == true ? "refusing release \(newest): " : "could not fetch \(newest): ") + (e?.why ?? "unknown error"))
     }
     if let why = standaloneBundleProblem(ver) {

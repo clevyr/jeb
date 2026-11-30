@@ -25,6 +25,23 @@ func agentsDir() -> String { envVar("JEB_LAUNCHAGENTS") ?? expandUser("~/Library
 /// Sandbox only: no launchctl, no Notification Center; doctor skips the launchctl queries and follow only logs the reload.
 var noLaunchctl: Bool { envVar("JEB_NO_LAUNCHCTL") == "1" }
 
+/// This Mac's macOS version as "14.6" (a patch only when it has one). JEB_TEST_MACOS_VERSION pins it for tests.
+func macosVersion() -> String {
+    if let v = envVar("JEB_TEST_MACOS_VERSION"), !v.isEmpty { return v }
+    let v = ProcessInfo.processInfo.operatingSystemVersion
+    return "\(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")
+}
+
+/// True when version a is lower than b, compared number by number ("14.6" < "15.0", "12.7.1" >= "12.0"); a missing part is 0.
+func versionLess(_ a: String, _ b: String) -> Bool {
+    let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+    for i in 0..<max(x.count, y.count) {
+        let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+        if p != q { return p < q }
+    }
+    return false
+}
+
 let sysPath = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin"
 
 // ---- clock ----

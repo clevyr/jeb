@@ -65,22 +65,36 @@ func failedList(_ rs: Json) -> [String] {
     rs["failed"]?.array?.compactMap { $0.string } ?? []
 }
 
-/// rs.failed minus the tags rejected only for their signature while a different pin was in place: those get another look.
+/// rs.failed minus the tags rejected only for their signature while a different pin was in place, and those rejected for
+/// the macOS version while this Mac's differs from the one recorded: those get another look.
 func failedSkip(_ rs: Json) -> [String] {
     let pin = pinHash()
     let why = rs["failed_why"].flatMap { $0.object != nil ? $0 : nil } ?? .object([])
     return failedList(rs).filter { t in
         guard let w = why[t], w.object != nil else { return true }
+        if w["why"]?.string == "os" { return w["os"]?.string == macosVersion() }
         return !(w["why"]?.string == "signature" && w["pin"]?.string != pin)
     }
 }
 
-func markFailed(_ rs: inout Json, _ tag: String, kind: String) {
+/// Plain-words lines for releases skipped because this Mac's macOS is too old (only while the recorded version is still this Mac's).
+func osFailureLines(_ rs: Json) -> [String] {
+    let why = rs["failed_why"].flatMap { $0.object != nil ? $0 : nil } ?? .object([])
+    return failedList(rs).compactMap { t in
+        guard let w = why[t], w.object != nil, w["why"]?.string == "os", let have = w["os"]?.string, have == macosVersion(), let need = w["need"]?.string else { return nil }
+        return "Jeb \(t) needs macOS \(need); this Mac has \(have)"
+    }
+}
+
+/// os: for kind "os", this Mac's macOS and the release's minimum, so the skip lasts until the Mac's version changes.
+func markFailed(_ rs: inout Json, _ tag: String, kind: String, os: (have: String, need: String)? = nil) {
     var failed = rs["failed"]?.array ?? []
     if !failed.contains(.string(tag)) { failed.append(.string(tag)) }
     rs.set("failed", .array(failed))
     var why = rs["failed_why"].flatMap { $0.object != nil ? $0 : nil } ?? .object([])
-    why.set(tag, .object([("why", .string(kind)), ("pin", .string(pinHash()))]))
+    var entry: [(String, Json)] = [("why", .string(kind)), ("pin", .string(pinHash()))]
+    if let o = os { entry += [("os", .string(o.have)), ("need", .string(o.need))] }
+    why.set(tag, .object(entry))
     rs.set("failed_why", why)
 }
 

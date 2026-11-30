@@ -146,6 +146,8 @@ func releaseLine() -> String {
     if let last = rs["last"], last.truthy { out += ", last result \(pyStr(last["result"])) \(pyStr(last["tag"]))" }
     let failed = failedList(rs)
     if !failed.isEmpty { out += "; failed tags: " + failed.joined(separator: ", ") }
+    let old = osFailureLines(rs)
+    if !old.isEmpty { out += "; not installed: " + old.joined(separator: "; ") }
     return out
 }
 
