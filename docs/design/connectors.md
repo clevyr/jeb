@@ -4,7 +4,7 @@ Status: proposal. Nothing here is built yet.
 
 Date: 2026-11-25
 
-This document proposes how Jeb could talk to outside services, starting with Slack. External facts are marked **[verified]** when they come from the live documentation read on 2026-11-25, and **[assumption]** when they still need checking. Assumptions A1 to A10 in section 4.0 are checked in chunk 0 of the plan.
+This document proposes how Jeb could talk to outside services, starting with Slack. External facts are marked **[verified]** when they come from the live documentation read on 2026-11-25, and **[assumption]** when they still need checking. Assumptions A1 to A15 in section 4.0 are checked in chunk 0 of the plan.
 
 ## 1. Where Jeb is today
 
@@ -61,6 +61,21 @@ What Jeb borrows: NDJSON JSON-RPC 2.0 on stdio, logs on stderr, the initialize h
 
 ## 3. Architecture
 
+### 3.0 Plugin layout
+
+Connectors are one kind of Jeb plugin. A plugin is a separate program with its own folder, build and tests. The main app never contains connector logic: it contains only the host (`ConnectorHost.swift`), the wire codec (`ConnectorWire.swift`) and the Sanitize layer (`Sanitize.swift`), and it uses plugins through the wire.
+
+```
+plugins/
+  slack/        the Slack connector (chunk 5): plugin.json, slack-app-manifest.json, src/, build.sh, tests/
+  sim/          the connector simulator (chunk 2): plugin.json, src/, scenarios/, tests/  (never bundled)
+```
+
+- The manifest is `plugins/<name>/plugin.json` and carries `"kind": "connector"`. v1 knows only that kind. A later kind gets its own value and its own host rules, so a plugin can never be loaded as the wrong kind.
+- The release bundles `plugins/<name>/` for shipped plugins only, at `~/.jeb/current/plugins/<name>/`. `plugins/sim` is a development and test tool and is never bundled.
+- Per-plugin state lives under `JEB_HOME/plugins/<id>/`. The band file `JEB_HOME/connectors.json` keeps its name, because it carries connector state only.
+- Adding a plugin never needs a change to the app beyond a new event type in the catalogue (section 3.5) and Sanitize's schema for it.
+
 ### 3.1 Process picture
 
 ```
@@ -71,7 +86,7 @@ JebDesktop  [ConnectorHost on a private serial queue] -> Sanitize -> ConnectorSn
                    |                                                    |-> desktop scene and menu (main thread, at most 1 Hz)
                    |                                                    \-> JEB_HOME/connectors.json (0600, at most 1 KiB)
                    v                                                              |
-JEB_HOME/connectors/<id>/status.json  <- jebctl doctor                            v
+JEB_HOME/plugins/<id>/status.json  <- jebctl doctor                            v
                                                     mod reads at decision points only -> band lines and visits
 ```
 
@@ -81,25 +96,29 @@ The store is untouched. Claude Code's settings are untouched. No new LaunchAgent
 
 **Owner.** The desktop app, in a new `desktop/src/ConnectorHost.swift`. It is the only long-lived process, kept alive by `com.jeb.desktop` and healed by the watchdog. The mod cannot host, and `jebctl` is short-lived.
 
-**Start.** The host does not start when `JEB_BENCH` is set, or while a hand-over child is still waiting (it starts after `takeOver`), or when no `JEB_HOME/connectors/*/enabled` marker exists. With no markers the host does nothing: no directory, no file, no thread.
+**Start.** The host does not start when `JEB_BENCH` is set, or while a hand-over child is still waiting (it starts after `takeOver`), or when no `JEB_HOME/plugins/*/enabled` marker exists. With no markers the host does nothing: no directory, no file, no thread.
 
-**Discovery.** Manifests are read only from `~/.jeb/current/connectors/*/connector.json`, inside the signed release. The executable must resolve under its own manifest directory. No sideloading in v1.
+**Discovery.** Manifests are read only from `~/.jeb/current/plugins/*/plugin.json`, inside the signed release. The executable must resolve under its own manifest directory. No sideloading in v1.
 
 **Enable state.** Marker files, as with `updates-paused` and `quit`:
 
-- `JEB_HOME/connectors/<id>/enabled` (empty).
-- `JEB_HOME/connectors/<id>/grants.json`, written by `jebctl` when the user approves.
+- `JEB_HOME/plugins/<id>/enabled` (empty).
+- `JEB_HOME/plugins/<id>/grants.json`, written by `jebctl` when the user approves.
 
 Data directories are keyed by plugin id, never by path. `jebctl` posts the Darwin notification `com.jeb.desktop.connectors-changed` after a change, as it does for `update-finished`. The app's existing 60 s timer rescans markers as a fallback.
 
-**Spawn.** Foundation `Process`, with argv from the manifest (never secrets), three pipes, and a minimal environment: `PATH=/usr/bin:/bin`, `HOME`, `LANG`, `JEB_CONNECTOR_ID`, and `JEB_CONNECTOR_DATA=<JEB_HOME>/connectors/<id>/data` (mode 0700).
+**Spawn.** Foundation `Process`, with argv from the manifest (never secrets), three pipes, and a minimal environment: `PATH=/usr/bin:/bin`, `HOME`, `LANG`, `JEB_CONNECTOR_ID`, and `JEB_CONNECTOR_DATA=<JEB_HOME>/plugins/<id>/data` (mode 0700).
 
 **I/O.**
 
 - All reads and writes run on a private serial queue, never on main.
 - stdout is split on `\n` with a 16 KiB cap per line. Longer lines are discarded and counted. Three oversize lines restart the plugin.
+- The token-shape screen (section 3.8, check 0) also runs in the splitter, across chunk boundaries with a 4-byte carry, so a token inside a discarded oversize line still parks the plugin. `Sanitize.accept` never sees more than the cap plus one byte.
+- Replies to the plugin (`rejected`, `-32601`) draw on a second token bucket. Past it the host stops replying and only counts. 100 refused lines within 60 s restart the plugin.
+- 20 `seq_regressed` drops in a row park the plugin, so one event at seq 4294967295 cannot jam the stream. Each spawn starts with a fresh `SeqState`.
+- The host checks the negotiated protocol against the manifest's `min..max` and its own supported set. `Sanitize` checks only the shape and range of the reply.
 - stdin is non-blocking. Persistent `EAGAIN` for 5 s means the plugin is not reading, and it is restarted.
-- stderr goes to `JEB_HOME/connectors/<id>/plugin.log` (0600, 256 KiB, one rotation), with `xox[a-z]-...` and `xapp-...` replaced by `[token]`. It is never forwarded to `run.log`.
+- stderr goes to `JEB_HOME/plugins/<id>/plugin.log` (0600, 256 KiB, one rotation), with `xox[a-z]-...` and `xapp-...` replaced by `[token]`. It is never forwarded to `run.log`.
 
 **Main thread.** The host publishes an immutable `ConnectorSnapshot` to main at most once per second. The scene and menu read it. The menu is rebuilt on open, as today.
 
@@ -114,7 +133,7 @@ Data directories are keyed by plugin id, never by path. `jebctl` posts the Darwi
 
 **Restart.** Backoff of 2, 4, 8 s and so on up to 900 s. Five abnormal exits within 15 minutes park the plugin until a menu "Retry", `jebctl connector restart <id>`, or the next app start. An exit after `revoked` never restarts.
 
-**Status file.** `JEB_HOME/connectors/<id>/status.json`, written on change. It holds `v`, `state`, `restarts`, `parkedAt`, `dropped`, `lastError`, `protocol` and `version`. Doctor reads it.
+**Status file.** `JEB_HOME/plugins/<id>/status.json`, written on change. It holds `v`, `state`, `restarts`, `parkedAt`, `dropped`, `lastError`, `protocol` and `version`. Doctor reads it.
 
 **Stop.** On quit, on SIGTERM or SIGINT, on the old instance receiving SIGUSR1 during hand-over, and on disable, the shutdown ladder runs for every child. Plugins must also exit on stdin EOF. Launchd tearing down the process group is a backstop **[assumption: `man launchd.plist`, `AbandonProcessGroup`]**.
 
@@ -122,11 +141,12 @@ Data directories are keyed by plugin id, never by path. `jebctl` posts the Darwi
 
 ### 3.3 Manifest
 
-The file is `connectors/slack/connector.json` in the repo and the bundle.
+The file is `plugins/slack/plugin.json` in the repo and the bundle.
 
 ```json
 {
   "manifestVersion": 1,
+  "kind": "connector",
   "id": "com.jeb.slack",
   "publisher": "jeb",
   "name": "Slack",
@@ -152,6 +172,7 @@ The file is `connectors/slack/connector.json` in the repo and the bundle.
 Rules:
 
 - `manifestVersion` must be 1 for the manifest to load.
+- `kind` must be `connector` in v1. Any other value is not loaded.
 - `id` is reverse-DNS, ASCII `[a-z0-9.-]`, at most 64 characters. It names data directories, the Keychain service, markers and status. It is never a path.
 - `name` is ASCII, at most 32 characters, shown only in the menu and doctor.
 - `exec.path` must stay inside the manifest's directory.
@@ -160,7 +181,7 @@ Rules:
 
 ### 3.4 Wire protocol
 
-Newline-delimited JSON-RPC 2.0 over stdio: UTF-8, one object per line, stdout for protocol only. Requests are for lifecycle only (`initialize`, `ping`, `shutdown`). All domain traffic is the `event` notification, in both directions. A plugin may not send requests, and any it sends get `-32601`.
+Newline-delimited JSON-RPC 2.0 over stdio: printable ASCII only (plus tab and a trailing CR), no backslash escapes, one object per line, stdout for protocol only. Requests are for lifecycle only (`initialize`, `ping`, `shutdown`). All domain traffic is the `event` notification, in both directions. A plugin may not send requests, and any it sends get `-32601`.
 
 Handshake, host to plugin:
 
@@ -199,7 +220,7 @@ Errors:
 {"jsonrpc":"2.0","method":"rejected","params":{"seq":45,"reason":"field_not_allowed"}}
 ```
 
-The first is a plugin refusing an unsupported version. The host marks it `incompatible`, parks it, and doctor shows a FIX. The second tells a plugin that event 45 was dropped. `reason` is one of `oversize`, `bad_json`, `unknown_type`, `not_granted`, `field_not_allowed`, `out_of_range`, `seq_regressed`, `rate_limited`, `token_shape`.
+The first is a plugin refusing an unsupported version. The host marks it `incompatible`, parks it, and doctor shows a FIX. The second tells a plugin that event 45 was dropped. When the dropped line has no usable seq, `seq` is `null`. `reason` is one of `oversize`, `bad_json`, `unknown_type`, `not_granted`, `field_not_allowed`, `out_of_range`, `seq_regressed`, `rate_limited`, `token_shape`.
 
 Ping and shutdown:
 
@@ -227,6 +248,15 @@ Every field is an enum, a bool or a bounded integer. The inbound catalogue has n
 
 `seq` is a monotonic `uint32` per direction. The host stamps arrival time and never trusts plugin clocks.
 
+Integer fields above their maximum are clamped, up to 4294967295. Larger values, negatives and fractions are rejected. `untilMin` off a 15-minute step is rounded up to the next step.
+
+**Proposed for chunk 5 (townsfolk, section 4.10).** Not part of chunk 1's Sanitize. Each needs its schema added to Sanitize, with golden rows, before the plugin may emit it.
+
+| Event | Direction | Fields | Can it carry a name, channel, body or token? |
+|---|---|---|---|
+| `slack.folk@1` | in | `folk` (16 lowercase hex, an opaque per-workspace ID, section 4.10); `pronouns` in {she, he, they, unset}; `palette` 0..7; `hours` in {early, day, late, unknown}; `craft` in {build, design, sell, support, lead, ops, people, data, other}; `chatter` in {quiet, some, lots} | No. The plugin reads the profile, maps it to these enums and drops the profile. |
+| `slack.call@1` | in | `folk`; `via` in {mention, dm} | No. Only that a known townsfolk called, never what about or where. |
+
 ### 3.6 Permissions
 
 1. **Install-time grant.** `jebctl connector add <id>` prints the manifest's `emits`, `accepts`, `reaches`, `network` and `secrets` in plain English. On a yes it writes `grants.json` (0600) with the accepted subset. `jeb.post` is a separate grant, off by default.
@@ -249,25 +279,27 @@ Every field is an enum, a bool or a bounded integer. The inbound catalogue has n
 One pure function in `desktop/src/Sanitize.swift`, modelled on the strict parse in `desktop/src/Live.swift`:
 
 ```
-Sanitize.accept(line: Data, grants: Grants, last: SeqState) -> Result<ConnectorEvent, Reject>
+Sanitize.accept(line: Data, grants: Grants, last: SeqState) -> Result<Accepted, Reject>
 ```
 
-Checks, in order:
+`Accepted` holds the typed event and the `SeqState` for the next line, computed from the same refill and grants the rate check used, so the check and the commit can never disagree. On a reject the host keeps `last`.
 
-1. The line is at most 16 KiB, valid UTF-8, with no NUL.
+Checks, in order (as built in chunk 1):
+
+0. Token-shape screen on the raw bytes. If the line contains `xox[a-z]-` or `xapp-`, it is rejected and the plugin is parked, and doctor shows a FIX. This was check 12 in the first draft; at the end it could never fire, because a line carrying a token already fails an earlier check.
+1. The line is at most 16 KiB and printable ASCII (tab and a trailing CR allowed). Any backslash is `bad_json`, so nothing is ever decoded and every check sees the same bytes.
 2. It is a JSON object with `jsonrpc == "2.0"`. Duplicate keys are rejected.
 3. A request from the plugin is refused with -32601. A response must carry an `id` the host issued.
 4. `method == "event"`.
 5. `type@v` is in the effective emits.
 6. `data` has exactly the schema's keys. Extra or missing keys are rejected.
-7. Integers are clamped to range. A non-integer is rejected.
+7. Integers are clamped to range (section 3.5). Negatives are `out_of_range`; a fraction is `field_not_allowed`.
 8. Enums match exactly. An unknown value is rejected.
 9. A string anywhere other than an enum slot is rejected.
 10. `seq` is greater than the last value.
-11. The rate bucket has room.
-12. Token-shape screen. If the raw line matches `xox[a-z]-` or `xapp-`, it is rejected, the plugin is parked, and doctor shows a FIX.
+11. The rate bucket has room, at the granted rate.
 
-The output is a typed `ConnectorEvent`, folded into a `ConnectorSnapshot`. Only the snapshot feeds the desktop, the menu and `connectors.json`. In-app sources, such as Apple Health later, would build the same typed events and use the same entry.
+The output is a typed `ConnectorEvent`, folded into a `ConnectorSnapshot`. A `revoked` or `needs_auth` status zeroes the counts and resets presence, and inbox and presence events fold into nothing until a later status clears it. Every presence event restamps its time, because `untilMin` counts from the report. Only the snapshot feeds the desktop, the menu and `connectors.json`. In-app sources, such as Apple Health later, would build the same typed events and use the same entry.
 
 **`connectors.json`.** The app writes `JEB_HOME/connectors.json` with a private-file write, at most 1 KiB:
 
@@ -294,8 +326,8 @@ New file `desktop/cli/Connectors.swift`, dispatched from `desktop/cli/main.swift
 | Command | What it does |
 |---|---|
 | `jebctl connector list` | Lists connectors in this install and their state, read from `status.json`. With none it prints "No connectors are on." |
-| `jebctl connector add <name>` | Finds the manifest in `~/.jeb/current/connectors/<name>/`, shows the grants and asks y/n (refuses without a TTY), runs `<exe> setup` attached to the TTY, writes `grants.json` and `enabled`, then posts `connectors-changed`. Running it again repairs the sign-in. |
-| `jebctl connector remove <name>` | Removes the marker, posts the notification, waits up to 10 s for the host to stop the plugin, runs `<exe> forget`, then deletes `JEB_HOME/connectors/<id>/`. |
+| `jebctl connector add <name>` | Finds the manifest in `~/.jeb/current/plugins/<name>/`, shows the grants and asks y/n (refuses without a TTY), runs `<exe> setup` attached to the TTY, writes `grants.json` and `enabled`, then posts `connectors-changed`. Running it again repairs the sign-in. |
+| `jebctl connector remove <name>` | Removes the marker, posts the notification, waits up to 10 s for the host to stop the plugin, runs `<exe> forget`, then deletes `JEB_HOME/plugins/<id>/`. |
 | `jebctl connector restart <name>` | Clears the parked state and posts the notification. |
 | Update | Nothing new. Connectors ride the release: `follow` swaps `current`, the app reloads, and the host restarts plugins from the new `current`. |
 | Rollback | Below the host's version, connectors are simply off. |
@@ -345,6 +377,11 @@ Assumptions to check in chunk 0:
 - **A8.** Calendar integrations set a calendar emoji for "In a meeting". Check the help pages of the Google Calendar and Outlook Calendar apps for Slack.
 - **A9.** `apps.connections.open` rate tier. Check its reference page.
 - **A10.** Workspace admin approval may be required to install a custom app. Check Slack's help center, "Manage app approval".
+- **A11.** Web API responses carry the token's granted scopes in an `X-OAuth-Scopes` header, so `auth.test` can verify them (section 4.3). Check the auth.test page and a live response.
+- **A12.** `users.profile.get` with a `user` argument returns another member's `pronouns` and `title` with only `users.profile:read`. Check its reference page.
+- **A13.** A member's timezone needs `users.info` and therefore `users:read`. Check whether any field reachable with `users.profile:read` gives it instead.
+- **A14.** Whether the avatar's main colour can be taken without image decoding (Foundation has none), for example from a profile field. Check `users.profile.get` and `users.info` output. If not, `palette` comes from the `folk` ID (section 4.10).
+- **A15.** Mentioning the bot in a channel with a code works for pairing when the app has no DM scopes (section 4.4).
 
 ### 4.1 Transport
 
@@ -364,42 +401,50 @@ A bot token (`xoxb-`) plus an app-level token (`xapp-`). No user token in v1.
 - It can read the owner's status with `users.profile:read`.
 - A user token with `im:history` would expose every private conversation the user is in. That is too much for a farm game.
 
-Jeb ships `connectors/slack/slack-app-manifest.json`. The user, or the org's admin, creates the app with "Create from manifest", installs it to the workspace, and pastes the two tokens into `jeb-slack setup`. This makes it an internal customer-built app, exempt from the 2025 limits and fine for Socket Mode. A distributed OAuth app would need an HTTPS redirect, so it waits for a Jeb server.
+Jeb ships `plugins/slack/slack-app-manifest.json`. The user, or the org's admin, creates the app with "Create from manifest", installs it to the workspace, and pastes the two tokens into `jeb-slack setup`. This makes it an internal customer-built app, exempt from the 2025 limits and fine for Socket Mode. A distributed OAuth app would need an HTTPS redirect, so it waits for a Jeb server.
 
-### 4.3 Minimum scopes
+### 4.3 Minimum scopes: read-only, channels only by default
 
-| Scope | Token | For | Chunk |
+The connector is read-only, and by default it cannot read DMs at all. The limit lives in the token's scopes, so it holds whatever the plugin's code does, without the host taking over the Slack connection.
+
+| Scope | Token | For | Default |
 |---|---|---|---|
-| `app_mentions:read` | bot | Counting @Jeb mentions | 5 |
-| `im:history` | bot | Counting DMs to @Jeb, and pairing | 5 |
-| `users.profile:read` | bot | The owner's status emoji and expiry | 5 |
-| `connections:write` | app-level | Socket Mode (A1) | 5 |
-| none | bot | `tokens_revoked`, `app_uninstalled` | 5 |
-| `chat:write` | bot | Approved posts | 6 only; needs a reinstall (A7) |
+| `app_mentions:read` | bot | Counting @Jeb mentions, pairing (A15) | On |
+| `users.profile:read` | bot | The owner's status; townsfolk pronouns and title (A12) | On |
+| `connections:write` | app-level | Socket Mode (A1) | On |
+| none | bot | `tokens_revoked`, `app_uninstalled` | On |
+| `im:history` + event `message.im` | bot | Counting DMs to @Jeb | **Opt-in** ("Allow DMs" in setup) |
+| `chat:write` | bot | Approved posts | Chunk 6 only, opt-in; needs a reinstall (A7) |
 
-Not requested: `users:read`, `channels:history`, `chat:write.public`, `dnd:read`, or any user scope.
+Not requested: `users:read` (unless A13 says townsfolk `hours` needs it, and then only as its own decision), `channels:history`, `chat:write.public`, `dnd:read`, or any user scope.
+
+**Channel whitelist.** A bot only receives `app_mention` from channels it has been invited to. Inviting @Jeb is the user's whitelist, and Slack enforces it. Jeb stores no channel list.
+
+**DMs are an opt-in.** Jeb ships two app manifests, `slack-app-manifest.json` (channels only) and `slack-app-manifest-dms.json` (adds `im:history` and `message.im`). Turning DMs on or off means switching manifest and reinstalling (A7), which issues a new token. Without DMs, `letters` stays 0, and setup says so in one sentence: "Jeb will only see @mentions in channels you invite it to, not direct messages."
+
+**Scope check.** The host never holds a token (section 3.7), so the check runs in the first-party plugin, which ships in the signed release. In `setup`, and again at each `serve` start, the plugin calls `auth.test` and compares the granted scopes (A11) against the allowlist for the chosen mode. Any scope outside it, such as `chat:write` without the chunk 6 grant, fails setup before the token is stored, and at `serve` start it reports `connector.status {state:"needs_auth"}` and exits. Doctor then shows its FIX.
 
 ### 4.4 Pairing
 
-- `setup` prints a 6-digit code and asks the user to DM @Jeb with it.
-- The plugin takes the sender ID of the `message.im` whose text equals the code.
+- `setup` prints a 6-digit code and asks the user to mention @Jeb with it in any channel the bot is in (A15), or to DM it when DMs are on.
+- The plugin takes the sender ID of the `app_mention` (or `message.im`) whose text, minus the mention, equals the code.
 - The owner's user ID is stored in `JEB_CONNECTOR_DATA/config.json` (0600). It is an identifier, not a secret, and it never leaves the plugin.
-- During pairing, DM text is compared in memory and then dropped.
+- During pairing, message text is compared in memory and then dropped.
 
 ### 4.5 What Jeb does with each input
 
 | Slack input | In the plugin | Event to the host | Desktop | Band (mod) |
 |---|---|---|---|---|
-| DM to @Jeb (`message.im`, not from the bot itself, A6) | Ack the envelope, `letters += 1` (cap 99), drop text, user, channel and ts at once. A ts set is kept for dedupe only, in memory, capped at 500 and expiring after 24 h. | `slack.inbox`, coalesced to at most one per 10 s | The flag goes up on the mailbox prop with a count shown as 1-9 or "9+". | At the next visit decision, a mail visit may come outside the usual 10:00-14:00 window, with a fixed line and a count only. |
-| @Jeb in a channel (`app_mention`) | Same, `mentions += 1` | Same | Same flag | A fixed line such as "Somebody's hollerin' for Jeb in town." |
+| DM to @Jeb, only with DMs opted in (`message.im`, not from the bot itself, A6) | Ack the envelope, `letters += 1` (cap 99), drop text, user, channel and ts at once. A ts set is kept for dedupe only, in memory, capped at 500 and expiring after 24 h. | `slack.inbox`, coalesced to at most one per 10 s | The flag goes up on the mailbox prop with a count shown as 1-9 or "9+". | At the next visit decision, a mail visit may come outside the usual 10:00-14:00 window, with a line written from the count only (section 4.11). |
+| @Jeb in a channel (`app_mention`) | Same, `mentions += 1` | Same | Same flag | A line written from the count and, once known, the caller's townsfolk (sections 4.10, 4.11), such as "Old Hollis is hollerin' for you from the fence." |
 | Owner's status change (poll) | Map `status_emoji` through a fixed allowlist (calendar to `meeting`, plate to `lunch`, palm tree to `vacation`, and so on) and everything else to `other`. `status_text` is never read. Expiry is rounded to 15 minutes. | `slack.presence` on change only | A pose or sign, such as a "Gone fishin'" sign for vacation. Nothing for `none` or `other`. | `meeting` or `focus` makes the band no louder than `ambient`. The user's own `talk` setting is never raised, and `silent` stays silent. |
 | User opens the mailbox (prop click or menu item) | Reset the counts | `jeb.ack {what:"inbox"}` from the host | The flag goes down | None |
 
-Jeb never shows or says a sender, a channel, a body or a status text.
+Jeb never shows or says a sender, a channel, a body or a status text. A caller appears only as their generated townsfolk.
 
 ### 4.6 Posting
 
-- **v1 (chunk 5): nothing.** The connector is read-only.
+- **v1 (chunk 5): nothing.** The connector is read-only, enforced by its scopes (section 4.3).
 - **Chunk 6, opt-in.** A menu item "Post farm report to Slack..." opens a dialog showing the exact host-rendered text, with Post and Cancel. Each post needs its own click. There is at most one post per template per day and six per day in total. The destination is the owner's DM with @Jeb, or one channel ID chosen in `setup`, stored only in the plugin's data directory. Neither Claude Code nor the mod can trigger a post.
 
 ### 4.7 Rate limits
@@ -427,19 +472,70 @@ The host records `revoked` and does not restart it. The menu shows "Slack: signe
 
 `jebctl connector remove slack` runs `forget`, which calls `auth.revoke` (A5), deletes the Keychain items and the data directory. Jeb then tells the user they can also delete the Slack app from the workspace.
 
+### 4.10 Townsfolk
+
+Each Slack teammate who calls on the owner becomes a townsfolk on the farm. The app generates them from what Slack says about the person, and what comes out is a surprise. Nothing identifying crosses the wire.
+
+**In the plugin.** On first sight of a user ID (a mention, or a DM when DMs are on), the plugin reads that member's profile (A12, A13), maps it to the enums of `slack.folk@1` (section 3.5) and drops the profile at once:
+
+| Field | Source | Rule |
+|---|---|---|
+| `pronouns` | Slack's own pronouns field | `she`, `he` or `they` when the field says so, otherwise `unset`. Never guessed from a name or photo. `unset` is shown as they/them. |
+| `palette` | The avatar's main colour (A14) | One of 8 buckets. If A14 fails, taken from the `folk` ID. |
+| `hours` | Timezone and activity times (A13) | `early`, `day`, `late` or `unknown` |
+| `craft` | The profile title | Matched against a fixed keyword table; `other` when nothing matches. The title itself never leaves the plugin. |
+| `chatter` | How often they call, over 30 days, in plugin memory | `quiet`, `some` or `lots` |
+
+The profile is re-read at most weekly per member, and an unchanged mapping sends nothing.
+
+**Identity.** `folk` is `HMAC-SHA256(workspaceKey, teamId + userId)`, cut to 16 lowercase hex. `workspaceKey` is 32 random bytes in the plugin's Keychain items (account `folk`). The same person always maps to the same `folk`, but it can't be traced back to them without the key, and two workspaces can never be linked. The user ID-to-folk table stays in plugin memory and `JEB_CONNECTOR_DATA` only.
+
+**In the app.** The host keeps one record per townsfolk in `JEB_HOME/townsfolk.json` (0600). The generated character is saved once and never re-rolled, so later generator changes affect new arrivals only:
+
+```json
+{
+  "schema": 1,
+  "id": "uuid assigned on first sight",
+  "source": { "plugin": "com.jeb.slack", "keyId": 1, "folk": "16 hex" },
+  "traits": { "pronouns": "they", "palette": 3, "hours": "late", "craft": "build", "chatter": "lots" },
+  "character": { "gen": 1, "...": "whatever the generator made" },
+  "firstSeen": "2026-12-01",
+  "story": {}
+}
+```
+
+- Everything else in Jeb (story, visits, relationships, a later Jebverse) points at `id`, never at `folk`. Changing how `folk` is made, rotating the key (`keyId`), or merging two sources into one person never breaks a history.
+- The owner may rename a townsfolk ("the beekeeper is Dana"). That label is stored locally in a separate `townsfolk-names.json` (0600) and is never synced, logged or sent anywhere.
+- The character generator and what it makes are the surprise. Tests check the mechanics only: a record is written once, its schema, and that `character` never changes after the first write.
+
+**Jebverse later.** A shared world syncs townsfolk records (`id`, `traits`, `character`, `story`) and never `folk`, Slack IDs or local names. For two teammates' Jebs to agree that a townsfolk is the same person, they need the same `workspaceKey`. Sharing it is an explicit opt-in, with a plain warning that anyone holding the key and a list of user IDs can tell who is who. Until then each install has its own key, and the `schema` and `keyId` fields keep the later migration simple.
+
+**Broadcasting.** While the Broadcast Window or a camera feed is live, townsfolk names and local labels are hidden. Habits such as "always calls at 9 sharp" can identify people on someone else's screen.
+
+### 4.11 Story lines
+
+- Band and visit lines are written fresh by Jeb, not drawn from a fixed list. The only input is counts, enums and generated townsfolk characters, never Slack text, so a line cannot repeat anything said in Slack. It can say that someone came by, never who they really are or what about.
+- Every generated line passes an output word filter before it is shown: a small word list kept in the mod, matched on whole words. No library is added, and no Slack text is ever filtered, because none ever arrives.
+- Story never invents content for a real message ("a letter from Hollis about the deploy"); at most it says how many letters there are and who called.
+
 ## 5. Phased plan
 
 Nothing ships before chunk 1, so each chunk ships alone. New mod tests go in new files.
 
-**Chunk 0: spike (not shipped).** On a throwaway workspace and a scratch macOS user, check A1 to A10, measure the Keychain prompt after re-signing ad-hoc versus with a self-signed identity, and measure `URLSessionWebSocketTask` reconnect behaviour. Output: a short decision record. Risk: none to users.
+**Chunk 0: spike (not shipped).** On a throwaway workspace and a scratch macOS user, check A1 to A15, measure the Keychain prompt after re-signing ad-hoc versus with a self-signed identity, and measure `URLSessionWebSocketTask` reconnect behaviour. Output: a short decision record. Risk: none to users.
 
 **Chunk 1: wire codec and Sanitize (pure, unused).**
 Files: `desktop/src/ConnectorWire.swift`, `desktop/src/Sanitize.swift`, `desktop/src/build.sh`, `desktop/tests/sanitize-test.swift`.
 Tests: the seam is `Sanitize.accept(line:grants:last:)`, observed by return value across a golden table of 40+ lines (valid events, oversize, NUL, bad UTF-8, duplicate key, extra field, wrong types, unknown enum, out-of-range, seq regression, not granted, plugin request, unknown response id, token shape, nested object). A second seam is the pure snapshot fold, observed by the resulting value. Risk: low.
 
-**Chunk 2: host lifecycle, behind markers.**
-Files: `desktop/src/ConnectorHost.swift`, `desktop/src/main.swift` (start after `takeOver`, never under `JEB_BENCH`, stop on SIGTERM, SIGINT and SIGUSR1), `desktop/src/build.sh`, sh fixture connectors under `desktop/tests/fixtures/connectors/`, `desktop/tests/connector-host-test.swift`.
-Tests: the seam is `ConnectorHost(root:home:clock:)` built with a fixture root. The root is an init parameter, not an environment variable, so no production override exists. Fixtures cover a good plugin (observe the wire transcript and `status.json`), one that ignores shutdown (gone within 6.5 s), a crash loop (restart times on a fake clock, parked after 5), a flood (dropped counts, snapshot publishes at most 1 Hz), a 1 MiB line, a token leak (parked), and an old protocol (`incompatible`). With no markers, no process is spawned and no `connectors/` directory is created. Risk: medium. Nothing runs without a marker, and only `jebctl` in chunk 4 can create one.
+**Chunk 2: connector simulator, then host lifecycle behind markers.**
+The simulator comes first. `plugins/sim/` is a plugin like any other (section 3.0), in Swift with Foundation only, and never bundled. It speaks the real wire and goes through the real Sanitize. Its modes:
+- **Scenario mode (tests):** reads a scenario file from `plugins/sim/scenarios/`, with a fixed seed and a fake clock, so every run produces the same events. Scenarios: a quiet day, a busy morning, in a meeting, a new townsfolk, a token revoked, an event flood, a reply flood, hostile lines (token shape, an oversize line with a token, bad JSON, seq games including 4294967295), ignoring shutdown, and a crash loop.
+- **Live mode (development):** makes up a believable stream, so the band, the mailbox and townsfolk can be watched without Slack, against a separate `JEB_HOME`.
+
+Files: `plugins/sim/` (plugin.json, src/, scenarios/, build.sh), `desktop/src/ConnectorHost.swift`, `desktop/src/main.swift` (start after `takeOver`, never under `JEB_BENCH`, stop on SIGTERM, SIGINT and SIGUSR1), `desktop/src/build.sh`, `desktop/tests/connector-host-test.swift`. The simulator replaces the sh fixture connectors.
+Host items from the chunk 1 review: the reply bucket, the token screen in the splitter, parking after repeated seq regressions, a fresh `SeqState` per spawn, and the host-side protocol check (section 3.2).
+Tests: the seam is `ConnectorHost(root:home:clock:)` built with a fixture root that holds the simulator. The root is an init parameter, not an environment variable, so no production override exists. Fixtures cover a good plugin (observe the wire transcript and `status.json`), one that ignores shutdown (gone within 6.5 s), a crash loop (restart times on a fake clock, parked after 5), a flood (dropped counts, snapshot publishes at most 1 Hz), a 1 MiB line, a token leak (parked), and an old protocol (`incompatible`). With no markers, no process is spawned and no `plugins/` directory is created. Risk: medium. Nothing runs without a marker, and only `jebctl` in chunk 4 can create one.
 
 **Chunk 3: band file and desktop surface.**
 Files: `desktop/src/ConnectorHost.swift` (writes and removes `connectors.json`), `desktop/src/Homestead.swift` (flag and poses), a mailbox-flag sprite, `mod/hooks/outside.ts`, `mod/hooks/flags.ts`, `mod/hooks/register.tsx`, `mod/hooks/visits.ts`, `mod/tests/outside.test.tsx`, `desktop/tests/connectors-file-test.swift`.
@@ -449,12 +545,12 @@ Tests: `outsideOf` return values for valid, wrong version, stale, oversize, extr
 Files: `desktop/cli/Connectors.swift`, `desktop/cli/main.swift`, `desktop/cli/Commands.swift`, `desktop/cli/Doctor.swift`, `desktop/cli/Install.swift`, `docs/reference.md`, `desktop/cli/tests/ConnectorTests.swift`, new cases in `desktop/cli/tests/DoctorTests.swift`.
 Tests: the existing CLI harness sandbox with a fixture bundle whose setup and forget scripts log their argv. Observes files written (`enabled`, `grants.json` at 0600, nothing without a TTY), golden stdout for `connector list`, doctor goldens (existing output unchanged with no markers, new ones for each state), and that `forget` ran before `JEB_HOME` was purged. Until Slack ships, `add slack` prints "This Jeb version has no Slack connector". Risk: low to medium. It ships without Slack, and doctor stays silent without markers.
 
-**Chunk 5: Slack connector, read-only and opt-in.**
-Files: `connectors/slack/connector.json`, `connectors/slack/slack-app-manifest.json`, `connectors/slack/src/` (main, Keychain, SocketMode, WebAPI, SlackCore, StatusMap, Setup), `connectors/slack/build.sh`, the `dev/release` build step and `dev/release/Bundles.swift` (tree and required lists), `desktop/cli/Follow.swift` (architecture check), the network statement in `README.md`, a Slack setup doc.
+**Chunk 5: Slack connector, read-only and opt-in, with townsfolk.**
+Files: `plugins/slack/plugin.json`, `plugins/slack/slack-app-manifest.json` and `slack-app-manifest-dms.json`, `plugins/slack/src/` (main, Keychain, SocketMode, WebAPI, SlackCore, StatusMap, FolkMap, Setup), `desktop/src/Sanitize.swift` (the `slack.folk` and `slack.call` schemas), the townsfolk record store in the app, `plugins/slack/build.sh`, the `dev/release` build step and `dev/release/Bundles.swift` (tree and required lists), `desktop/cli/Follow.swift` (architecture check), the network statement in `README.md`, a Slack setup doc.
 Tests: the seam is the pure `SlackCore.handle(envelope:)`, observed by return value for recorded-shape envelopes (mention, DM from a user, DM from the bot, duplicate ts, other subtypes, revocation events, hello, warning, refresh). A property check asserts no user, channel, ts or text string appears in any output. `StatusMap` is checked by return value. `WebAPI` runs against the loopback HTTP test server with the base URL as an init parameter, and observes the wire request (bearer header present, token absent from URL and body), 429 handling, and `invalid_auth` leading to a Keychain delete. `SecretStore` is a protocol with an in-memory fake. An end-to-end test runs the chunk 2 host against a loopback WebSocket fake and observes wire messages and `connectors.json` bytes. The bundle dry run fails when the binary is missing or single-architecture. Risk: high. This is the first networked component that holds secrets, against a third-party API that can change. Mitigations: off by default, read-only, parked on any leak signal, visible in doctor.
 
 **Chunk 6: approved posting (optional).**
-Files: `connectors/slack/connector.json`, the app manifest (`chat:write`), `desktop/src/ConnectorHost.swift`, `desktop/src/StatusMenu.swift`, `desktop/src/Sanitize.swift`, `connectors/slack/src/SlackCore.swift` and `WebAPI.swift`, the grant prompt in `jebctl connector add`.
+Files: `plugins/slack/plugin.json`, the app manifest (`chat:write`), `desktop/src/ConnectorHost.swift`, `desktop/src/StatusMenu.swift`, `desktop/src/Sanitize.swift`, `plugins/slack/src/SlackCore.swift` and `WebAPI.swift`, the grant prompt in `jebctl connector add`.
 Tests: through the menu test hook, a Post click produces exactly one outbound wire message with host-rendered text and Cancel produces none. A result with an unknown ref is rejected (return value). The plugin's daily cap turns a seventh post into `failed` with no HTTP request. A post without the grant is never sent (stdin transcript). Risk: medium. Jeb acts for the user, mitigated by per-post approval and fixed templates.
 
 ## 6. Open questions
@@ -471,5 +567,9 @@ Tests: through the menu test hook, a Post click produces exactly one outbound wi
 10. **Apple Health in-app versus ad-hoc signing.** HealthKit needs entitlements and a provisioning profile, which ad-hoc signing cannot carry **[assumption: Apple HealthKit entitlement docs]**. Whether HealthKit is available on macOS at all also needs checking. *Recommendation:* put Health behind the signing decision in question 3, and route it through `Sanitize.accept` when it comes.
 11. **Persist inbox counts across restarts?** *Recommendation:* no. Losing them is harmless and nothing is stored.
 12. **Sibling `connectors.json` or keys in `flags.json`?** *Recommendation:* a sibling file with the same reader and writer code, so connector churn can never push user preferences past their 4 KiB cap.
-13. **Allow sideloaded connectors before a connector marketplace?** *Recommendation:* no. v1 loads only from the signed `~/.jeb/current/connectors`. Developers test with a dev build and a separate `JEB_HOME`.
+13. **Allow sideloaded connectors before a connector marketplace?** *Recommendation:* no. v1 loads only from the signed `~/.jeb/current/plugins`. Developers test with a dev build and a separate `JEB_HOME`.
 14. **Count connector activity in telemetry?** *Recommendation:* no, apart from doctor's local `status.json`.
+15. **Townsfolk inputs.** *Decided (owner, 2026-11-25):* generate from Slack-derived enums only (`pronouns`, `palette`, `hours`, `craft`, `chatter`, section 4.10), never from names, photos or bio text. Open: whether `hours` is worth `users:read` if A13 says it needs it. *Recommendation:* no; send `unknown` instead.
+16. **Sharing the townsfolk key for a Jebverse.** *Recommendation:* a key per install until a shared world exists, then sharing a workspace key as an explicit opt-in per team, with the warning in section 4.10.
+17. **Output word filter.** *Recommendation:* a short word list of our own in the mod, matched on whole words, applied only to generated lines. No library.
+18. **DMs.** *Decided (owner, 2026-11-25):* off by default, an opt-in through a second app manifest (section 4.3). Without DMs, `letters` stays 0.
