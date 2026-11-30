@@ -13,7 +13,7 @@ let required = ["install", "desktop/bin/jebctl", "desktop/release-signers", "des
 
 /// The oldest macOS the release runs on, written to the manifest as minimumMacOS (a jebctl that reads it refuses a newer release
 /// before downloading the zip). Keep in step with the build target and with min_macos in install.sh.
-let minimumMacOS = "12.0"
+let minimumMacOS = "15.0"
 
 private func strip(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 

@@ -3,5 +3,5 @@
 set -e
 cd "$(dirname "$0")"
 out="${JEB_OUT:-jeb-sim}"
-swiftc -O src/*.swift -target "$(uname -m)-apple-macos12" -o "$out.tmp"
+swiftc -O src/*.swift -target "$(uname -m)-apple-macos15" -o "$out.tmp"
 mv "$out.tmp" "$out"

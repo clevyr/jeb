@@ -91,7 +91,7 @@ func buildUniversalTools(_ src: String, _ dest: String) -> String? {
         var parts: [String] = []
         for arch in ["arm64", "x86_64"] {
             let out = "\(dest)/\(n).\(arch)"
-            let r = run(absolute(cmd.dropLast() + [out, "-target", "\(arch)-apple-macos12"]), cwd: src)
+            let r = run(absolute(cmd.dropLast() + [out, "-target", "\(arch)-apple-macos15"]), cwd: src)
             if r.status != 0 { return "\(n) (\(arch)): \(tail(r.err.isEmpty ? r.out : r.err))" }
             parts.append(out)
         }

@@ -12,7 +12,7 @@ set --
 for f in "$here"/../src/*.swift; do
   case "$f" in */main.swift) ;; *) set -- "$@" "$f";; esac
 done
-swiftc -warnings-as-errors -target "$(uname -m)-apple-macos12" "$@" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$tmp/main.swift" -o "$tmp/sim-test"
+swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$@" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$tmp/main.swift" -o "$tmp/sim-test"
 JEB_OUT="$tmp/jeb-sim" sh "$here/../build.sh"
 rc=0
 "$tmp/sim-test" "$root" "$tmp/jeb-sim" > "$tmp/out.txt" || rc=1   # no pipe: a pipe would report the reader's status, not the test's

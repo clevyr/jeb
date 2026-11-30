@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/clevyr/jeb/releases/latest"><img src="https://img.shields.io/github/v/release/clevyr/jeb" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS-12%2B-lightgrey" alt="macOS 12 or later">
+  <img src="https://img.shields.io/badge/macOS-15%2B-lightgrey" alt="macOS 15 or later">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Internal%20Use-blue" alt="License: PolyForm Internal Use 1.0.0"></a>
 </p>
 
@@ -14,7 +14,7 @@ Jeb is a cute little farm that lives on your Mac's desktop. It keeps an eye on y
 
 ## Getting Jeb
 
-You need a Mac running macOS 12 or later (Apple Silicon or Intel) and Claude Code, signed in with your own account.
+You need a Mac running macOS 15 or later (Apple Silicon or Intel) and Claude Code, signed in with your own account.
 
 **1. Run the installer.** In Terminal:
 

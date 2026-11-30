@@ -15,7 +15,7 @@ for f in "$CLI"/*.swift; do
     [ "$(basename "$f")" = main.swift ] || SRC="$SRC $f"
 done
 # shellcheck disable=SC2086
-swiftc -warnings-as-errors -target "$ARCH-apple-macos12" -o "$BIN" $SRC "$CLI"/tests/*.swift
+swiftc -warnings-as-errors -target "$ARCH-apple-macos15" -o "$BIN" $SRC "$CLI"/tests/*.swift
 
 W=$(mktemp -d "${JEBCTL_TESTS_TMP:-${TMPDIR:-/tmp}}/jebctl-tests.XXXXXX")
 W=$(cd "$W" && pwd -P)

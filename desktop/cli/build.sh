@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds jebctl, the native command you run: every desktop/cli/*.swift plus a generated Version.swift (Foundation and
 # CryptoKit only). JEB_OUT names the output (default jebctl), JEB_VERSION the version it reports (default dev).
-# JEB_UNIVERSAL=1 builds arm64 and x86_64 (macOS 12) and joins them with lipo; the release ships that binary.
+# JEB_UNIVERSAL=1 builds arm64 and x86_64 (macOS 15) and joins them with lipo; the release ships that binary.
 # JEB_PROBES=1 adds probes/Probes.swift and the --probe entry the golden checker uses; the shipped build leaves them out.
 set -e
 cd "$(dirname "$0")"
@@ -22,7 +22,7 @@ fi
 # shellcheck disable=SC2086
 if [ -n "$JEB_UNIVERSAL" ]; then
   for a in arm64 x86_64; do
-    swiftc -O $FLAGS $FILES -target "$a-apple-macos12" -o "$OUT.$a.tmp"
+    swiftc -O $FLAGS $FILES -target "$a-apple-macos15" -o "$OUT.$a.tmp"
   done
   lipo -create "$OUT.arm64.tmp" "$OUT.x86_64.tmp" -output "$OUT.tmp"
   rm -f "$OUT.arm64.tmp" "$OUT.x86_64.tmp"

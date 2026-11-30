@@ -15,7 +15,7 @@ main() {
         echo "Jeb runs on macOS only." >&2
         exit 1
     fi
-    min_macos=12.0
+    min_macos=15.0
     # true when version $1 is lower than $2, compared number by number
     version_lt() {
         a=$1
