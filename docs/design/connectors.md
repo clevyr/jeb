@@ -400,7 +400,7 @@ Labels are held in memory by `PluginUI` and dropped when the panel closes. They 
 
 **What it is.** One SQLite database, `JEB_HOME/world.db` (0600), holding what Jeb remembers about its world: connector facts, townsfolk, places and the chronicle. It uses the system `libsqlite3` (`import SQLite3`), not a bundled copy, and is written to the SQLite 3.37 feature set: STRICT tables, RETURNING, UPSERT, WAL, partial indexes and window functions. No JSON functions and no FTS5, because no free text is stored. At open the app checks `sqlite3_libversion_number() >= 3037000` and, below that, runs without the world store and says so in doctor. macOS 15, the minimum, ships a newer SQLite.
 
-**Owner.** The desktop app only, through one connection on the host's private serial queue. Nothing else opens it for writing. `jebctl doctor` may open it read-only (`SQLITE_OPEN_READONLY`) to report state. The mod cannot read SQLite (open question 23).
+**Owner.** The desktop app only, through one connection on World's own serial queue (`jeb.world.api`), not the connector host's. Nothing else opens it for writing. `jebctl doctor` never opens it: it reads `world-status.json`, which the app rewrites with the store's state (state, schema, last check, recovery, last backup, import result and skipped sources). The mod cannot read SQLite (open question 23).
 
 **World API.** All reads and writes go through one small Swift interface in `desktop/src/World/`. No SQL appears outside it. The connector host writes through it now. The random decision-maker, which comes after the connectors, will read through the same interface.
 
@@ -429,7 +429,7 @@ Pruning follows the story: nothing a chronicle row or a world thing points at is
 
 Doctor shows the last backup date, the last check result, and any restore or fresh start.
 
-**Schema versions.** `PRAGMA user_version` holds the schema number. Changes are ordered migrations from that number, each in its own transaction. A database newer than the build is left alone and reported, never downgraded. The first migration includes the one-time import of today's JSON data (section 5, chunk 2d).
+**Schema versions.** `PRAGMA user_version` holds the schema number. Changes are ordered migrations from that number, each in its own transaction. A database newer than the build is left alone and reported, never downgraded. The first migration includes the one-time import of `story.json` (section 5, chunk 2d). `notifications.json` is not imported: it holds the user's notification settings and the greeted record, which are not world data and stay where they are.
 
 ### 3.14 Background jobs
 
@@ -439,21 +439,23 @@ Connector work runs as queued background jobs, aimed at the least CPU, battery a
 
 ```json
 "jobs": [
-  { "id": "presence", "every": "120s", "argv": ["job", "presence"], "timeout": "20s" },
+  { "id": "presence", "every": "1h", "argv": ["job", "presence"], "timeout": "20s" },
   { "id": "folk-refresh", "every": "7d", "argv": ["job", "folk-refresh"], "timeout": "60s" }
 ]
 ```
 
-`id` is `[a-z0-9-]`, at most 32 characters. `every` is a minimum interval, never a schedule to catch up on. `argv` is appended to `exec.path`. `timeout` is at most 120 s. A job speaks the same wire as `serve` (section 3.4), so everything it reports passes `Sanitize.accept`, and its accepted events land in the raw tier.
+`id` is `[a-z0-9-]`, at most 32 characters. `every` is a minimum interval, never a schedule to catch up on, from 1h to 365d. At most 4 jobs per plugin. The block is all or nothing: one bad entry drops every job of that plugin (the plugin itself still loads and serves). `argv` is appended to `exec.path`. `timeout` is 1 to 120 s. A job speaks the same wire as `serve` (section 3.4), so everything it reports passes `Sanitize.accept`, and its accepted events land in the raw tier.
 
-**One plugin process at a time.** The host runs jobs from a single queue, oldest due first, one process at a time across all plugins. A job that overruns its timeout gets the shutdown ladder (section 3.2) and counts as an abnormal exit. Whether a long-lived `serve` connection may run beside the queue is open question 24.
+**One queue, one worker.** Jeb runs one job-queue worker with concurrency 1 across all plugins. At most 8 jobs wait. A job that comes due while the queue is full stays due and joins at a later check (the queue checks every minute and whenever a job finishes); it is neither skipped nor replayed. Oldest due first, and a job is never queued twice. An overdue job runs once, however many intervals it missed. A job that overruns its timeout gets the shutdown ladder (section 3.2) and counts as an abnormal exit. The built-in weekly backup (section 3.13) is plugin `jeb`, job `backup`; it holds the same single slot but runs in-process, not as a child. A job runs beside the plugin's `serve` connection (open question 24).
+
+**Job parking.** The queue counts a job's crashes and timeouts in a row, saved with its state so an app restart does not reset the count. A job that ends `ok` resets it; `failed` and `skipped` leave it alone. At 3 in a row, all of that plugin's jobs are parked (one log line, ids only). They stay parked until the plugin's version changes: each saved job record carries the version, and a parked record whose plugin has a different version is unparked with the count at 0. Its `serve` connection is never touched.
 
 **When the Mac is busy, jobs wait.** No job or backup starts while:
 - the Mac is going to sleep or asleep (`NSWorkspace` sleep and wake notifications),
 - Low Power Mode is on (`ProcessInfo.isLowPowerModeEnabled`),
 - the thermal state is `serious` or `critical` (`ProcessInfo.thermalState`).
 
-A running job is allowed to finish. Missed runs are not replayed: when conditions clear, each overdue job runs once.
+A running job is allowed to finish. Missed runs are not replayed: when conditions clear, each overdue job runs once. The same gates apply to the built-in backup.
 
 ## 4. First connector: Slack
 
@@ -646,16 +648,16 @@ Host items from the chunk 1 review: the reply bucket, the token screen in the sp
 Tests: the seam is `ConnectorHost(root:home:clock:)` built with a fixture root that holds the simulator. The root is an init parameter, not an environment variable, so no production override exists. Fixtures cover a good plugin (observe the wire transcript and `status.json`), one that ignores shutdown (gone within 6.5 s), a crash loop (restart times on a fake clock, parked after 5), a flood (dropped counts, snapshot publishes at most 1 Hz), a 1 MiB line, a token leak (parked), and an old protocol (`incompatible`). With no markers, no process is spawned and no `plugins/` directory is created. Risk: medium. Nothing runs without a marker, and only `jebctl` in chunk 4 can create one.
 
 **Chunk 2d: world.db, the data migration, and the job queue.**
-The store, backups and recovery follow section 3.13, and the job queue follows section 3.14. The data migration is a required step: existing installs keep their data. The first time a world.db build runs, it imports the JSON data Jeb keeps today under `~/Library/Application Support/Jeb` (`story.json`, `notifications.json`, and any other world state there at the time) once.
+The store, backups and recovery follow section 3.13, and the job queue follows section 3.14. The data migration is a required step: existing installs keep their data. The first time a world.db build runs, it imports the JSON world data Jeb keeps today under `~/Library/Application Support/Jeb` once. That is `story.json` only. `notifications.json` is out of scope: it holds user settings and the greeted record, not world data.
 - The import is one transaction. A crash or a quit part-way leaves no half-imported database, and the next start runs it again.
 - The schema version lives in `PRAGMA user_version`. Later changes are ordered migrations from that number. A database newer than the build is left alone and reported, never downgraded.
-- The JSON originals stay in place until the import commits, then are moved aside (`migrated/`), never deleted.
+- `story.json` is a single thread, `{d, id, step}`. It is imported as one `chronicle_day` row (kind `story.thread`, `e1` = id, `n` = step), stamped with the file's own day `d`. The file is mirrored: it stays in place, because the app still reads and writes it. A source that is moved aside instead goes to `migrated/` after the import commits; nothing is ever deleted.
 - A missing, unreadable or malformed file is logged in plain words and skipped. It never stops the app from starting.
 - It runs after the existing move from `~/.claude/jeb-desktop` (`desktop/cli/Home.swift`), so it always reads the current data folder.
-- `jebctl doctor` shows the migration state: not started, done (with the date), or skipped files.
+- `jebctl doctor` shows the store state from `world-status.json` (it never opens SQLite); skipped sources appear as a note. With no status file there is no World group.
 
 Files (proposed): `desktop/src/World/` (`WorldStore.swift`: open, `user_version`, migrations, `quick_check`; `WorldImport.swift`: the JSON import; `WorldBackup.swift`: backup, restore, fresh start; `World.swift`: the world API), `desktop/src/JobQueue.swift`, `desktop/src/ConnectorHost.swift` (jobs, raw-tier writes), `desktop/src/build.sh` (FILES), `desktop/cli/Doctor.swift`, `desktop/tests/world-test.swift`, `desktop/tests/job-queue-test.swift`, sim scenarios with jobs.
-Tests: the seam is the import run against a fixture data folder, observed by the database rows, `user_version`, and the files moved aside. Cases: a full old home, an empty home, a malformed `story.json` (skipped, the rest imported), a crash simulated mid-import (nothing committed, the second run completes), a second run after success (no change), and a database newer than the build (left alone). Doctor goldens for each state. Backup and recovery, through the store seam with a fixture folder: a backup round-trips; a damaged file is moved aside and the newest good backup restored; a damaged backup falls back to the older one; no usable backup starts a fresh world; observed by files on disk and the world API's return values. Job queue, through `JobQueue` with a fake clock and fake power, thermal and sleep sources: one process at a time across two sim plugins (observed by the spawn log), no start while asleep, in Low Power Mode or at `serious` thermal state, one run per overdue job after conditions clear, a timeout runs the shutdown ladder. Risk: medium. It touches every user's existing data once, mitigated by the single transaction and by never deleting the originals.
+Tests: the seam is the import run against a fixture data folder, observed by the database rows, `user_version`, and the files moved aside. Cases: a full old home, an empty home, a malformed `story.json` (skipped, the rest imported), a crash simulated mid-import (nothing committed, the second run completes), a second run after success (no change), and a database newer than the build (left alone). Doctor goldens for each state. Backup and recovery, through the store seam with a fixture folder: a backup round-trips; a damaged file is moved aside and the newest good backup restored; a damaged backup falls back to the older one; no usable backup starts a fresh world; observed by files on disk and the world API's return values. Job queue, through `JobQueue` with a fake clock and fake power, thermal and sleep sources: one process at a time across two sim plugins (observed by the spawn log), no start while asleep, in Low Power Mode or at `serious` thermal state, one run per overdue job after conditions clear, a timeout runs the shutdown ladder, 3 crashes or timeouts in a row park every job of that plugin (persisted, `ok` resets the count, `failed` neither counts nor resets, another plugin's jobs keep running, `serve` is never touched), and a changed plugin version unparks them. Risk: medium. It touches every user's existing data once, mitigated by the single transaction and by never deleting the originals.
 
 **Chunk 3: band file and desktop surface.**
 Files: `desktop/src/ConnectorHost.swift` (writes and removes `connectors.json`), `desktop/src/Homestead.swift` (flag and poses), a mailbox-flag sprite, `mod/hooks/outside.ts`, `mod/hooks/flags.ts`, `mod/hooks/register.tsx`, `mod/hooks/visits.ts`, `mod/tests/outside.test.tsx`, `desktop/tests/connectors-file-test.swift`.

@@ -59,6 +59,8 @@ Run `jebctl doctor` first. It ends with the steps that fix every `FIX` line, in 
 
 **An update failed.** The previous version keeps running and the failed release isn't retried. `jebctl retry-update` drops the newest failed tag and checks again. `update.log` and `release.log` say why.
 
+**A World line in `doctor`.** It appears once the app has opened its world store, and is left out until then. `ok` means the store is ready. "Written by a newer Jeb" means a newer version made the store: run `jebctl update`; connectors run without facts or jobs until then, and nothing is lost. "Restored from the backup" or "started fresh" means the store was damaged and Jeb recovered it on its own (a fresh start sets the damaged copy aside next to it). "Skipped" lists old data files Jeb could not import; Jeb works without them. "Jobs for <plugin> are paused after 3 failures in a row" means that plugin's background jobs kept crashing or timing out and Jeb stopped running them; they resume when the plugin is updated, and its live connection is not affected. A FIX for a store that can't be opened or upgraded clears with the step `doctor` lists, then a restart.
+
 All the logs live in `~/Library/Application Support/Jeb/` (older installs stay at `~/.claude/jeb-desktop` until the next install or update moves them; the old path then links to the new one): `update.log` for builds and checks, `release.log` for release checks and `watchdog.log` for restarts.
 
 ## Where things live
@@ -66,6 +68,7 @@ All the logs live in `~/Library/Application Support/Jeb/` (older installs stay a
 Code runs from `~/.jeb/current` (a link to `~/.jeb/versions/<tag>`) and state lives outside it:
 
 - `~/Library/Application Support/Jeb`: logs, installed versions, heartbeat, telemetry, updater and release state, staging, and `flags.json`, the app's feature flags (today only `{"creativeDrops": false}`, written by the menu's **Creative Drops** item and read by the plugin at session start and when a weekday slot comes due). Only `false` turns the drops off; a missing, unreadable or malformed file leaves them on.
+- The same folder also holds the world store: `world.db` (what Jeb remembers about its world), `world.lock` (keeps a second copy of Jeb from opening it at the same time) and `world-status.json` (a short note on the store's health, which `doctor` reads). `backups/` holds `world-YYYYMMDD.db.lzma`, a compressed copy made weekly; the two newest are kept. `migrated/` holds old data files that were imported and moved aside. If `world.db` was ever damaged, the unusable copy is set aside as `world.db.corrupt-<date>` (only the newest set is kept) and can be deleted once you no longer need it.
 - `~/.claude/jeb-creative`: the builder's changelog, run log, lock and output (unused while it's off).
 - `~/.claude/plugins/store/`: the plugin's state file (`jeb_jeb-*.json`; installs from before v1.5.0 used `jeb_inline-*.json`, which is copied over), which the desktop reads.
 
