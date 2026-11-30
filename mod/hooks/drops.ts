@@ -321,7 +321,7 @@ export const dueSlot = ({ drops, nowMs, startedAt, lastAt }: DueInput): number |
 export const forcedSlot = (nowMs: number): number => {
   const hour = new Date(nowMs).getHours()
 
-  return [...SLOT_HOURS].reverse().find(slot => slot <= hour) ?? SLOT_HOURS[0]
+  return [...SLOT_HOURS].reverse().find(slot => slot <= hour) ?? SLOT_HOURS[0] ?? 9
 }
 
 export type Claimed<F> = { farm: F; outcome: 'claimed' | 'takeover' | 'busy' | 'done' }

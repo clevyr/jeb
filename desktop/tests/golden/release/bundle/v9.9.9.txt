@@ -198,6 +198,7 @@ mod/hooks/crafting.ts
 mod/hooks/crops.ts
 mod/hooks/drops.ts
 mod/hooks/events.ts
+mod/hooks/flags.ts
 mod/hooks/homestead.ts
 mod/hooks/hooks.json
 mod/hooks/live.ts
@@ -225,6 +226,7 @@ mod/tests/anon.test.tsx
 mod/tests/caps.test.tsx
 mod/tests/drops.test.tsx
 mod/tests/fixes.test.tsx
+mod/tests/flags.test.tsx
 mod/tests/guard.test.tsx
 mod/tests/guard2.test.tsx
 mod/tests/harden.test.tsx
@@ -397,6 +399,7 @@ mod/hooks/crafting.ts
 mod/hooks/crops.ts
 mod/hooks/drops.ts
 mod/hooks/events.ts
+mod/hooks/flags.ts
 mod/hooks/homestead.ts
 mod/hooks/hooks.json
 mod/hooks/live.ts
@@ -424,6 +427,7 @@ mod/tests/anon.test.tsx
 mod/tests/caps.test.tsx
 mod/tests/drops.test.tsx
 mod/tests/fixes.test.tsx
+mod/tests/flags.test.tsx
 mod/tests/guard.test.tsx
 mod/tests/guard2.test.tsx
 mod/tests/harden.test.tsx
