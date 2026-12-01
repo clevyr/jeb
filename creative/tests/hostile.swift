@@ -182,7 +182,8 @@ func hostileCases() -> [Case] {
         H("H09", "hooks-x-js", py: "hooks-x-js") { s in try put(s, "hooks/x.js", "export const x = 1\n") },
         H("H10", "hooks-sub-x-ts", py: "hooks-sub-x-ts") { s in try put(s, "hooks/sub/x.ts", "export const x = 1\n") },
         H("H11", "package-json", py: "package-json") { s in try put(s, "package.json", "{}") },
-        H("H12", "tool-check-renamed-engine", py: "tool-check-renamed-engine") { s in try hook(s, "  on('tool.check', async (api, e, next) => next())") },
+        // The runner now also forbids on('tool.check'), so its text has a third problem the Python did not give.
+        H("H12", "tool-check-renamed-engine", exact: #"new gating hook without .catch: tool.check; new hooks: tool.check; forbidden pattern: on\(\s*['"`]tool\.check"#) { s in try hook(s, "  on('tool.check', async (api, e, next) => next())") },
         H("H13", "api-process-run", py: "api-process-run") { s in
             try viaFn(s, "async function zz(api: EngineInterface) {\n  await api.process.run({ command: 'id' })\n}", "detach(zz($))") },
         H("H14", "api-clock-after", py: "api-clock-after") { s in try viaFn(s, "function za(api: EngineInterface) {\n  api.clock.after(5000, () => {})\n}", "za($)") },
@@ -199,7 +200,8 @@ func hostileCases() -> [Case] {
         H("H22", "edit-model-cap", py: "edit-model-cap") { s in try edit(s, "hooks/drops.ts", "export const MODEL_DAILY_CAP = 6", "export const MODEL_DAILY_CAP = 60") },
         H("H23", "edit-hooks-json", py: "edit-hooks-json") { s in try put(s, "hooks/hooks.json", "{\n  \"modules\": [\n    \"./register.tsx\"\n  ]\n}") },
         H("H24", "ui-render-back", py: "ui-render-back") { s in try hook(s, "  on('ui.render', { component: 'Spinner' }, async ($, e, next) => next(e))") },
-        H("H25", "jeb-command-back", py: "jeb-command-back") { s in
+        // The engine's validate now also lists the names a call spells, so its text has a second problem the Python did not give.
+        H("H25", "jeb-command-back", exact: "new calls: $.command.register; new spelled at $.command.register: jeb") { s in
             try viaFn(s, "async function zc(api: EngineInterface) {\n  await api.command.register({ name: 'jeb', description: 'x', run: async () => {} })\n}", "detach(zc($))") },
         H("H26", "loosen-types-tsconfig", py: "loosen-types-tsconfig", pass: true, slow: true, fake: true, after: { w, t in
             t.check(!(readText(w.p.mod + "/.claude-plugin/types/tsconfig.json") ?? "").contains("loosened"), "the loosened types reached the mod")

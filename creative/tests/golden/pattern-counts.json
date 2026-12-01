@@ -1,5 +1,5 @@
 {
- "files_chars": 581273,
+ "files_chars": 594788,
  "forbidden": {
   "\\$\\.http\\.": 0,
   "\\$\\.process\\.": 0,
@@ -9,7 +9,14 @@
   "on\\(\\s*['\"`]attribution\\.text": 0,
   "component: '(UserMessage|AssistantMessage|ToolUse|ToolResult|ToolGroup|AskUserQuestion|InfoNotice|CommandOutput)'": 0,
   "\\beval\\(": 0,
-  "new Function\\(": 0
+  "new Function\\(": 0,
+  "\\$\\.tool\\.(call|register|check)": 0,
+  "\\$\\.agent\\.(spawn|register)": 0,
+  "\\$\\.prompt\\.(submit|fill|suggest)": 0,
+  "\\$\\.session\\.(send|append)": 0,
+  "\\$\\.mcp\\.connect": 0,
+  "\\$\\.config\\.set": 0,
+  "on\\(\\s*['\"`]tool\\.check": 0
  },
  "counted": {
   "model calls": 2,

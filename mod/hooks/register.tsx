@@ -76,6 +76,7 @@ import {
   takeGate,
 } from './chores'
 import { mcpKindOf, mcpServerOf } from './mcp'
+import { appendSeen, freshSeen, seenAtOf, seenKey, seenOf, seenPrune, seenTokenOfKey, slackFactOf, trimSeen } from './observe'
 import {
   activeArc,
   applyDelivery,
@@ -234,6 +235,8 @@ const MAX_QUEUE = 5
 // truck, Blue's run, fx) writes a frame per tick, 2 a second; the idle frame
 // advances on a slow tick, every 3 seconds.
 const TICK_MS = 500
+// Observed facts are written at most this often (ms).
+const SEEN_FLUSH_MS = 2000
 const SLOW_TICKS = 6
 const FLUSH_MS = 10_000
 const FRAME_WRAP = 5040
@@ -542,6 +545,14 @@ const fresh = () => ({
   liveAt: '',
   lastLive: '',
   isEnding: false,
+  // Observed connector facts (see observe.ts): the record kept in memory, the token
+  // it is written under ('' until one is known), whether it holds anything not yet
+  // written, and when it was last written (ms). Written at most every SEEN_FLUSH_MS
+  // from the ticker, and once when the session ends.
+  seen: freshSeen(),
+  seenToken: '',
+  isSeenDirty: false,
+  seenFlushedAt: 0,
   // The project's area (see areas.ts): its key ('' while the session has none),
   // the counted events not yet written, whether the stored counters and area have
   // been looked at, whether the area exists, the counted events as stored, the
@@ -1174,6 +1185,67 @@ async function pushLive($: EngineInterface) {
   }
 }
 
+// One write of the seen record under its token, if there is anything to write. Not
+// before SEEN_FLUSH_MS after the last one unless forced; a quiet tick calls nothing.
+async function flushSeen($: EngineInterface, isForced = false) {
+  if (S.isSeenDirty && S.seenToken === '') {
+    S.seenToken = liveTokenNow()
+  }
+  if (!S.isSeenDirty || S.seenToken === '' || (!isForced && S.nowMs - S.seenFlushedAt < SEEN_FLUSH_MS)) {
+    return
+  }
+  S.seenFlushedAt = S.nowMs
+  S.isSeenDirty = false
+  try {
+    await $.store.set(seenKey(S.seenToken), S.seen)
+  } catch {
+    // a record that cannot be written is written with the next fact or tick
+    S.isSeenDirty = true
+  }
+}
+
+// A finished call of the Slack connector becomes a fact in the session's record. The
+// record resumes from the store under its token, and starts over when the token turns
+// over (the old one is written first, so no fact is written under two tokens).
+async function observeCall($: EngineInterface, tool: string, ran: Parameters<typeof slackFactOf>[1]) {
+  const nowMs = await clockMs($)
+  const fact = slackFactOf(tool, ran, nowMs / 1000)
+  if (fact === undefined) {
+    return
+  }
+  const token = liveTokenNow()
+  if (S.seenToken !== '' && token !== '' && token !== S.seenToken) {
+    await flushSeen($, true)
+    S.seen = freshSeen()
+    S.seenToken = ''
+  }
+  if (S.seenToken === '' && token !== '') {
+    S.seenToken = token
+    const stored = seenOf(await $.store.get(seenKey(token)))
+    if (stored !== undefined) {
+      S.seen = { ...stored, facts: trimSeen(stored.facts, nowMs) }
+    }
+  }
+  S.seen = appendSeen(S.seen, fact, nowMs)
+  S.isSeenDirty = true
+}
+
+// On the heartbeat: the other sessions' seen records that are stale or unreadable go.
+async function pruneSeen($: EngineInterface) {
+  const tokens = (await $.store.keys()).flatMap(key => {
+    const token = seenTokenOfKey(key)
+
+    return token !== undefined && token !== S.seenToken ? [token] : []
+  })
+  const records: { token: string; at: number | undefined }[] = []
+  for (const token of tokens.slice(0, 64)) {
+    records.push({ token, at: seenAtOf(await $.store.get(seenKey(token))) })
+  }
+  for (const token of seenPrune(records, S.seenToken, S.nowMs)) {
+    await $.store.delete(seenKey(token))
+  }
+}
+
 // The session is over: its live record goes. The next one (after a /clear or a
 // resume) writes its own under its own token.
 async function dropLive($: EngineInterface) {
@@ -1196,6 +1268,11 @@ async function pruneLive($: EngineInterface, camps: Camps) {
   }
   try {
     const own = S.liveAt
+    try {
+      await pruneSeen($)
+    } catch {
+      // a prune that fails is tried again on the next beat
+    }
     const tokens = (await $.store.keys()).flatMap(key => {
       const token = tokenOfKey(key)
 
@@ -2626,6 +2703,7 @@ async function tickOnce($: EngineInterface) {
   }
   // Whatever changed this tick (and since the last) goes to the live record, once.
   await pushLive($)
+  await flushSeen($)
 }
 
 // One beat at a time: a beat that is still running when the next is due makes
@@ -3742,6 +3820,13 @@ export const register: Register = (on, options) => {
 
     const ran = await next(e)
     try {
+      // The claude.ai Slack connector is noted (kind, outcome, time) before anything
+      // else is: a gated call is seen as denied.
+      await observeCall($, e.tool, S.gates.has(e.tool_use_id ?? '') ? { deny: true } : ran)
+    } catch {
+      // the call has run: what we note of it never fails it
+    }
+    try {
       // A settings hook that said no to this very call was seen beneath it
       // (classic.PreToolUse). The command never ran: it is not a failure, a test
       // result or a call of the session's, so nothing of it is counted. The gate
@@ -3997,6 +4082,11 @@ export const register: Register = (on, options) => {
     if (isDone && isSalt(S.salt)) {
       const key = keyOfId(e.sessionId)
       detach(sweepCamps($, key, ours => without(ours, key, S.nowMs)))
+    }
+    try {
+      await flushSeen($, true)
+    } catch {
+      // watching only: the hook goes on
     }
     // Its live record goes with it.
     try {

@@ -3,9 +3,10 @@
   "guard.test.tsx": 33,
   "perf.test.tsx": 19,
   "lore.test.tsx": 3,
-  "drops.test.tsx": 58
+  "drops.test.tsx": 58,
+  "slack-read.test.tsx": 5
  },
- "test_count": 399,
- "hooks_bytes": 565886,
+ "test_count": 417,
+ "hooks_bytes": 579399,
  "tree_size": 2377297
 }

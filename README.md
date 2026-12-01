@@ -164,7 +164,7 @@ To make no Haiku calls at all, switch Creative drops off, either way:
 
 That also turns off the weekday surprises and the project places; everything else on the farm keeps working, and whatever is already on the farm stays.
 
-No work names, paths or text ever leave a session. The plugin keeps an area key (a keyed SipHash-2-4 hash, truncated, under a secret unique to your install) and a handful of coarse values. Ticket keys, repo names, prompts and tool output are reduced to those before anything is written, and the tests check that the raw strings never show up in the stored state.
+No work names, paths or text ever leave a session. The plugin keeps an area key (a keyed SipHash-2-4 hash, truncated, under a secret unique to your install) and a handful of coarse values. Ticket keys, repo names, prompts and tool output are reduced to those before anything is written, and the tests check that the raw strings never show up in the stored state. When Claude Code uses the claude.ai Slack connector, Jeb notes only that it did: the kind of operation, the outcome and the time. It never keeps message content, channels, users or tool output.
 
 ## More
 

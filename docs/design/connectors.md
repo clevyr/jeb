@@ -530,6 +530,14 @@ The mod reads none of this directly. It reads `world-view.json` (section 3.8).
 
 **Accepted cost.** Jeb hears Slack only while Claude Code runs, and only what Claude fetches.
 
+### 3.16 Read-only and the allowlist
+
+Jeb never writes to Slack and never acts on Claude's behalf. Claude's own Slack writes are not blocked by Jeb: the mod only watches a tool call and lets it go on unchanged.
+
+- **Allowlist.** `slackRead` in `mod/hooks/slack-read.ts` is the only way the mod reads from the connector. A tool is called only if it is an own key of `SLACK_READ_ALLOW`, is not one of the connector's write tools, and is given only the argument keys listed for it. A numeric `limit` is capped at 200. The server is always `claude_ai_Slack`. The list lives in code and holds only tools Jeb uses; it is empty today.
+- **Guards.** The creative runner forbids the `$` calls and hooks that act (`$.tool.call`, `$.tool.register`, `$.tool.check`, `$.agent.spawn`, `$.agent.register`, `$.prompt.submit`, `$.prompt.fill`, `$.prompt.suggest`, `$.session.send`, `$.session.append`, `$.mcp.connect`, `$.config.set`, and an `on('tool.check'` hook), and pins `hooks/slack-read.ts`, `hooks/observe.ts` and `tests/slack-read.test.tsx`. The count of `$.mcp.` in the mod stays 0 until a later chunk adds the first allowed read.
+- **Residual risk.** Another plugin's `mcp.call` hook could rewrite a call Jeb makes. Jeb cannot prevent that.
+
 ## 4. Slack, observed
 
 Slack data comes from observing the claude.ai Slack connector as Claude Code uses it (option A, section 2.1). No Slack app, token or setup is involved. The mechanism is section 3.15.
@@ -537,8 +545,8 @@ Slack data comes from observing the claude.ai Slack connector as Claude Code use
 ### 4.0 External facts and assumptions
 
 - **O1.** The connector's MCP server name is `claude_ai_Slack` **[verified 2026-12-01]**. Only this exact name counts.
-- **O2.** The tool names of the connected server. Assumed: `slack_search_public`, `slack_read_channel`, `slack_send_message`, `slack_send_message_draft`, `slack_schedule_message`, `slack_create_canvas`, `slack_read_user_profile`. The owner records the real names in chunk O (section 5). They decide the mapping to `op`, so a wrong assumption makes some calls land in `other`, never lose them.
-- **O3.** The connector sets `isReadOnly` on its read tools **[assumption]**. The owner checks it in chunk O. Without it, `ro` is never 1 and every call counts toward `write`.
+- **O2.** The tool names of the connected server **[verified 2026-12-01]**: 15 read tools and 15 write tools, plus `authenticate` and `complete_authentication`. The op mapping is the table in `mod/hooks/observe.ts` (for example `slack_search_*` is `search`, `slack_read_channel` is `read`, `slack_send_message` is `send`). A tool the table does not know lands in `other` and counts as a write, so it is never lost.
+- **O3.** `isReadOnly` is a field the core sets on the `tool.call` result, from the MCP server's declaration (verified from the plugin API types, 2026-12-01). Whether `claude_ai_Slack` declares it is unconfirmed, so the mod also treats the 15 known read tools as read-only (`ro` = 1). Auth events are never read-only.
 
 ### 4.1 What is recorded
 
@@ -639,10 +647,10 @@ Tests: the strict reader by return value across a golden table: valid, wrong ver
 16. **Sharing the townsfolk key for a Jebverse.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode, so no workspace key.
 17. **Output word filter.** For Jeb's builder. *Recommendation:* a short word list of our own in the mod, matched on whole words, applied only to generated lines. No library.
 18. **DMs.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode.
-19. **What an empty whitelist means.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode, so no whitelist.
-20. **Names that aren't ASCII.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode, and no names reach the app. Widening Sanitize to UTF-8 would be its own decision if one is ever needed.
-21. **Private channels.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode.
-22. **`users:read` exposure.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode.
+19. **What an empty whitelist means.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode, so no whitelist. *Reopened (owner, 2026-12-01): whitelist returns as an opt-in filter; see chunk W2/W3.*
+20. **Names that aren't ASCII.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode, and no names reach the app. Widening Sanitize to UTF-8 would be its own decision if one is ever needed. *Reopened (owner, 2026-12-01): see chunk W2/W3.*
+21. **Private channels.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode. *Reopened (owner, 2026-12-01): see chunk W2/W3.*
+22. **`users:read` exposure.** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode. *Reopened (owner, 2026-12-01): see chunk W2/W3.*
 23. **How the mod sees the world.** Resolved (owner ruling 2026-11-30): the mod never opens SQLite. It reads `world-view.json`, which the app's World writes from `world.db` (section 3.8).
 24. **An idle Socket Mode connection or polling jobs?** Obsolete (owner ruling 2026-11-30): no Slack app or Socket Mode.
 25. **Thinning windows.** *Recommendation:* raw facts stay as rows for 30 days, then fold into per-day rows kept for a year, then drop. The chronicle and world things are never thinned.
