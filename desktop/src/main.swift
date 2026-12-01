@@ -822,6 +822,9 @@ func startWorld() {
                                  }),
                                  version: { host?.version(of: $0) }, log: { log("jobs: \($0)") })
             jobQueue = queue
+            // a leak from serve or any job parks the whole plugin; Retry unparks it (the host calls these off its own queue)
+            host?.onLeak = { queue.parkPlugin($0) }
+            host?.onUnpark = { queue.unparkPlugin($0) }
             queue.start()
             log("world: job queue started\(host == nil ? " (no plugins; backup only)" : "")")
             // thinning, daily: the minute tick checks, the work runs off the main thread

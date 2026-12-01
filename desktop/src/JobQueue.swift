@@ -92,6 +92,28 @@ final class JobQueue {
     /// Synchronous tick, for tests that read state straight after it.
     func tickSync() { q.sync { evaluate() } }
 
+    /// Parks every job of a plugin (it printed a secret-shaped line): waiting entries dropped, version saved, until the version changes.
+    /// Call it off the main thread and off the host queue; it waits for q.
+    func parkPlugin(_ id: String) {
+        q.sync {
+            if parkOthers(plugin: id, except: nil) { log("\(id) parked: it printed a secret-shaped line") }
+        }
+    }
+
+    /// Clears parked and crashes on every job of a plugin (Retry on a leak park). Same threading as parkPlugin.
+    func unparkPlugin(_ id: String) {
+        q.sync {
+            let current = version(id)
+            for (p, spec) in jobs() where p == id {
+                guard var rec = state.load(plugin: p, job: spec.id) else { continue }
+                rec.parked = false
+                rec.crashes = 0
+                rec.version = current
+                state.save(plugin: p, job: spec.id, rec)
+            }
+        }
+    }
+
     var snapshot: Snapshot { q.sync { Snapshot(running: running, waiting: waiting) } }
 
     // MARK: Private (on q)
@@ -171,6 +193,23 @@ final class JobQueue {
         }
     }
 
+    /// Parks every job of `plugin` but `except`, and drops its waiting entries. On q.
+    /// True when a job was parked that was not already.
+    @discardableResult
+    private func parkOthers(plugin: String, except: String?) -> Bool {
+        var changed = false
+        let current = version(plugin)
+        for (p, spec) in jobs() where p == plugin && spec.id != except {
+            var other = state.load(plugin: p, job: spec.id) ?? JobRecord(lastRun: nil, lastOutcome: nil, crashes: 0, parked: false, version: current)
+            if !other.parked { changed = true }
+            other.parked = true
+            other.version = current
+            state.save(plugin: p, job: spec.id, other)
+        }
+        waiting.removeAll { $0.hasPrefix(plugin + "/") }
+        return changed
+    }
+
     private func finish(plugin: String, job: String, startMs: Int64, outcome: JobOutcome, record: Bool) {
         if record {
             let current = version(plugin)
@@ -181,17 +220,13 @@ final class JobQueue {
             switch outcome {
             case .crashed, .timedOut: rec.crashes += 1
             case .ok: rec.crashes = 0
-            case .failed, .skipped: break
+            case .failed, .skipped, .leaked: break
             }
-            if rec.crashes >= Self.parkAfter {
-                for (p, spec) in jobs() where p == plugin && spec.id != job {
-                    var other = state.load(plugin: p, job: spec.id) ?? JobRecord(lastRun: nil, lastOutcome: nil, crashes: 0, parked: false, version: current)
-                    other.parked = true
-                    other.version = current
-                    state.save(plugin: p, job: spec.id, other)
+            if outcome == .leaked || rec.crashes >= Self.parkAfter {
+                parkOthers(plugin: plugin, except: job)
+                if !rec.parked {
+                    log(outcome == .leaked ? "\(plugin) parked: it printed a secret-shaped line" : "\(plugin) parked after \(Self.parkAfter) failures in a row")
                 }
-                waiting.removeAll { $0.hasPrefix(plugin + "/") }
-                if !rec.parked { log("\(plugin) parked after \(Self.parkAfter) failures in a row") }
                 rec.parked = true
             }
             state.save(plugin: plugin, job: job, rec)

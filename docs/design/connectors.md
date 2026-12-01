@@ -105,6 +105,7 @@ The store is untouched. The app is the only process that writes `world.db` (sect
 
 - `JEB_HOME/plugins/<id>/enabled` (empty).
 - `JEB_HOME/plugins/<id>/grants.json`, written by `jebctl` when the user approves.
+- `JEB_HOME/plugins/<id>/parked` (0600), written by the host when a secret-shaped line parks the plugin. It holds the plugin's version and nothing else.
 
 Data directories are keyed by plugin id, never by path. `jebctl` posts the Darwin notification `com.jeb.desktop.connectors-changed` after a change, as it does for `update-finished`. The app's existing 60 s timer rescans markers as a fallback.
 
@@ -287,7 +288,7 @@ Sanitize.accept(line: Data, grants: Grants, last: SeqState) -> Result<Accepted, 
 
 Checks, in order (as built in chunk 1):
 
-0. Token-shape screen on the raw bytes. If the line contains `xox[a-z]-` or `xapp-`, it is rejected and the plugin is parked, and doctor shows a FIX. This was check 12 in the first draft; at the end it could never fire, because a line carrying a token already fails an earlier check.
+0. Token-shape screen on the raw bytes. If the line contains `xox[a-z]-` or `xapp-`, it is rejected and the plugin is parked, and doctor shows a FIX. A secret-shaped line from serve or from any job parks the whole plugin, serve and every job. The park survives an app restart through `JEB_HOME/plugins/<id>/parked` (0600), which holds only the plugin's version string. It clears when the plugin's version changes (the marker is removed and the plugin starts) or on Retry, which removes the marker and unparks the jobs. This was check 12 in the first draft; at the end it could never fire, because a line carrying a token already fails an earlier check.
 1. The line is at most 16 KiB and printable ASCII (tab and a trailing CR allowed). Any backslash is `bad_json`, so nothing is ever decoded and every check sees the same bytes.
 2. It is a JSON object with `jsonrpc == "2.0"`. Duplicate keys are rejected.
 3. A request from the plugin is refused with -32601. A response must carry an `id` the host issued.
@@ -448,7 +449,7 @@ Connector work runs as queued background jobs, aimed at the least CPU, battery a
 
 **One queue, one worker.** Jeb runs one job-queue worker with concurrency 1 across all plugins. At most 8 jobs wait. A job that comes due while the queue is full stays due and joins at a later check (the queue checks every minute and whenever a job finishes); it is neither skipped nor replayed. Oldest due first, and a job is never queued twice. An overdue job runs once, however many intervals it missed. A job that overruns its timeout gets the shutdown ladder (section 3.2) and counts as an abnormal exit. The built-in weekly backup (section 3.13) is plugin `jeb`, job `backup`; it holds the same single slot but runs in-process, not as a child. A job runs beside the plugin's `serve` connection (open question 24).
 
-**Job parking.** The queue counts a job's crashes and timeouts in a row, saved with its state so an app restart does not reset the count. A job that ends `ok` resets it; `failed` and `skipped` leave it alone. At 3 in a row, all of that plugin's jobs are parked (one log line, ids only). They stay parked until the plugin's version changes: each saved job record carries the version, and a parked record whose plugin has a different version is unparked with the count at 0. Its `serve` connection is never touched.
+**Job parking.** The queue counts a job's crashes and timeouts in a row, saved with its state so an app restart does not reset the count. A job that ends `ok` resets it; `failed` and `skipped` leave it alone. At 3 in a row, all of that plugin's jobs are parked (one log line, ids only). They stay parked until the plugin's version changes: each saved job record carries the version, and a parked record whose plugin has a different version is unparked with the count at 0. Crashes and timeouts never touch its `serve` connection. A job that prints a secret-shaped line parks the whole plugin at once, jobs and serve alike, the same rule as serve. The same holds the other way: a leak from serve parks every job at once. Both directions end the same way: parked until the version changes or Retry, with one log line (`<id> parked: it printed a secret-shaped line`).
 
 **When the Mac is busy, jobs wait.** No job or backup starts while:
 - the Mac is going to sleep or asleep (`NSWorkspace` sleep and wake notifications),

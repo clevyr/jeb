@@ -263,6 +263,38 @@ do {
     check("39 the parked jobs are still skipped", !r.runner.spawns.dropFirst(before).contains { $0.hasPrefix("a/") })
 }
 
+// 39b leaked parks every job of the plugin at once
+do {
+    let r = Rig([("a", spec("x", every: 1)), ("a", spec("y")), ("b", spec("z"))])
+    r.setLast("a/y", ago: 0); r.setLast("b/z", ago: 0)
+    r.queue.tickSync()
+    check("39b a/x runs", r.runner.spawns == ["a/x"])
+    r.finish(.leaked)
+    waitIdle(r.queue)
+    check("39b one leak parks every job of the plugin, not another plugin's", r.state.recs["a/x"]?.parked == true && r.state.recs["a/y"]?.parked == true && r.state.recs["b/z"]?.parked != true, "\(r.state.recs)")
+    check("39b it does not count as a crash", r.state.recs["a/x"]?.crashes == 0 && r.state.recs["a/x"]?.lastOutcome == .leaked, "\(String(describing: r.state.recs["a/x"]))")
+    check("39b the log line", r.logs.lines == ["a parked: it printed a secret-shaped line"], "\(r.logs.lines)")
+    let before = r.runner.spawns.count
+    r.clock.advance(1000); r.queue.tickSync(); waitIdle(r.queue)
+    check("39b parked jobs do not run, the other plugin's does", Array(r.runner.spawns.dropFirst(before)) == ["b/z"], "\(r.runner.spawns)")
+}
+
+// 39c parkPlugin parks every job of that plugin only; unparkPlugin clears parked and crashes
+do {
+    let r = Rig([("a", spec("x", every: 1)), ("a", spec("y")), ("b", spec("z", every: 1))])
+    r.versions.map = ["a": "1", "b": "1"]
+    r.state.save(plugin: "a", job: "x", JobRecord(lastRun: nil, lastOutcome: .crashed, crashes: 2, parked: false, version: "1"))
+    r.queue.parkPlugin("a")
+    check("39c parkPlugin parks every job of the plugin with its version", r.state.recs["a/x"]?.parked == true && r.state.recs["a/y"]?.parked == true && r.state.recs["a/y"]?.version == "1", "\(r.state.recs)")
+    check("39c not another plugin's", r.state.recs["b/z"] == nil, "\(r.state.recs)")
+    check("39c the log line", r.logs.lines == ["a parked: it printed a secret-shaped line"], "\(r.logs.lines)")
+    r.queue.tickSync()
+    check("39c only the other plugin's job runs", r.runner.spawns == ["b/z"], "\(r.runner.spawns)")
+    r.queue.unparkPlugin("a")
+    check("39c unparkPlugin clears parked and crashes", r.state.recs["a/x"]?.parked == false && r.state.recs["a/x"]?.crashes == 0 && r.state.recs["a/y"]?.parked == false, "\(r.state.recs)")
+    check("39c unparkPlugin leaves the other plugin alone", r.state.recs["b/z"] == nil, "\(r.state.recs)")
+}
+
 // 40 ok resets the count; failed neither counts nor resets
 do {
     let r = Rig([("a", spec("x", every: 1)), ("a", spec("y", every: 100_000))])

@@ -955,6 +955,125 @@ do {
     check("R8 a job after quit is skipped", runJobSync(e, "ok", "R8 after quit"), "skipped")
 }
 
+do {
+    let leak = "{\"v\":1,\"name\":\"job-leak\",\"seed\":9,\"onShutdown\":\"comply\",\"onEOF\":\"exit\",\n \"steps\":[{\"raw\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"event\\\",\\\"params\\\":{\\\"type\\\":\\\"slack.inbox\\\",\\\"v\\\":1,\\\"seq\\\":1,\\\"data\\\":{\\\"letters\\\":1,\\\"mentions\\\":0,\\\"note\\\":\\\"@t@\\\"}}}\",\"token\":\"bot\",\"expect\":\"token_shape\"}]}"
+    let e = Env("r9", scenario: "quiet-day", custom: ["job-leak": leak], jobs: [["id": "leak", "every": "1h", "argv": ["job", "leak"], "timeout": "10s"]])
+    e.host.rescan()
+    e.waitConnected("R9")
+    check("R9 a job that prints a token-shaped line ends leaked", runJobSync(e, "leak", "R9 outcome"), "leaked")
+    waitFor("R9 serve parked") { e.rep?.host == .parked && e.host.childCount == 0 }
+    check("R9 serve parked for token_shape, like a serve leak", "\(e.rep?.lastError?.rawValue ?? "nil")/\(e.rep?.dropped[.tokenShape] ?? -1)", "token_shape/1")
+    yes("R9 status.json says parked with token_shape", e.status.contains("\"lastError\":\"token_shape\"") && !e.status.contains("\"parkedAt\":null"))
+    let plog = readFile(e.pdir + "/plugin.log")
+    yes("R9 no part of the token is in plugin.log", !plog.contains("xox") && !plog.contains("sim0") && !plog.contains("@t@"))
+    e.finish()
+
+    // serve waiting in backoff when the job leaks: it parks and never starts again
+    let b = Env("r9b", scenario: "crash-loop", custom: ["job-leak": leak], jobs: [["id": "leak", "every": "1h", "argv": ["job", "leak"], "timeout": "10s"]])
+    b.host.rescan()
+    waitFor("R9b serve in backoff") { b.rep?.host == .backoff && b.spawns == 1 }
+    check("R9b a job that prints a token-shaped line ends leaked", runJobSync(b, "leak", "R9b outcome"), "leaked")
+    waitFor("R9b serve parked") { b.rep?.host == .parked }
+    check("R9b serve parked for token_shape", "\(b.rep?.lastError?.rawValue ?? "nil")/\(b.rep?.dropped[.tokenShape] ?? -1)", "token_shape/1")
+    let before = b.spawns   // the serve spawn and the job's
+    b.clock.advance(ms: 60_000)
+    Thread.sleep(forTimeInterval: 0.3)
+    check("R9b the backoff timer never starts it again", "\(b.spawns - before)/\(b.rep?.host?.rawValue ?? "nil")", "0/parked")
+    yes("R9b status.json says parked with token_shape", b.status.contains("\"lastError\":\"token_shape\"") && !b.status.contains("\"parkedAt\":null"))
+    b.finish()
+}
+
+// MARK: - R10: a leak parks the whole plugin, and the park survives a restart
+
+do {
+    let jobs: [[String: Any]] = [["id": "leak", "every": "1h", "argv": ["job", "leak"], "timeout": "10s"]]
+    let leakLine = "{\"v\":1,\"name\":\"job-leak\",\"seed\":9,\"onShutdown\":\"comply\",\"onEOF\":\"exit\",\n \"steps\":[{\"raw\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"event\\\",\\\"params\\\":{\\\"type\\\":\\\"slack.inbox\\\",\\\"v\\\":1,\\\"seq\\\":1,\\\"data\\\":{\\\"letters\\\":1,\\\"mentions\\\":0,\\\"note\\\":\\\"@t@\\\"}}}\",\"token\":\"bot\",\"expect\":\"token_shape\"}]}"
+
+    // a serve leak: onLeak fires once with the plugin id, the marker holds only the version
+    let leaks = Locked<[String]>([])
+    let e = Env("r10", scenario: "hostile-token")
+    e.host.onLeak = { id in leaks.update { $0.append(id) } }
+    e.host.rescan()
+    waitFor("R10 parked") { e.rep?.host == .parked && e.host.childCount == 0 }
+    waitFor("R10 onLeak fired") { leaks.get().count == 1 }
+    Thread.sleep(forTimeInterval: 0.1)
+    check("R10 onLeak fired once with the plugin id", leaks.get().joined(separator: ","), simId)
+    let markerPath = e.pdir + "/parked"
+    var st = stat()
+    let mode = stat(markerPath, &st) == 0 ? String(st.st_mode & 0o777, radix: 8) : "missing"
+    check("R10 the marker is 0600", mode, "600")
+    check("R10 the marker holds only the version", readFile(markerPath), "0.1.0")
+
+    // a new host, same dir and version: straight to parked, no spawn
+    let h2 = ConnectorHost(root: e.root, home: e.home, clock: e.clock)
+    h2.rescan()
+    let r2 = h2.report(id: simId)
+    check("R10 same version after a restart: parked, token_shape, no spawn", "\(r2?.host?.rawValue ?? "nil")/\(r2?.lastError?.rawValue ?? "nil")/\(e.spawns)/\(h2.childCount)", "parked/token_shape/1/0")
+    yes("R10 its parkedAt is the marker's time", (r2?.parkedAtMs ?? 0) > 0 && r2?.parkedAtMs != e.clock.nowMs)
+    yes("R10 status.json is written for the parked slot", e.status.contains("\"lastError\":\"token_shape\"") && !e.status.contains("\"parkedAt\":null"))
+    h2.rescan()
+    check("R10 a rescan keeps it parked", "\(h2.report(id: simId)?.host?.rawValue ?? "nil")/\(e.spawns)", "parked/1")
+
+    // Retry clears the marker and tells the owner to unpark the jobs
+    let unparked = Locked<[String]>([])
+    h2.onUnpark = { id in unparked.update { $0.append(id) } }
+    h2.retry(id: simId)
+    waitFor("R10 retry spawns again") { e.spawns == 2 }
+    waitFor("R10 onUnpark fired") { unparked.get().count == 1 }
+    check("R10 onUnpark got the plugin id", unparked.get().joined(separator: ","), simId)
+    // hostile-token leaks again on that spawn, so the marker is back; wait for it, then clear it by hand to test the removal itself
+    waitFor("R10 parked again") { h2.report(id: simId)?.host == .parked && h2.childCount == 0 }
+    h2.retry(id: simId)
+    yes("R10 retry removes the marker before the new spawn", !fm.fileExists(atPath: markerPath) || e.spawns >= 2)
+    h2.stopAllAndWait(reason: .appQuit, timeoutS: 3)
+    e.finish()
+
+    // a different version: the marker is removed and serve spawns
+    let d = Env("r10d", scenario: "quiet-day")
+    try? "0.0.9".write(toFile: d.pdir + "/parked", atomically: true, encoding: .utf8)
+    d.host.rescan()
+    d.waitConnected("R10d")
+    check("R10 other version: marker removed, serve spawned", "\(fm.fileExists(atPath: d.pdir + "/parked"))/\(d.spawns)", "false/1")
+    d.finish()
+
+    // a job leak writes the marker too, and calls onLeak once
+    let jl = Locked<[String]>([])
+    let j = Env("r10j", scenario: "quiet-day", custom: ["job-leak": leakLine], jobs: jobs)
+    j.host.onLeak = { id in jl.update { $0.append(id) } }
+    j.host.rescan()
+    j.waitConnected("R10j")
+    check("R10 a job leak ends leaked", runJobSync(j, "leak", "R10j outcome"), "leaked")
+    waitFor("R10j serve parked") { j.rep?.host == .parked && j.host.childCount == 0 }
+    Thread.sleep(forTimeInterval: 0.1)
+    check("R10 onLeak fired once for a job leak", jl.get().joined(separator: ","), simId)
+    check("R10 the marker holds only the version after a job leak", readFile(j.pdir + "/parked"), "0.1.0")
+    // while the marker stands, no job of the plugin spawns: it reports leaked so the queue parks the jobs even if it missed the leak
+    let beforeJob = j.spawns
+    check("R10 a job while the marker stands ends leaked", runJobSync(j, "leak", "R10j marker job"), "leaked")
+    check("R10 and it never spawns", "\(j.spawns - beforeJob)", "0")
+    j.finish()
+
+    // serve is mid-restart (a stop ladder in flight) when a job leaks: it ends parked, not restarted
+    let line = "{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"method\\\":\\\"event\\\",\\\"params\\\":{\\\"type\\\":\\\"slack.inbox\\\",\\\"v\\\":1,\\\"seq\\\":1,\\\"data\\\":{\\\"letters\\\":0,\\\"mentions\\\":0,\\\"pad\\\":\\\"@p@\\\"}}}"
+    let stubborn = "{\"v\":1,\"name\":\"stubborn\",\"seed\":32,\"onShutdown\":\"ignore\",\"onEOF\":\"ignore\",\"steps\":[{\"raw\":\"\(line)\",\"pad\":20000,\"repeat\":3}]}"
+    let m = Env("r10m", scenario: "stubborn", custom: ["stubborn": stubborn, "job-leak": leakLine], jobs: jobs)
+    m.host.rescan()
+    waitFor("R10m the host restart is stopping") { m.rep?.host == .stopping && m.rep?.lastError == .oversize }
+    check("R10m a job leaks during the ladder", runJobSync(m, "leak", "R10m outcome"), "leaked")
+    let spawnsBefore = m.spawns   // the serve spawn and the job's
+    for _ in 0..<3 {   // eof, sigterm, sigkill
+        m.clock.advance(ms: 2000)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+    waitFor("R10m the serve child is gone") { m.host.pid(id: simId) == nil }
+    m.clock.advance(ms: 60_000)
+    Thread.sleep(forTimeInterval: 0.2)
+    check("R10m it ends parked for token_shape, not restarted", "\(m.rep?.host?.rawValue ?? "nil")/\(m.rep?.lastError?.rawValue ?? "nil")/\(m.spawns - spawnsBefore)/\(m.host.childCount)", "parked/token_shape/0/0")
+    check("R10m the marker is there", readFile(m.pdir + "/parked"), "0.1.0")
+    yes("R10m status.json says parked", m.status.contains("\"lastError\":\"token_shape\"") && m.status.contains("\"state\":\"parked\""))
+    m.finish()
+}
+
 // MARK: - I21: the real clock
 
 do {

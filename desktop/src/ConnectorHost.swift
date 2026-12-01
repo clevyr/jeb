@@ -33,7 +33,7 @@ protocol RawFactSink: AnyObject {
     func record(_ fact: RawFact)
 }
 
-enum JobOutcome: String { case ok, failed, timedOut, crashed, skipped }
+enum JobOutcome: String { case ok, failed, timedOut, crashed, skipped, leaked }
 
 struct JobRecord: Equatable {
     var lastRun: Date?
@@ -545,6 +545,10 @@ final class ConnectorHost: JobRunner {
     var onPublish: (([String: PluginReport]) -> Void)?
     /// Ids, enum names and counts only; never a plugin's text.
     var log: ((String) -> Void)?
+    /// Called once per leak (a secret-shaped line from serve or from a job) with the plugin id, async on a global queue, never on the host queue.
+    var onLeak: ((String) -> Void)?
+    /// Called when Retry clears a leak park, with the plugin id, async on a global queue, so the owner can unpark the plugin's jobs.
+    var onUnpark: ((String) -> Void)?
 
     private let root: String
     private let home: String
@@ -606,6 +610,11 @@ final class ConnectorHost: JobRunner {
                 slot.backoffTimer = nil
                 slot.policy = RestartPolicy()
                 slot.held = false
+                if HostFiles.isFile(parkedMarkerPath(id)) {
+                    // a leak park: the whole plugin comes back, its jobs included
+                    unlink(parkedMarkerPath(id))
+                    if let cb = onUnpark { DispatchQueue.global(qos: .utility).async { cb(id) } }
+                }
                 start(slot)
             default: break
             }
@@ -722,6 +731,7 @@ final class ConnectorHost: JobRunner {
     private final class JobRun {
         var completion: ((JobOutcome) -> Void)?
         var timedOut = false
+        var leaked = false
         init(completion: @escaping (JobOutcome) -> Void) { self.completion = completion }
     }
 
@@ -772,6 +782,23 @@ final class ConnectorHost: JobRunner {
     private var pluginsDir: String { home + "/plugins" }
     private func pluginDir(_ id: String) -> String { pluginsDir + "/" + id }
     private func markerExists(_ id: String) -> Bool { HostFiles.isFile(pluginDir(id) + "/enabled") }
+    /// `parked`: written when a secret-shaped line parks the plugin; holds the manifest version and nothing else.
+    private func parkedMarkerPath(_ id: String) -> String { pluginDir(id) + "/parked" }
+
+    /// Writes the leak marker with the plugin's current manifest version. Nothing is written when there is no loadable manifest.
+    private func writeParkedMarker(_ id: String) {
+        guard let v = loadManifest(id: id)?.version else { return }
+        _ = HostFiles.writePrivate(parkedMarkerPath(id), Data(v.utf8))
+    }
+
+    /// The marker's version, nil when there is none.
+    private func parkedMarkerVersion(_ id: String) -> String? {
+        FileManager.default.contents(atPath: parkedMarkerPath(id)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    private func notifyLeak(_ id: String) {
+        if let cb = onLeak { DispatchQueue.global(qos: .utility).async { cb(id) } }
+    }
 
     private func markedIds() -> [String] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: pluginsDir) else { return [] }
@@ -808,6 +835,13 @@ final class ConnectorHost: JobRunner {
             switch slot.phase {
             case .fresh, .failed: start(slot)
             case .stopped where !slot.held && slot.runner == nil: start(slot)
+            case .parked where slot.runner == nil && slot.lastError == .tokenShape:
+                // a leak park ends when the plugin's version changes
+                if let marked = parkedMarkerVersion(id), let m = loadManifest(id: id), marked != m.version {
+                    unlink(parkedMarkerPath(id))
+                    slot.policy = RestartPolicy()
+                    start(slot)
+                }
             default: break
             }
         }
@@ -872,6 +906,22 @@ final class ConnectorHost: JobRunner {
         }
         guard let m = loadManifest(id: slot.id), executableContained(m) else { fail(slot, .badManifest); return }
         guard let g = readGrants(slot.id) else { fail(slot, .noGrants); return }
+        if let marked = parkedMarkerVersion(slot.id) {
+            if marked == m.version {
+                // parked by a secret-shaped line in an earlier run of the same version: stays parked
+                var st = stat()
+                let atMs = stat(parkedMarkerPath(slot.id), &st) == 0 ? Int64(st.st_mtimespec.tv_sec) * 1000 : clock.nowMs
+                slot.phase = .parked
+                slot.lastError = .tokenShape
+                slot.parkedAtMs = atMs
+                slot.snapshot = ConnectorSnapshot.empty
+                log?("\(slot.id) park \(HostError.tokenShape.rawValue) (marker)")
+                writeStatus(slot)
+                markDirty()
+                return
+            }
+            unlink(parkedMarkerPath(slot.id))   // another version: the plugin may run again
+        }
         guard let (r, grants) = launch(slot, m, g, args: m.serve) else { abnormalStart(slot); return }
         slot.phase = .starting
         slot.snapshot = ConnectorSnapshot.empty
@@ -944,6 +994,8 @@ final class ConnectorHost: JobRunner {
         guard !quitting, jobSlots[plugin] == nil, markerExists(plugin),
               let m = loadManifest(id: plugin), executableContained(m), let spec = m.jobs.first(where: { $0.id == job }),
               let g = readGrants(plugin) else { completion(.skipped); return }
+        // parked by a leak (the marker is the record of it): never spawn; `.leaked` lets the queue park the jobs if it missed the leak
+        if parkedMarkerVersion(plugin) == m.version { completion(.leaked); return }
         let slot = Slot(id: plugin)
         slot.job = JobRun(completion: completion)
         guard let (r, grants) = launch(slot, m, g, args: spec.argv) else { completion(.failed); return }
@@ -976,7 +1028,9 @@ final class ConnectorHost: JobRunner {
         r.sink.close()
         slot.runner = nil
         let outcome: JobOutcome
-        if slot.job?.timedOut == true {
+        if slot.job?.leaked == true {
+            outcome = .leaked           // a secret-shaped line: the queue parks the plugin's jobs
+        } else if slot.job?.timedOut == true {
             outcome = .timedOut
         } else if r.intent == .stop(.stopped) {
             outcome = .skipped          // the host itself stopped it on quit
@@ -1228,12 +1282,55 @@ final class ConnectorHost: JobRunner {
 
     // MARK: stopping and restarting
 
-    private func park(_ slot: Slot, _ r: Runner, _ error: HostError) {
+    /// `notify` is false for the serve slot of a job's leak, which the job already announced.
+    private func park(_ slot: Slot, _ r: Runner, _ error: HostError, notify: Bool = true) {
         guard r.intent == .none else { return }
+        if error == .tokenShape {
+            writeParkedMarker(slot.id)
+            if notify { notifyLeak(slot.id) }
+        }
+        if slot.isJob, error == .tokenShape {
+            // A job leaked: the whole plugin parks, so serve goes too, exactly as if it had leaked itself.
+            slot.job?.leaked = true
+            if let serve = slots[slot.id] { parkForLeak(serve) }
+        }
         slot.lastError = error
         slot.parkedAtMs = clock.nowMs
         log?("\(slot.id) park \(error.rawValue)")
         beginStop(slot, reason: .parked, intent: .stop(error == .incompatible ? .incompatible : .parked))
+    }
+
+    /// Parks a serve slot because one of its plugin's jobs leaked, whatever it is doing: running, restarting or waiting in backoff.
+    /// A slot already stopping for good, stopped, parked or failed is left as it is.
+    private func parkForLeak(_ serve: Slot) {
+        if let sr = serve.runner {
+            switch sr.intent {
+            case .none:
+                serve.dropped[.tokenShape, default: 0] += 1
+                serve.dropsDirty = true
+                park(serve, sr, .tokenShape, notify: false)
+            case .restart:
+                // a host restart in flight must not bring it back: end the ladder parked instead
+                serve.dropped[.tokenShape, default: 0] += 1
+                serve.dropsDirty = true
+                sr.intent = .stop(.parked)
+                serve.lastError = .tokenShape
+                serve.parkedAtMs = clock.nowMs
+                log?("\(serve.id) park \(HostError.tokenShape.rawValue)")
+            case .stop: break
+            }
+        } else if serve.phase == .backoff {
+            serve.backoffTimer?.cancel()
+            serve.backoffTimer = nil
+            serve.dropped[.tokenShape, default: 0] += 1
+            serve.dropsDirty = true
+            serve.phase = .parked
+            serve.lastError = .tokenShape
+            serve.parkedAtMs = clock.nowMs
+            log?("\(serve.id) park \(HostError.tokenShape.rawValue)")
+            writeStatus(serve)
+            markDirty()
+        }
     }
 
     private func restart(_ slot: Slot, _ r: Runner, _ error: HostError) {
