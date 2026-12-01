@@ -1,7 +1,7 @@
 == 1 fresh
-tables=chronicle_day,import_log,job_state,local_name,migration_log,raw_day,raw_fact,townsfolk
-user_version=1
-migration_log=1@1780000000
+tables=chronicle_day,connector,connector_value,import_log,job_state,local_name,migration_log,observed_seq,raw_day,raw_fact,townsfolk
+user_version=2
+migration_log=1@1780000000;2@1780000000
 mode=600
 journal=wal
 == 6a reopen
@@ -62,7 +62,7 @@ after half-done move=m.json|imported|1|1780000000|1;story.json|imported|1|178000
 result=done(world-20260528.db.lzma)
 mode=600
 dir mode=700
-backup user_version=1
+backup user_version=2
 backup row=f1
 == 17 keep 2
 after three days=world-20260529.db.lzma,world-20260530.db.lzma
@@ -80,7 +80,7 @@ damaged backup kept=yes
 log=Jeb's world was restored from the backup of 2026-05-28
 == 20 fresh
 recovery=fresh
-user_version=1
+user_version=2
 townsfolk=0
 log=Jeb's world could not be restored, so it starts fresh
 == 21 one corrupt set
@@ -104,13 +104,13 @@ chronicle_day=2025-01-01|story.thread|pie|3;<now-400d>|sim.inbox||4
 thin again=unchanged
 later fold=3|15
 == 15a status ready
-{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":1,"skipped":[],"state":"ready","v":1}
+{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":2,"skipped":[],"state":"ready","v":1}
 == 15b status after backup
-{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":1,"skipped":[],"state":"ready","v":1}
+{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":2,"skipped":[],"state":"ready","v":1}
 == 15c status tooNew
 {"at":"2026-05-28T20:26:40Z","check":"ok","found":99,"import":"notStarted","importedAt":null,"lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":99,"skipped":[],"state":"tooNew","v":1}
 == 15d status restored
-{"at":"2026-05-30T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"restored","restoredFrom":"2026-05-28","schema":1,"skipped":[],"state":"ready","v":1}
+{"at":"2026-05-30T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"restored","restoredFrom":"2026-05-28","schema":2,"skipped":[],"state":"ready","v":1}
 == 15e status busy
 no file
 == 25 record and jobs
@@ -125,3 +125,65 @@ none=true
 today=false
 +6d=false
 +7d=true
+== W-M2 fresh
+user_version=2
+tables=connector,connector_value,observed_seq
+text into INTEGER=rejected
+bad via=rejected
+bad source=rejected
+negative numbers=rejected
+== W-M2u v1 to v2
+version=2
+raw_fact=sim|presence|1779999000|away|2
+job_state=sim|presence|3
+migration_log=1@1780000000;2@1790000000
+== W-V1 view
+{"v":1,"at":1780000000,"ttl":600,"connectors":{"apple.health":{"via":"host","seen":1779740800,"kinds":{"steps":{"n":4200,"at":1779996400}}},"observe.slack":{"via":"observe","seen":1780000000,"kinds":{"call":{"e":"read","n":7,"at":1780000000},"newer":{"e":"new","at":1779999990},"state":{"e":"connected","at":1780000000},"tie":{"e":"serve","n":2,"at":1779999950},"write":{"n":1,"at":1779999900}}},"quiet":{"via":"observe","seen":1779999000,"kinds":{}}}}
+mode=600
+== W-V2 windows
+{"v":1,"at":1780000000,"ttl":600,"connectors":{"fresh":{"via":"observe","seen":1780000000,"kinds":{"in":{"e":"x","at":1779913600}}},"week":{"via":"observe","seen":1779395200,"kinds":{}}}}
+
+== W-V3 fail closed
+empty=removed
+over cap=removed
+== W-V4 eight and bad e
+{"v":1,"at":1780000000,"ttl":600,"connectors":{"p0":{"via":"observe","seen":1780000000,"kinds":{"max":{"e":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","at":1780000000},"ok":{"e":"fine","at":1780000000}}},"p1":{"via":"observe","seen":1779999990,"kinds":{}},"p2":{"via":"observe","seen":1779999980,"kinds":{}},"p3":{"via":"observe","seen":1779999970,"kinds":{}},"p4":{"via":"observe","seen":1779999960,"kinds":{}},"p5":{"via":"observe","seen":1779999950,"kinds":{}},"p6":{"via":"observe","seen":1779999940,"kinds":{}},"p7":{"via":"observe","seen":1779999930,"kinds":{}}}}
+
+== W-V5 tick timing
+first=true
+idle 120 s=false
+dirty 30 s=false
+dirty 54 s=false
+dirty 55 s=true
+clean 294 s=false
+heartbeat 295 s=true
+clock back=true
+== W-V7 range and secrets
+{"v":1,"at":1780000000,"ttl":600,"connectors":{"p":{"via":"observe","seen":1780000000,"kinds":{"fine":{"e":"xox","at":1780000000},"maxn":{"n":9007199254740991,"at":1780000000}}}}}
+
+== W-V8 failed write
+removed=yes
+retried=yes
+== W-V6 close and open
+close=removed
+open=removed
+== W-V7 tooNew
+tick=no file
+== M-marker and hook
+marker pid=ours from=0 to=1 mode=600
+status inside=migrating after=ready
+hook=true,0,1;false,0,1
+reopen: no calls, no marker
+== M-failed
+marker=gone hook=true,false status=migrationFailed user_version=0
+== M-crash
+leftover marker cleared on reopen
+migration ran once
+user_version=1 log=1
+== M-lock-retry
+brief holder=ready
+== M-import
+fifo=skipped oversize=skipped
+== gates
+shutdown: wait under 10 s, proceed at 10 s or idle
+menu: status line replaced, items off, actions refused

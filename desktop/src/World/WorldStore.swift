@@ -30,6 +30,15 @@ enum WorldOpenOutcome: Equatable {
 
 struct WorldError: Error, Equatable { let message: String }
 
+/// Whether a schema migration is running, readable from any thread without the store queue (the queue is busy for
+/// the whole migration). `from` is the schema version found on disk, `to` the version the migration list ends at.
+struct WorldMigrationState: Equatable {
+    var running = false
+    var from = 0
+    var to = 0
+    var since: Date?
+}
+
 enum SQLValue {
     case int(Int64)
     case text(String)
@@ -104,16 +113,78 @@ final class WorldStore {
     /// Name (inside the home) of the world.db.corrupt-<stamp> file the last recovery moved aside, if any.
     private(set) var lastCorruptName: String?
 
+    /// Called synchronously on the store queue when a migration starts (true, from, to) and when it ends (false, from, to).
+    /// It must not call store methods: the queue is not reentrant.
+    var onMigrating: ((Bool, Int, Int) -> Void)?
+
+    // Migration state for other threads. Guarded by its own condition, never by `queue`.
+    private let stateLock = NSCondition()
+    private var state = WorldMigrationState()
+    private var marked = false
+
     var path: String { home + "/world.db" }
     var lockPath: String { home + "/world.lock" }
+    /// The migration marker (design 3.13): JSON {"pid","from","to","at"}, present only while a migration runs.
+    var markerPath: String { home + "/world-migrating" }
+
+    /// How long open keeps retrying a lock another holder has (a short overlap with an old process that is quitting).
+    static let lockAttempts = 20
+    static let lockRetryMicros: UInt32 = 100_000
 
     init(home: String, now: @escaping () -> Date = Date.init, migrations: [WorldMigration] = WorldSchema.migrations,
-         sources: [ImportSource] = WorldImport.sources, log: @escaping (String) -> Void = WorldImport.defaultLog) {
+         sources: [ImportSource] = WorldImport.sources, log: @escaping (String) -> Void = WorldImport.defaultLog,
+         onMigrating: ((Bool, Int, Int) -> Void)? = nil) {
         self.home = home
         self.now = now
         self.migrations = migrations
         self.sources = sources
         self.log = log
+        self.onMigrating = onMigrating
+    }
+
+    // MARK: Migration state (any thread)
+
+    var migrationState: WorldMigrationState {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return state
+    }
+
+    /// Blocks until no migration is running or `timeout` seconds pass. Returns true when none is running.
+    @discardableResult
+    func waitForMigration(timeout: TimeInterval) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        stateLock.lock(); defer { stateLock.unlock() }
+        while state.running {
+            if !stateLock.wait(until: deadline) { return !state.running }
+        }
+        return true
+    }
+
+    /// Store queue only. Sets the state, writes the migration marker, then calls the hook.
+    private func beginMigration(from: Int, to: Int) {
+        let started = now()
+        stateLock.lock()
+        state = WorldMigrationState(running: true, from: from, to: to, since: started)
+        marked = true
+        stateLock.unlock()
+        let marker = "{\"pid\":\(getpid()),\"from\":\(from),\"to\":\(to),\"at\":\(Int64(started.timeIntervalSince1970))}\n"
+        writePrivate(path: markerPath, data: Data(marker.utf8))
+        onMigrating?(true, from, to)
+    }
+
+    /// Store queue only. Idempotent: removes the marker, clears the state, wakes waiters, then calls the hook once.
+    private func endMigration() {
+        stateLock.lock()
+        guard marked else { stateLock.unlock(); return }
+        marked = false
+        let ended = state
+        stateLock.unlock()
+        try? FileManager.default.removeItem(atPath: markerPath)
+        stateLock.lock()
+        state = WorldMigrationState()
+        stateLock.broadcast()
+        stateLock.unlock()
+        onMigrating?(false, ended.from, ended.to)
     }
 
     deinit { queue.sync { closeLocked() } }
@@ -145,11 +216,20 @@ final class WorldStore {
         // 3. one owner at a time: a non-blocking exclusive lock on world.lock
         let fd = Darwin.open(lockPath, O_CREAT | O_RDWR, 0o600)
         guard fd >= 0 else { return .cannotOpen(message: "cannot create world.lock: \(String(cString: strerror(errno)))") }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        var locked = flock(fd, LOCK_EX | LOCK_NB) == 0
+        var attempt = 1
+        while !locked && attempt < Self.lockAttempts {
+            usleep(Self.lockRetryMicros)
+            locked = flock(fd, LOCK_EX | LOCK_NB) == 0
+            attempt += 1
+        }
+        guard locked else {
             Darwin.close(fd)
             return .busy
         }
         lockFD = fd
+        // Holding the lock proves no migration is running, so any marker on disk is a leftover from a process that died.
+        try? FileManager.default.removeItem(atPath: markerPath)
 
         // 4-6. create (0600), open, pragmas, quick_check. A file that cannot do that is recovered once, then tried again.
         lastRecovery = .none
@@ -181,7 +261,10 @@ final class WorldStore {
             writable = true
 
             // 8. ordered migrations, each in its own transaction
-            for m in migrations.sorted(by: { $0.version < $1.version }) where m.version > found {
+            let pending = migrations.sorted(by: { $0.version < $1.version }).filter { $0.version > found }
+            if let last = pending.last { beginMigration(from: found, to: last.version) }
+            defer { endMigration() }
+            for m in pending {
                 do {
                     try conn.exec("BEGIN IMMEDIATE")
                     do {
@@ -195,14 +278,17 @@ final class WorldStore {
                     }
                 } catch {
                     let message = (error as? WorldError)?.message ?? "\(error)"
+                    endMigration()   // before fail(), which closes the store and drops the lock
                     return fail(.migrationFailed(version: m.version, message: message))
                 }
             }
 
             // 9. after COMMIT, never inside a transaction: finish any move-aside a crash left undone
             WorldImport.moveAside(conn, home: home, sources: sources, log: log)
+            endMigration()
             return .ready
         } catch {
+            endMigration()
             return fail(.cannotOpen(message: (error as? WorldError)?.message ?? "\(error)"))
         }
     }

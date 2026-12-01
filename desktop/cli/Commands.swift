@@ -46,6 +46,7 @@ func cmdStart() {
 }
 
 func cmdQuit() {
+    if migrationRunning() != nil { say(migrationQuitNotice) }
     writeQuitMarker()
     terminateAll()
     say("quit; `jebctl start` (or the next login) brings it back")

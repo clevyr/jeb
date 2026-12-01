@@ -24,14 +24,16 @@ struct WorldMigration {
 
 enum WorldSchema {
     /// The schema number this build writes. A database with a larger `user_version` is left alone.
-    static let current = 1
+    static let current = 2
 
     static let migrations: [WorldMigration] = [
         WorldMigration(version: 1, apply: migration1),
+        WorldMigration(version: 2, apply: migration2),
     ]
 
     static let tableNames = [
         "raw_fact", "raw_day", "chronicle_day", "townsfolk", "local_name", "job_state", "migration_log", "import_log",
+        "connector", "connector_value", "observed_seq",
     ]
 
     /// Migration 1: the first schema. Hook point for chunk 2d S2: the one-time JSON import runs at the end of this
@@ -39,6 +41,11 @@ enum WorldSchema {
     static func migration1(_ db: WorldConnection, _ context: MigrationContext) throws {
         for sql in migration1Statements { try db.exec(sql) }
         try importLegacyData(db, context)
+    }
+
+    /// Migration 2 (connectors.md 3.15): what each connector last reported, for world-view.json, and the sequence numbers an observer has seen.
+    static func migration2(_ db: WorldConnection, _ context: MigrationContext) throws {
+        for sql in migration2Statements { try db.exec(sql) }
     }
 
     /// The one-time JSON import (WorldImport.swift). Runs inside the migration transaction.
@@ -120,6 +127,37 @@ enum WorldSchema {
             at INTEGER NOT NULL,
             moved INTEGER NOT NULL DEFAULT 0
         ) STRICT
+        """,
+    ]
+
+    private static let migration2Statements = [
+        """
+        CREATE TABLE connector(
+            plugin TEXT PRIMARY KEY,
+            via TEXT NOT NULL CHECK(via IN ('host','observe')),
+            state TEXT NOT NULL,
+            fresh_at INTEGER NOT NULL CHECK(fresh_at >= 0),
+            changed_at INTEGER NOT NULL CHECK(changed_at >= 0)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE connector_value(
+            plugin TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            source TEXT NOT NULL CHECK(source IN ('serve','job','observe')),
+            e1 TEXT,
+            n INTEGER CHECK(n IS NULL OR n >= 0),
+            at INTEGER NOT NULL CHECK(at >= 0),
+            PRIMARY KEY(plugin, kind, source)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE observed_seq(
+            token TEXT NOT NULL,
+            q INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            PRIMARY KEY(token, q)
+        ) STRICT, WITHOUT ROWID
         """,
     ]
 }

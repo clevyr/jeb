@@ -10,10 +10,10 @@ case "${1:-}" in --update) update=1;; "") ;; *) echo "usage: sh desktop/tests/ru
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/jeb-world.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cp "$here/world-test.swift" "$tmp/main.swift"     # top-level code must be main.swift when more than one file compiles
-swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/world-test"
+swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$root/desktop/src/MigrationGate.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/world-test"
 mkdir -p "$tmp/home" "$tmp/work"
 rc=0
-HOME="$tmp/home" TZ=UTC "$tmp/world-test" "$tmp/work" "$tmp/produced.txt" > "$tmp/out.txt" || rc=1   # no pipe: a pipe would report the reader's status, not the test's
+HOME="$tmp/home" TZ=UTC "$tmp/world-test" "$tmp/work" "$tmp/produced.txt" "$root/mod/tests/fixtures/world-view-contract.ts" > "$tmp/out.txt" || rc=1   # no pipe: a pipe would report the reader's status, not the test's
 cat "$tmp/out.txt"
 ! grep -q "^FAIL" "$tmp/out.txt" || rc=1
 if [ "$update" = 1 ]; then

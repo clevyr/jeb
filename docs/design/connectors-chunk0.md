@@ -1,6 +1,8 @@
 # Connectors chunk 0: owner spike checklist
 
-Status: to do. Done by hand by the owner. Nothing here ships.
+Superseded (owner ruling 2026-11-30): Slack is observed; this native spike will not run.
+
+Status: superseded. It will not run. Nothing here ships.
 
 Date: 2026-11-25
 

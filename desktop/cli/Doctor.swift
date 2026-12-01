@@ -83,7 +83,8 @@ struct WorldLines: Equatable {
 
 /// The World group, built from the bytes of world-status.json (the desktop app's note on its world store). Pure: no SQLite, no disk.
 /// nil when there is no file (no group at all); an unparseable file or one with an unknown `v` is a single note, never a crash.
-func worldLines(_ data: Data?) -> WorldLines? {
+/// `migration` is the live migration marker (migrationRunning), passed in so this stays pure.
+func worldLines(_ data: Data?, migration: Migration? = nil) -> WorldLines? {
     guard let data = data else { return nil }
     var r = WorldLines()
     func fix(_ what: String, _ step: FixStep) { r.lines.append("  FIX   " + what); r.steps.append(step); r.problems += 1 }
@@ -102,6 +103,13 @@ func worldLines(_ data: Data?) -> WorldLines? {
         } else {
             r.lines.append("  ok    The world store is ready (\(schema)last backup \(backup ?? "none yet"))")
         }
+    case "migrating":
+        if let m = migration {
+            r.lines.append("  note  World: upgrading data from schema \(m.from) to \(m.to) (since \(Clock.strftime("%H:%M", m.at)))")
+        } else {
+            fix("World: a data upgrade stopped part-way; restart Jeb", .restartAll)
+        }
+        return r
     case "tooNew":
         fix("The world store was written by a newer Jeb; update this one (connectors run without facts or jobs until then)", .update)
     case "cannotOpen":
@@ -296,7 +304,7 @@ func diagnose(checkNetwork: Bool = true) -> DoctorReport {
     }
 
     // World: read from world-status.json only; no file, no group
-    if let w = worldLines(fm.contents(atPath: stateHome + "/world-status.json")) {
+    if let w = worldLines(fm.contents(atPath: stateHome + "/world-status.json"), migration: migrationRunning()) {
         section("World")
         w.lines.forEach(out)
         steps += w.steps

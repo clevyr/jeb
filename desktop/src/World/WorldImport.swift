@@ -25,6 +25,24 @@ struct ImportSource {
 }
 
 enum WorldImport {
+    /// The largest source file the importer reads. The real sources are a few hundred bytes (parseStory accepts under 1 KiB).
+    static let maxSourceBytes = 1 << 20
+
+    /// Reads a source only if it is a regular file no larger than the cap. Never blocks on a FIFO or device: the
+    /// open is non-blocking and the type is checked on the descriptor before any read. Nil means skip it.
+    static func readSource(_ path: String) -> (data: Data?, reason: String) {
+        let fd = Darwin.open(path, O_RDONLY | O_NONBLOCK)
+        guard fd >= 0 else { return (nil, "the file could not be read") }
+        defer { Darwin.close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0 else { return (nil, "the file could not be read") }
+        guard (st.st_mode & S_IFMT) == S_IFREG else { return (nil, "not a regular file") }
+        guard st.st_size <= off_t(maxSourceBytes) else { return (nil, "larger than \(maxSourceBytes) bytes") }
+        guard let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: maxSourceBytes + 1),
+              data.count <= maxSourceBytes else { return (nil, "the file could not be read") }
+        return (data, "")
+    }
+
     static let sources: [ImportSource] = [
         ImportSource(name: "story.json", fileName: "story.json", policy: .mirror, parse: parseStory),
     ]
@@ -55,9 +73,10 @@ enum WorldImport {
             let path = context.home + "/" + source.fileName
             var outcome = "imported"
             var rows = 0
+            let read = readSource(path)
             if !FileManager.default.fileExists(atPath: path) {
                 outcome = "missing"
-            } else if let data = FileManager.default.contents(atPath: path) {
+            } else if let data = read.data {
                 do {
                     try db.exec("SAVEPOINT import_source")
                     do {
@@ -74,7 +93,7 @@ enum WorldImport {
                 }
             } else {
                 outcome = "skipped"
-                context.log("skipped \(source.fileName): the file could not be read")
+                context.log("skipped \(source.fileName): \(read.reason)")
             }
             try db.exec("INSERT INTO import_log(source, outcome, rows, at, moved) VALUES (?, ?, ?, ?, 0)",
                         [.text(source.name), .text(outcome), .int(Int64(rows)), .int(at)])

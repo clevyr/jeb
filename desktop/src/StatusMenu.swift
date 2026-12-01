@@ -1,6 +1,7 @@
 // The menu-bar item: Jeb's head (from the parsed art) and a small menu to manage
 // the desktop. The app stays an accessory (no Dock icon). The menu is built each
 // time it opens (menuNeedsUpdate), so nothing runs while it is closed.
+// While a world.db migration runs the status line reads "Upgrading Jeb's data..." and every item is off (MigrationGate).
 //
 // "Check for Updates" starts the update agent of the install mode (jebHome/install-mode: release runs
 // `jebctl follow`, dev the updater) with `launchctl kickstart`; the agents do the work and keep every gate.
@@ -33,11 +34,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var refreshTimer: Timer?
     /// Shows one of every banner (main.swift wires it to the notifier).
     var onSample: (() -> Void)?
+    private var menuOpen = false
+    /// While a world.db migration runs (MigrationGate.swift): one status line, everything else off.
+    private var gate: MigrationGate { MigrationGate(migrating: app.migrating) }
 
     init(app: App) {
         self.app = app
         super.init()
         menu.delegate = self
+        // the migration can start before this menu exists (the first build reads app.migrating) or while it is open
+        app.onMigratingChange = { [weak self] in self?.migrationChanged() }
         menu.autoenablesItems = false
         item.menu = menu
         setIcon(art: app.art)
@@ -75,7 +81,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let status = NSMenuItem(title: statusLine(), action: nil, keyEquivalent: "")
+        let status = NSMenuItem(title: gate.statusLine(statusLine()), action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
         menu.addItem(.separator())
@@ -143,9 +149,24 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(action("Restart", #selector(restart)))
         menu.addItem(.separator())
         menu.addItem(action("Quit Jeb Desktop", #selector(quit)))
+        if gate.migrating { disableAll(menu) }
+    }
+
+    /// Every item but the status line (the first) off, submenus included, so none can be opened.
+    private func disableAll(_ m: NSMenu) {
+        for (i, entry) in m.items.enumerated() where !(m === menu && i == 0) {
+            entry.isEnabled = gate.enabled(entry.isEnabled)
+            if let sub = entry.submenu { disableAll(sub) }
+        }
+    }
+
+    /// The migration started or ended. An open menu shows stale items, so close it; the next open is built from the new state.
+    private func migrationChanged() {
+        if menuOpen { menu.cancelTracking() }
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        menuOpen = true
         refreshTimer?.invalidate()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refreshUpdateItems() }
         RunLoop.main.add(t, forMode: .common)       // .common includes event tracking: the menu is open
@@ -153,6 +174,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        menuOpen = false
         refreshTimer?.invalidate()
         refreshTimer = nil
     }
@@ -206,7 +228,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                                      clickedAt: clickedAt, now: Date().timeIntervalSince1970)
         info.title = startProblem ?? lines.info ?? updateInfoLine(agent.mode)
         check.title = lines.action
-        check.isEnabled = lines.enabled
+        check.isEnabled = gate.enabled(lines.enabled)
     }
 
     private func updateInfoLine(_ mode: String) -> String {
@@ -237,6 +259,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     // MARK: Actions
 
     @objc private func checkForUpdates(_ sender: NSMenuItem) {
+        guard gate.actionsAllowed else { return }
         guard let label = sender.representedObject as? String else { return }
         let target = "gui/\(getuid())/\(label)"
         log("menu: check for updates (\(label))")
@@ -263,41 +286,54 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         do { try task.run() } catch { log("menu: kickstart failed: \(error)") }
     }
 
-    @objc private func toggleBroadcast() { app.toggleBroadcast() }
+    @objc private func toggleBroadcast() {
+        guard gate.actionsAllowed else { return }
+        app.toggleBroadcast()
+    }
 
-    @objc private func toggleBroadcastFollow() { app.broadcastFollow.toggle() }
+    @objc private func toggleBroadcastFollow() {
+        guard gate.actionsAllowed else { return }
+        app.broadcastFollow.toggle()
+    }
 
     @objc private func toggleNotifyUpdates() {
+        guard gate.actionsAllowed else { return }
         NotifyPrefsFile.update { $0.updates.toggle() }
         log("menu: update notifications \(NotifyPrefsFile.load().updates ? "on" : "off")")
     }
 
     @objc private func toggleNotifyHolidays() {
+        guard gate.actionsAllowed else { return }
         NotifyPrefsFile.update { $0.holidays.toggle() }
         log("menu: holiday greetings \(NotifyPrefsFile.load().holidays ? "on" : "off")")
     }
 
     @objc private func toggleNotifySound() {
+        guard gate.actionsAllowed else { return }
         NotifyPrefsFile.update { $0.sound.toggle() }
         log("menu: banner sound \(NotifyPrefsFile.load().sound ? "on" : "off")")
     }
 
     @objc private func toggleCreativeDrops() {
+        guard gate.actionsAllowed else { return }
         AppFlagsFile.update { $0.creativeDrops.toggle() }
         log("menu: creative drops \(AppFlagsFile.load().creativeDrops ? "on" : "off")")
     }
 
     @objc private func showSampleBanners() {
+        guard gate.actionsAllowed else { return }
         log("menu: sample banners")
         onSample?()
     }
 
     @objc private func togglePause() {
+        guard gate.actionsAllowed else { return }
         app.manualPause.toggle()
         log(app.manualPause ? "menu: paused" : "menu: resumed")
     }
 
     @objc private func chooseRate(_ sender: NSMenuItem) {
+        guard gate.actionsAllowed else { return }
         guard let value = sender.representedObject as? String, let r = Rate(rawValue: value) else { return }
         rate = r
         app.applyRateToViews()
@@ -305,10 +341,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func reloadArt() {
+        guard gate.actionsAllowed else { return }
         if app.artSource.reload() { app.useNewArt(); log("menu: art reloaded") } else { log("menu: art not reloaded (see above)") }
     }
 
     @objc private func saveScreenshot() {
+        guard gate.actionsAllowed else { return }
         do {
             let paths = try app.screenshots()
             log("menu: screenshot saved \(paths.count) file(s)")
@@ -317,13 +355,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func restart() {
+        guard gate.actionsAllowed else { return }
         app.startSuccessor(because: "menu: restart")
     }
 
     @objc private func quit() {
+        guard gate.actionsAllowed else { return }
         log("menu: quit")
         writeQuitMarker() // the watchdog starts nothing until a login or `jebctl start` clears it
-        shutDown() // exit 0: a launch agent with KeepAlive SuccessfulExit=false leaves it quit
+        requestShutdown(reason: .appQuit) // exit 0: a launch agent with KeepAlive SuccessfulExit=false leaves it quit
     }
 
     // MARK: Testing

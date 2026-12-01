@@ -912,7 +912,10 @@ func uninstallDesktop(purge: Bool) {
     }
     if !dryRun {
         writeQuitMarker()
+        let pids = running().map { $0.pid }
         terminateAll()
+        // an app that is upgrading its data finishes (or rolls back) before the folder under it goes
+        if !waitPids(pids, seconds: 15) { detail("the app is still running after 15 s; continuing") }
     }
     detail("remove \(installedApp)")
     if !dryRun {

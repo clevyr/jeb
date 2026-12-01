@@ -23,8 +23,26 @@ if args.count >= 3 && args[1] == "--crash-child" {
     _ = WorldStore(home: args[2], now: { Date(timeIntervalSince1970: 1_780_000_000) }, sources: [src]).open()
     exit(0)   // not reached
 }
+// Migrate child (M-crash): a migration that signals through a file, then never finishes; the parent kills it.
+if args.count >= 4 && args[1] == "--migrate-child" {
+    let sync = args[3]
+    let slow = [WorldMigration(version: 1) { db, ctx in
+        try WorldSchema.migration1(db, ctx)
+        FileManager.default.createFile(atPath: sync, contents: Data())
+        while true { sleep(1) }
+    }]
+    _ = WorldStore(home: args[2], now: { Date(timeIntervalSince1970: 1_780_000_000) }, migrations: slow).open()
+    exit(0)   // not reached
+}
 guard args.count >= 3 else { print("usage: world-test <work dir> <produced.txt>"); exit(2) }
 let workDir = args[1], producedPath = args[2]
+let contractPath = args.count > 3 ? args[3] : ""   // mod/tests/fixtures/world-view-contract.ts: the view bytes the plugin's reader test also accepts
+/// The one-line string literal after `WORLD_VIEW_CONTRACT =` in that file, with its trailing `\n` escape turned into a newline.
+func contractBytes() -> String? {
+    guard let text = fm.contents(atPath: contractPath).flatMap({ String(data: $0, encoding: .utf8) }),
+          let line = text.components(separatedBy: "\n").first(where: { $0.hasPrefix("  '{") && $0.hasSuffix("\\n'") }) else { return nil }
+    return String(line.dropFirst(3).dropLast(3)) + "\n"
+}
 let fm = FileManager.default
 var golden = ""
 func g(_ label: String, _ body: String) { golden += "== \(label)\n\(body)\n" }
@@ -63,17 +81,17 @@ do {
     let home = freshHome()
     let s = WorldStore(home: home, now: clock)
     check("1 fresh open", describe(s.open()), "ready")
-    check("1 user_version", try? s.scalar("PRAGMA user_version"), "1")
+    check("1 user_version", try? s.scalar("PRAGMA user_version"), "2")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
     check("1 tables", tables.joined(separator: ","), WorldSchema.tableNames.sorted().joined(separator: ","))
-    check("1 table count", String(tables.count), "8")
-    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000")
+    check("1 table count", String(tables.count), "11")
+    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000")
     check("1 world.db mode", mode(home + "/world.db"), "600")
     check("1 world.lock mode", mode(home + "/world.lock"), "600")
     check("1 journal_mode", try? s.scalar("PRAGMA journal_mode"), "wal")
     check("1 foreign_keys", try? s.scalar("PRAGMA foreign_keys"), "1")
     check("1 quick_check", s.quickCheckResult, "ok")
-    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=1\nmigration_log=1@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
+    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=2\nmigration_log=1@1780000000;2@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
     s.close()
     check("1 closed", s.isOpen ? "open" : "closed", "closed")
 }
@@ -85,7 +103,7 @@ do {
     _ = a.open(); a.close()
     let b = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("6a reopen", describe(b.open()), "ready")
-    check("6a migration_log still one row", try? b.scalar("SELECT count(*) FROM migration_log"), "1")
+    check("6a migration_log still two rows", try? b.scalar("SELECT count(*) FROM migration_log"), "2")
     check("6a log time unchanged", try? b.scalar("SELECT at FROM migration_log WHERE version = 1"), "1780000000")
     g("6a reopen", "migration_log rows=1 at=1780000000")
     b.close()
@@ -110,7 +128,7 @@ do {
     probe.close()
     let again = WorldStore(home: home, now: clock)
     check("7 later normal open", describe(again.open()), "ready")
-    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "1")
+    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "2")
     g("7 rollback", "outcome=\(describe(outcome))\nuser_version after failure=0\ntables after failure=0\nlater open=ready")
     again.close()
 }
@@ -264,7 +282,7 @@ do {
     var lines: [String] = []
     let s = WorldStore(home: home, now: clock, sources: WorldImport.sources + [fixtureSource("good.json", .mirror), fixtureSource("gone.json", .mirror)], log: { lines.append($0) })
     check("4 open", describe(s.open()), "ready")
-    check("4 user_version", try? s.scalar("PRAGMA user_version"), "1")
+    check("4 user_version", try? s.scalar("PRAGMA user_version"), "2")
     check("4 import_log", importLog(s), "gone.json|missing|0|1780000000|0;good.json|imported|1|1780000000|0;story.json|skipped|0|1780000000|0")
     check("4 log line", lines.joined(separator: ";"), "skipped story.json: not the expected story shape")
     check("4 only the good rows", chronicle(s), "2026-01-01|fixture|good.json-0|0")
@@ -413,7 +431,7 @@ do {
         sqlite3_finalize(st)
         sqlite3_close(h)
     }
-    check("16 backup user_version", ver, "1")
+    check("16 backup user_version", ver, "2")
     check("16 backup townsfolk row", rowsSeen, "f1")
     g("16 backup", "result=\(describe(r))\nmode=\(mode(file))\ndir mode=\(mode(home + "/backups"))\nbackup user_version=\(ver)\nbackup row=\(rowsSeen)")
     s.close()
@@ -481,11 +499,11 @@ do {
     let s = WorldStore(home: home, now: clock, log: { lines.append($0) })
     check("20 open", describe(s.open()), "ready")
     check("20 lastRecovery", describe(s.lastRecovery), "fresh")
-    check("20 user_version", try? s.scalar("PRAGMA user_version"), "1")
+    check("20 user_version", try? s.scalar("PRAGMA user_version"), "2")
     check("20 empty townsfolk", try? s.scalar("SELECT count(*) FROM townsfolk"), "0")
     check("20 log line", lines.joined(separator: ";"), "Jeb's world could not be restored, so it starts fresh")
     check("20 world.db mode", mode(home + "/world.db"), "600")
-    g("20 fresh", "recovery=\(describe(s.lastRecovery))\nuser_version=1\ntownsfolk=0\nlog=\(lines.joined(separator: ";"))")
+    g("20 fresh", "recovery=\(describe(s.lastRecovery))\nuser_version=2\ntownsfolk=0\nlog=\(lines.joined(separator: ";"))")
     s.close()
     // no backups folder at all
     let home2 = freshHome()
@@ -717,6 +735,444 @@ do {
     check("26 seven days on", String(w.backupDue(now: fixedNow.addingTimeInterval(7 * day))), "true")
     g("26 backupDue", "none=true\ntoday=false\n+6d=false\n+7d=true")
     w.close()
+}
+
+// MARK: world-view.json and migration 2
+func viewBytes(_ home: String) -> String? { fm.contents(atPath: home + "/world-view.json").flatMap { String(data: $0, encoding: .utf8) } }
+func addConnector(_ w: World, _ plugin: String, via: String = "observe", fresh: Int64) {
+    try? w.store.execute("INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES (?, ?, 'connected', ?, ?)", [.text(plugin), .text(via), .int(fresh), .int(fresh)])
+}
+func addValue(_ w: World, _ plugin: String, _ kind: String, source: String = "observe", e: String?, n: Int64?, at: Int64) {
+    try? w.store.execute("INSERT INTO connector_value(plugin, kind, source, e1, n, at) VALUES (?, ?, ?, ?, ?, ?)",
+                         [.text(plugin), .text(kind), .text(source), e.map { .text($0) } ?? .null, n.map { .int($0) } ?? .null, .int(at)])
+}
+let nowS = Int64(1_780_000_000)
+
+// W-M2 fresh open
+do {
+    let s = WorldStore(home: freshHome(), now: clock)
+    check("W-M2 open", describe(s.open()), "ready")
+    check("W-M2 user_version", try? s.scalar("PRAGMA user_version"), "2")
+    let t = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('connector','connector_value','observed_seq') ORDER BY name")) ?? []).compactMap { $0[0] }
+    check("W-M2 tables", t.joined(separator: ","), "connector,connector_value,observed_seq")
+    check("W-M2 migration_log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000")
+    let textInt = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 'soon', 1)")
+    let badVia = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'nope', 'x', 1, 1)")
+    let badSource = fails(s, "INSERT INTO connector_value(plugin, kind, source, at) VALUES ('a', 'k', 'nope', 1)")
+    let textSeq = fails(s, "INSERT INTO observed_seq(token, q, at) VALUES ('t', 'one', 1)")
+    yes("W-M2 text into INTEGER fails", textInt != nil && textSeq != nil)
+    yes("W-M2 bad via fails", badVia != nil)
+    yes("W-M2 bad source fails", badSource != nil)
+    let negN = fails(s, "INSERT INTO connector_value(plugin, kind, source, n, at) VALUES ('a', 'k', 'observe', -1, 1)")
+    let negAt = fails(s, "INSERT INTO connector_value(plugin, kind, source, at) VALUES ('a', 'k', 'observe', -1)")
+    let negFresh = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('b', 'host', 'x', -1, 1)")
+    let negChanged = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('b', 'host', 'x', 1, -1)")
+    yes("W-M2 negative numbers fail", negN != nil && negAt != nil && negFresh != nil && negChanged != nil)
+    check("W-M2 null n is allowed", fails(s, "INSERT INTO connector_value(plugin, kind, source, n, at) VALUES ('a', 'k', 'observe', NULL, 0)"), nil)
+    check("W-M2 good rows", fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 1, 1)"), nil)
+    g("W-M2 fresh", "user_version=2\ntables=\(t.joined(separator: ","))\ntext into INTEGER=\(textInt != nil ? "rejected" : "ok")\nbad via=\(badVia != nil ? "rejected" : "ok")\nbad source=\(badSource != nil ? "rejected" : "ok")\nnegative numbers=\(negN != nil && negAt != nil && negFresh != nil && negChanged != nil ? "rejected" : "ok")")
+    s.close()
+}
+
+// W-M2u v1 database migrates to 2
+do {
+    let home = freshHome()
+    let v1 = WorldStore(home: home, now: clock, migrations: [WorldSchema.migrations[0]])
+    _ = v1.open()
+    try? v1.execute("INSERT INTO raw_fact(plugin, kind, at, e1, n) VALUES ('sim', 'presence', 1779999000, 'away', 2)")
+    try? v1.execute("INSERT INTO job_state(plugin, job, crashes) VALUES ('sim', 'presence', 3)")
+    check("W-M2u v1 version", try? v1.scalar("PRAGMA user_version"), "1")
+    v1.close()
+    let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
+    check("W-M2u reopen", describe(s.open()), "ready")
+    check("W-M2u version", try? s.scalar("PRAGMA user_version"), "2")
+    let facts = (try? s.rows("SELECT plugin, kind, at, e1, n FROM raw_fact"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
+    let jobs = (try? s.rows("SELECT plugin, job, crashes FROM job_state"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
+    check("W-M2u raw_fact intact", facts, "sim|presence|1779999000|away|2")
+    check("W-M2u job_state intact", jobs, "sim|presence|3")
+    check("W-M2u new tables", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE name IN ('connector','connector_value','observed_seq')"), "3")
+    check("W-M2u log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1790000000")
+    g("W-M2u v1 to v2", "version=2\nraw_fact=\(facts ?? "nil")\njob_state=\(jobs ?? "nil")\nmigration_log=1@1780000000;2@1790000000")
+    s.close()
+}
+
+// W-V1 golden bytes
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    addConnector(w, "observe.slack", fresh: nowS)
+    addConnector(w, "apple.health", via: "host", fresh: nowS - 3 * 86_400)
+    addConnector(w, "quiet", fresh: nowS - 1000)
+    addValue(w, "observe.slack", "state", e: "connected", n: nil, at: nowS)
+    addValue(w, "observe.slack", "call", e: "read", n: 7, at: nowS)
+    addValue(w, "observe.slack", "write", e: nil, n: 1, at: nowS - 100)
+    addValue(w, "observe.slack", "tie", source: "job", e: "job", n: 1, at: nowS - 50)
+    addValue(w, "observe.slack", "tie", source: "serve", e: "serve", n: 2, at: nowS - 50)
+    addValue(w, "observe.slack", "newer", source: "observe", e: "old", n: nil, at: nowS - 60)
+    addValue(w, "observe.slack", "newer", source: "job", e: "new", n: nil, at: nowS - 10)
+    addValue(w, "apple.health", "steps", source: "serve", e: nil, n: 4200, at: nowS - 3600)
+    w.writeViewNow(); w.flush()
+    let bytes = viewBytes(home) ?? "none"
+    check("W-V1 mode", mode(home + "/world-view.json"), "600")
+    yes("W-V1 trailing newline", bytes.hasSuffix("}\n") && !bytes.hasSuffix("}\n\n"))
+    yes("W-V1 no temp file", !fm.fileExists(atPath: home + "/world-view.json.tmp"))
+    check("W-V1 equals the shared contract fixture", bytes, contractBytes())
+    g("W-V1 view", bytes + "mode=\(mode(home + "/world-view.json"))")
+    w.close()
+}
+
+// W-V2 windows
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    addConnector(w, "fresh", fresh: nowS)
+    addConnector(w, "week", fresh: nowS - 7 * 86_400)
+    addConnector(w, "stale", fresh: nowS - 7 * 86_400 - 1)
+    addValue(w, "fresh", "in", e: "x", n: nil, at: nowS - 24 * 3600)
+    addValue(w, "fresh", "out", e: "x", n: nil, at: nowS - 25 * 3600)
+    addValue(w, "stale", "in", e: "x", n: nil, at: nowS)
+    w.writeViewNow(); w.flush()
+    let bytes = viewBytes(home) ?? "none"
+    yes("W-V2 25 h kind omitted", !bytes.contains("\"out\""))
+    yes("W-V2 24 h kind kept", bytes.contains("\"in\""))
+    yes("W-V2 8 d connector omitted", !bytes.contains("stale"))
+    yes("W-V2 7 d connector kept with no kinds", bytes.contains("\"week\":{\"via\":\"observe\",\"seen\":\(nowS - 7 * 86_400),\"kinds\":{}}"))
+    g("W-V2 windows", bytes)
+    w.close()
+}
+
+// W-V3 fail closed
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    try? "stale".write(toFile: home + "/world-view.json", atomically: true, encoding: .utf8)
+    w.writeViewNow(); w.flush()
+    yes("W-V3 empty view removes the file", !fm.fileExists(atPath: home + "/world-view.json"))
+    addConnector(w, "first", fresh: nowS)
+    w.writeViewNow(); w.flush()
+    yes("W-V3 a valid view is written first", fm.fileExists(atPath: home + "/world-view.json"))
+    for i in 0..<8 {
+        let p = "c\(i)"
+        addConnector(w, p, fresh: nowS)
+        for k in 0..<12 { addValue(w, p, "kind-number-\(k)", e: String(repeating: "e", count: 64), n: 1_000_000, at: nowS) }
+    }
+    w.writeViewNow(); w.flush()
+    yes("W-V3 over 4096 bytes removes the file", !fm.fileExists(atPath: home + "/world-view.json"))
+    g("W-V3 fail closed", "empty=removed\nover cap=removed")
+    w.close()
+}
+
+// W-V4 eight newest, bad e
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    for i in 0..<10 { addConnector(w, "p\(i)", fresh: nowS - Int64(i) * 10) }
+    addValue(w, "p0", "ok", e: "fine", n: nil, at: nowS)
+    addValue(w, "p0", "unicode", e: "caf\u{e9}", n: nil, at: nowS)
+    addValue(w, "p0", "long", e: String(repeating: "x", count: 65), n: nil, at: nowS)
+    addValue(w, "p0", "quote", e: "a\"b", n: nil, at: nowS)
+    addValue(w, "p0", "max", e: String(repeating: "x", count: 64), n: nil, at: nowS)
+    addValue(w, "p0", "Bad_Kind", e: "x", n: nil, at: nowS)
+    w.writeViewNow(); w.flush()
+    let bytes = viewBytes(home) ?? "none"
+    yes("W-V4 eight kept", bytes.components(separatedBy: "\"via\"").count - 1 == 8)
+    yes("W-V4 two oldest dropped", !bytes.contains("\"p8\"") && !bytes.contains("\"p9\""))
+    yes("W-V4 sorted by id", bytes.range(of: "\"p0\"")!.lowerBound < bytes.range(of: "\"p7\"")!.lowerBound)
+    yes("W-V4 bad e drops the kind", !bytes.contains("unicode") && !bytes.contains("\"long\"") && !bytes.contains("\"quote\"") && !bytes.contains("Bad_Kind"))
+    yes("W-V4 64 chars kept", bytes.contains("\"max\""))
+    g("W-V4 eight and bad e", bytes)
+    w.close()
+}
+
+// W-V5 tick timing
+do {
+    let home = freshHome()
+    var t = Date(timeIntervalSince1970: 1_780_000_000)
+    let w = World(home: home, now: { t })
+    _ = w.open()
+    addConnector(w, "p", fresh: nowS)
+    let path = home + "/world-view.json"
+    func tick(_ at: Double) -> Bool {   // true when the tick wrote the file
+        t = Date(timeIntervalSince1970: 1_780_000_000 + at)
+        try? fm.removeItem(atPath: path)
+        w.tickView(); w.flush()
+        return fm.fileExists(atPath: path)
+    }
+    w.markViewDirty()
+    let first = tick(0)
+    let idle = tick(120)
+    check("W-V5 first tick writes", String(first), "true")
+    check("W-V5 not dirty, under 300 s: no write", String(idle), "false")
+    let anchor = tick(1000)        // 1000 s after the last write: heartbeat (and it clears dirty)
+    check("W-V5 anchor write", String(anchor), "true")
+    w.markViewDirty()
+    let dirty30 = tick(1030)
+    let dirty54 = tick(1054)
+    let dirty55 = tick(1055)
+    check("W-V5 dirty, 30 s since write: no write", String(dirty30), "false")
+    check("W-V5 dirty, 54 s since write: no write", String(dirty54), "false")
+    check("W-V5 dirty, 55 s since write (60 s less 5 s slack): write", String(dirty55), "true")
+    let clean294 = tick(1055 + 294)
+    let heartbeat = tick(1055 + 295)
+    check("W-V5 not dirty, 294 s: no write", String(clean294), "false")
+    check("W-V5 not dirty, 295 s (300 s less 5 s slack): heartbeat write", String(heartbeat), "true")
+    let back = tick(1055 + 295 - 10)   // the clock stepped back 10 s: a negative gap writes at once
+    check("W-V5 clock stepped backward: write", String(back), "true")
+    g("W-V5 tick timing", "first=\(first)\nidle 120 s=\(idle)\ndirty 30 s=\(dirty30)\ndirty 54 s=\(dirty54)\ndirty 55 s=\(dirty55)\nclean 294 s=\(clean294)\nheartbeat 295 s=\(heartbeat)\nclock back=\(back)")
+    w.close()
+}
+
+// W-V7 numbers out of range, bad e on the newest row, token-shaped e
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    addConnector(w, "p", fresh: nowS)
+    let big: Int64 = 9_007_199_254_740_992
+    addValue(w, "p", "bigat", e: nil, n: 1, at: big)
+    addValue(w, "p", "bign", e: nil, n: big, at: nowS)
+    addValue(w, "p", "maxn", e: nil, n: 9_007_199_254_740_991, at: nowS)
+    addValue(w, "p", "newbad", source: "job", e: "bad\"e", n: nil, at: nowS)
+    addValue(w, "p", "newbad", source: "observe", e: "good", n: nil, at: nowS - 10)
+    addValue(w, "p", "slack", e: "xoxb-123", n: nil, at: nowS)
+    addValue(w, "p", "app", e: "xapp-1", n: nil, at: nowS)
+    addValue(w, "p", "fine", e: "xox", n: nil, at: nowS)
+    // The CHECKs only reject negatives, so the over-range values above test the writer's own guard.
+    w.writeViewNow(); w.flush()
+    let bytes = viewBytes(home) ?? "none"
+    yes("W-V7 out-of-range at drops the kind", !bytes.contains("bigat"))
+    yes("W-V7 out-of-range n drops the kind", !bytes.contains("bign"))
+    yes("W-V7 largest safe integer kept", bytes.contains("\"maxn\":{\"n\":9007199254740991"))
+    yes("W-V7 bad e on the newest row drops the kind, older valid row hidden", !bytes.contains("newbad") && !bytes.contains("good"))
+    yes("W-V7 token-shaped e drops the kind", !bytes.contains("\"slack\"") && !bytes.contains("\"app\"") && !bytes.contains("xox"+"b"))
+    yes("W-V7 near-miss e kept", bytes.contains("\"fine\":{\"e\":\"xox\""))
+    g("W-V7 range and secrets", bytes)
+    w.close()
+}
+
+// W-V8 a failed write removes the view
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    addConnector(w, "p", fresh: nowS)
+    w.writeViewNow(); w.flush()
+    yes("W-V8 view written", fm.fileExists(atPath: home + "/world-view.json"))
+    try? fm.removeItem(atPath: home + "/world-view.json")
+    try? fm.createDirectory(atPath: home + "/world-view.json", withIntermediateDirectories: false)   // a non-empty directory the rename cannot replace
+    try? "x".write(toFile: home + "/world-view.json/keep", atomically: true, encoding: .utf8)
+    w.writeViewNow(); w.flush()
+    yes("W-V8 failed write removes the view", !fm.fileExists(atPath: home + "/world-view.json"))
+    w.markViewDirty()
+    w.tickView(); w.flush()
+    yes("W-V8 next tick retries", fm.fileExists(atPath: home + "/world-view.json"))
+    g("W-V8 failed write", "removed=yes\nretried=yes")
+    w.close()
+}
+
+// W-V6 close and open remove it
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    addConnector(w, "p", fresh: nowS)
+    w.writeViewNow(); w.flush()
+    yes("W-V6 written", fm.fileExists(atPath: home + "/world-view.json"))
+    w.close()
+    yes("W-V6 close removes it", !fm.fileExists(atPath: home + "/world-view.json"))
+    try? "old".write(toFile: home + "/world-view.json", atomically: true, encoding: .utf8)
+    let w2 = World(home: home, now: clock)
+    _ = w2.open()
+    yes("W-V6 open removes an old one", !fm.fileExists(atPath: home + "/world-view.json"))
+    w2.close()
+    g("W-V6 close and open", "close=removed\nopen=removed")
+}
+
+// W-V7 not writable
+do {
+    let home = freshHome()
+    let prep = WorldStore(home: home, now: clock, migrations: [])
+    _ = prep.open(); try? prep.execute("PRAGMA user_version = 99"); prep.close()
+    let w = World(home: home, now: clock)
+    check("W-V7 outcome", describe(w.open()), "tooNew(99)")
+    try? "old".write(toFile: home + "/world-view.json", atomically: true, encoding: .utf8)
+    w.markViewDirty()
+    w.tickView(); w.flush()
+    yes("W-V7 tick leaves no file", !fm.fileExists(atPath: home + "/world-view.json"))
+    w.writeViewNow(); w.flush()
+    yes("W-V7 writeViewNow leaves no file", !fm.fileExists(atPath: home + "/world-view.json"))
+    g("W-V7 tooNew", "tick=no file")
+    w.close()
+}
+
+// MARK: M migration lockout
+func markerJSON(_ home: String) -> [String: Any]? {
+    fm.contents(atPath: home + "/world-migrating").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+}
+func statusState(_ home: String) -> String? {
+    (fm.contents(atPath: home + "/world-status.json").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["state"] as? String
+}
+final class Seen { var calls: [String] = []; var markerPid: Int?; var markerFrom: Int?; var markerTo: Int?; var markerMode = ""; var status: String?; var running = false; var raced = false }
+
+// M-marker, M-hook, and the thread-safe state: inside the migration the marker and "migrating" status exist; after open they are gone.
+do {
+    let home = freshHome()
+    let seen = Seen()
+    var wref: World?
+    let mig = [WorldMigration(version: 1) { db, ctx in
+        try WorldSchema.migration1(db, ctx)
+        let m = markerJSON(home)
+        seen.markerPid = m?["pid"] as? Int; seen.markerFrom = m?["from"] as? Int; seen.markerTo = m?["to"] as? Int
+        seen.markerMode = mode(home + "/world-migrating")
+        seen.status = statusState(home)
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { seen.running = wref?.migrationState.running ?? false; done.signal() }
+        done.wait()
+    }]
+    let w = World(home: home, now: clock, migrations: mig)
+    w.onMigrating = { r, f, t in seen.calls.append("\(r),\(f),\(t)") }
+    wref = w
+    check("M-marker open", describe(w.open()), "ready")
+    check("M-marker pid", seen.markerPid.map(String.init), String(getpid()))
+    check("M-marker from/to", "\(seen.markerFrom ?? -1)->\(seen.markerTo ?? -1)", "0->1")
+    check("M-marker mode", seen.markerMode, "600")
+    check("M-marker status inside", seen.status, "migrating")
+    check("M-marker gone after", fm.fileExists(atPath: home + "/world-migrating") ? "present" : "gone", "gone")
+    check("M-marker status after", statusState(home), "ready")
+    check("M-hook calls", seen.calls.joined(separator: ";"), "true,0,1;false,0,1")
+    yes("M-state readable from another thread", seen.running)
+    check("M-state cleared", w.migrationState.running ? "running" : "idle", "idle")
+    check("M-wait returns at once when idle", w.waitForMigration(timeout: 1) ? "done" : "timeout", "done")
+    w.close()
+    // reopen with nothing pending: no hook calls, no marker
+    seen.calls = []
+    let again = World(home: home, now: clock, migrations: mig)
+    again.onMigrating = { r, f, t in seen.calls.append("\(r),\(f),\(t)") }
+    check("M-hook reopen", describe(again.open()), "ready")
+    check("M-hook reopen calls", String(seen.calls.count), "0")
+    check("M-hook reopen no marker", fm.fileExists(atPath: home + "/world-migrating") ? "present" : "gone", "gone")
+    again.close()
+    g("M-marker and hook", "marker pid=ours from=0 to=1 mode=600\nstatus inside=migrating after=ready\nhook=true,0,1;false,0,1\nreopen: no calls, no marker")
+}
+
+// waitForMigration blocks until the migration ends
+do {
+    let home = freshHome()
+    let gate = DispatchSemaphore(value: 0), entered = DispatchSemaphore(value: 0)
+    let mig = [WorldMigration(version: 1) { db, ctx in
+        try WorldSchema.migration1(db, ctx)
+        entered.signal(); gate.wait()
+    }]
+    let s = WorldStore(home: home, now: clock, migrations: mig)
+    DispatchQueue.global().async { _ = s.open() }
+    entered.wait()
+    check("M-wait times out while running", s.waitForMigration(timeout: 0.2) ? "done" : "timeout", "timeout")
+    yes("M-wait state running", s.migrationState.running)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { gate.signal() }
+    check("M-wait returns when finished", s.waitForMigration(timeout: 10) ? "done" : "timeout", "done")
+    s.close()
+}
+
+// M-failed
+do {
+    let home = freshHome()
+    var calls: [String] = []
+    var markerSeen = false
+    let mig = [WorldMigration(version: 1) { db, ctx in
+        try WorldSchema.migration1(db, ctx)
+        markerSeen = fm.fileExists(atPath: home + "/world-migrating")
+        throw WorldError(message: "boom")
+    }]
+    let w = World(home: home, now: clock, migrations: mig)
+    w.onMigrating = { r, _, _ in calls.append(String(r)) }
+    check("M-failed outcome", describe(w.open()), "migrationFailed(1, boom)")
+    yes("M-failed marker existed during", markerSeen)
+    check("M-failed marker gone", fm.fileExists(atPath: home + "/world-migrating") ? "present" : "gone", "gone")
+    check("M-failed hook", calls.joined(separator: ","), "true,false")
+    check("M-failed status", statusState(home), "migrationFailed")
+    let probe = WorldStore(home: home, now: clock, migrations: [])
+    _ = probe.open()
+    check("M-failed user_version", try? probe.scalar("PRAGMA user_version"), "0")
+    probe.close()
+    g("M-failed", "marker=gone hook=true,false status=migrationFailed user_version=0")
+}
+
+// M-crash: the process is killed mid-migration
+do {
+    let home = freshHome()
+    let sync = home + "/child-in-migration"
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    child.arguments = ["--migrate-child", home, sync]
+    try? child.run()
+    var waited = 0
+    while !fm.fileExists(atPath: sync) && waited < 100 { usleep(100_000); waited += 1 }
+    yes("M-crash child reached the migration", fm.fileExists(atPath: sync))
+    check("M-crash marker names the child", markerJSON(home)?["pid"] as? Int == Int(child.processIdentifier) ? "yes" : "no", "yes")
+    kill(child.processIdentifier, SIGKILL)
+    child.waitUntilExit()
+    yes("M-crash leftover marker", fm.fileExists(atPath: home + "/world-migrating"))
+    var runs = 0
+    let counted = [WorldMigration(version: 1) { db, ctx in runs += 1; try WorldSchema.migration1(db, ctx) }]
+    let s = WorldStore(home: home, now: clock, migrations: counted)
+    check("M-crash reopen", describe(s.open()), "ready")
+    check("M-crash marker cleared", fm.fileExists(atPath: home + "/world-migrating") ? "present" : "gone", "gone")
+    check("M-crash migration ran once", String(runs), "1")
+    check("M-crash user_version", try? s.scalar("PRAGMA user_version"), "1")
+    check("M-crash migration_log", try? s.scalar("SELECT count(*) FROM migration_log"), "1")
+    s.close()
+    g("M-crash", "leftover marker cleared on reopen\nmigration ran once\nuser_version=1 log=1")
+}
+
+// M-lock-retry: a holder that lets go within a second does not make open fail
+do {
+    let home = freshHome()
+    let fd = Darwin.open(home + "/world.lock", O_CREAT | O_RDWR, 0o600)
+    _ = flock(fd, LOCK_EX | LOCK_NB)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { flock(fd, LOCK_UN); Darwin.close(fd) }
+    let s = WorldStore(home: home, now: clock)
+    check("M-lock-retry brief holder", describe(s.open()), "ready")
+    s.close()
+    g("M-lock-retry", "brief holder=ready")
+}
+
+// M-import: a FIFO or an oversize file named as a source is skipped, and open does not hang
+do {
+    let home = freshHome()
+    mkfifo(home + "/story.json", 0o600)
+    let s = WorldStore(home: home, now: clock, log: { _ in })
+    var outcome = ""
+    let done = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async { outcome = describe(s.open()); done.signal() }
+    check("M-import fifo does not hang", done.wait(timeout: .now() + 10) == .success ? "returned" : "hung", "returned")
+    check("M-import fifo open", outcome, "ready")
+    check("M-import fifo outcome", try? s.scalar("SELECT outcome FROM import_log WHERE source = 'story.json'"), "skipped")
+    s.close()
+    let big = freshHome()
+    fm.createFile(atPath: big + "/story.json", contents: Data(count: WorldImport.maxSourceBytes + 1))
+    let b = WorldStore(home: big, now: clock, log: { _ in })
+    check("M-import oversize open", describe(b.open()), "ready")
+    check("M-import oversize outcome", try? b.scalar("SELECT outcome FROM import_log WHERE source = 'story.json'"), "skipped")
+    b.close()
+    g("M-import", "fifo=skipped oversize=skipped")
+}
+
+// pure gates
+do {
+    check("gate idle step", "\(ShutdownGate.decide(migrating: false, elapsed: 0))", "proceed")
+    check("gate waits", "\(ShutdownGate.decide(migrating: true, elapsed: 3))", "wait")
+    check("gate bound reached", "\(ShutdownGate.decide(migrating: true, elapsed: 10))", "proceed")
+    check("gate bound over", "\(ShutdownGate.decide(migrating: true, elapsed: 99))", "proceed")
+    check("gate custom bound", "\(ShutdownGate.decide(migrating: true, elapsed: 1, bound: 1))", "proceed")
+    check("menu migrating line", MigrationGate(migrating: true).statusLine("Jeb is happy"), MigrationGate.statusText)
+    check("menu idle line", MigrationGate(migrating: false).statusLine("Jeb is happy"), "Jeb is happy")
+    yes("menu migrating disables", !MigrationGate(migrating: true).enabled(true) && !MigrationGate(migrating: true).actionsAllowed)
+    yes("menu idle keeps state", MigrationGate(migrating: false).enabled(true) && !MigrationGate(migrating: false).enabled(false) && MigrationGate(migrating: false).actionsAllowed)
+    g("gates", "shutdown: wait under 10 s, proceed at 10 s or idle\nmenu: status line replaced, items off, actions refused")
 }
 
 try? golden.write(toFile: producedPath, atomically: true, encoding: .utf8)

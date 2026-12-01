@@ -3,6 +3,8 @@
 //   - none running, quit marker: nothing (Quit stays quit until a login or `jebctl start`)
 //   - two or more, and none waiting to take over (heartbeat "waiting"): SIGUSR1 to the newer ones
 //   - one running whose heartbeat is stale (>5 s on two checks 10 s apart): TERM, then kickstart
+//   - while the app is upgrading its data (the migration marker, Procs.swift migrationRunning) none of the above runs:
+//     the main thread may be busy and a signal would only cut the migration short, so it logs and skips
 // Stale checks are skipped within 60 s of a wake from sleep, or when this watchdog itself has not run for 90 s (the
 // machine was asleep). Log: watchdog.log (0600, rotated at 256 KB).
 // After the supervision it samples the one running JebDesktop (CPU, RSS, footprint every 10 min, the heartbeat counters)
@@ -164,10 +166,10 @@ enum Watchdog {
         if !dry { kill(pid, sig) }
     }
 
-    static func stalePids(_ running: [Proc], _ bs: [Int32: (waiting: Bool, age: Double)]) -> [Int32] {
+    static func stalePids(_ running: [Proc], _ bs: [Int32: (waiting: Bool, age: Double)], now: Double = Clock.now) -> [Int32] {
         running.filter { p in
             // no heartbeat at all: only an installed build (inside a bundle) that has run a while is judged
-            guard let b = bs[p.pid] else { return p.path.contains(".app/Contents/MacOS/") && Clock.now - p.start > 90 }
+            guard let b = bs[p.pid] else { return p.path.contains(".app/Contents/MacOS/") && now - p.start > 90 }
             return b.age > stale
         }.map { $0.pid }
     }
@@ -189,6 +191,26 @@ enum Watchdog {
 
     // ---- supervision ----
 
+    /// What the first look at the running set calls for. Pure: no clock, disk or signal.
+    enum Action: Equatable {
+        case skipMigration          // the app is upgrading its data: log, signal nothing, start nothing
+        case idle                   // none running and Quit was chosen
+        case startOne               // none running (the caller still applies its own start throttle)
+        case handoff                // two or more, one waiting to take over: leave them
+        case retire([Int32], keeping: Int32)   // two or more and none waiting: SIGUSR1 to the newer ones
+        case checkHeartbeat         // one running: the caller judges the heartbeat (two checks 10 s apart)
+    }
+
+    static func decide(running: [Proc], beats bs: [Int32: (waiting: Bool, age: Double)], migration: Migration?, quitMarker: Bool) -> Action {
+        if migration != nil { return .skipMigration }
+        if running.isEmpty { return quitMarker ? .idle : .startOne }
+        if running.count >= 2 {
+            if running.contains(where: { p in bs[p.pid].map { $0.waiting && $0.age < 60 } ?? false }) { return .handoff }
+            return .retire(running.dropFirst().map { $0.pid }, keeping: running[0].pid)
+        }
+        return .checkHeartbeat
+    }
+
     static func supervise(_ o: Options) throws -> Int32 {
         let ranfile = stateHome + "/watchdog.ran"
         let gap = mtime(ranfile).map { Clock.now - $0 } ?? 0
@@ -199,8 +221,15 @@ enum Watchdog {
         }
         let running = try procs(o.fakeProcs)
         let marker = FileManager.default.fileExists(atPath: quitMarker)
-        if running.isEmpty {
-            if marker { return 0 }
+        let bs = beats()
+        let migration = migrationRunning()
+        switch decide(running: running, beats: bs, migration: migration, quitMarker: marker) {
+        case .skipMigration:
+            if let m = migration { log("pid \(m.pid) is upgrading its data (schema \(m.from) to \(m.to)); not acting") }
+            return 0
+        case .idle, .handoff:
+            return 0
+        case .startOne:
             let last = stateHome + "/watchdog.kick"
             if let m = mtime(last), Clock.now - m < 45 { return 0 }     // launchd is still starting one (or throttling a crash loop)
             log("none running, no quit marker: starting one")
@@ -208,14 +237,11 @@ enum Watchdog {
             try markWatchdogStart()
             kickstart()
             return 0
-        }
-        let bs = beats()
-        if running.count >= 2 {
-            if running.contains(where: { p in bs[p.pid].map { $0.waiting && $0.age < 60 } ?? false }) { return 0 }     // a handoff is in progress
-            for p in running.dropFirst() {
-                send(p.pid, SIGUSR1, "\(running.count) running and none waiting; keeping \(running[0].pid)")
-            }
+        case .retire(let newer, let keeping):
+            for pid in newer { send(pid, SIGUSR1, "\(running.count) running and none waiting; keeping \(keeping)") }
             return 0
+        case .checkHeartbeat:
+            break
         }
         if stalePids(running, bs).isEmpty { return 0 }
         let pid = running[0].pid
@@ -226,6 +252,10 @@ enum Watchdog {
         if !o.noRecheckWait && !dry { Clock.sleep(10) }
         let running2 = try procs(o.fakeProcs)
         if running2.map({ $0.pid }) != running.map({ $0.pid }) || wokeRecently() || stalePids(running2, beats()).isEmpty { return 0 }
+        if let m = migrationRunning() {     // a migration can begin during the 10 s wait
+            log("pid \(m.pid) is upgrading its data (schema \(m.from) to \(m.to)); not acting")
+            return 0
+        }
         log("pid \(pid): heartbeat stale on two checks; restarting")
         send(pid, SIGTERM, "stale heartbeat")
         if !dry && o.fakeProcs == nil {

@@ -114,6 +114,8 @@ func status() {
         ("too-new", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":9,\"lastBackup\":null,\"recovery\":\"none\",\"restoredFrom\":null,\"state\":\"tooNew\"}"),
         ("restored", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":null,\"lastBackup\":\"2026-05-21\",\"recovery\":\"restored\",\"restoredFrom\":\"2026-05-21\",\"state\":\"ready\"}"),
         ("unreadable", "{\"v\":1,\"state\":"),
+        // no world-migrating marker (or none that names a live JebDesktop): the upgrade stopped part-way
+        ("migrating-stale", "{\"at\":\"2026-05-28T20:26:40Z\",\"check\":\"none\",\"import\":\"notStarted\",\"importedAt\":null,\"schema\":2,\"skipped\":[],\"v\":1,\"found\":1,\"lastBackup\":null,\"recovery\":\"none\",\"restoredFrom\":null,\"state\":\"migrating\"}"),
     ]
     for (name, body) in worldStatuses {
         sb = bundleSB("doctor-world-" + name)

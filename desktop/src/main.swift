@@ -245,6 +245,16 @@ final class App {
     private(set) var windows: [DesktopWindow] = []
     private(set) var broadcast: BroadcastWindow?
     private(set) var pauseReason: String? // nil while running
+    /// A world.db migration is running (main thread; the menu and the pause read it). Set from the store's hook via main.async.
+    var migrating = false {
+        didSet {
+            guard migrating != oldValue else { return }
+            log(migrating ? "world: upgrading data; paused until it finishes" : "world: data upgrade finished")
+            updatePause()
+            onMigratingChange?()
+        }
+    }
+    var onMigratingChange: (() -> Void)?
     var manualPause = settings.bool(forKey: "paused") {
         didSet { settings.set(manualPause, forKey: "paused"); lastChange = Date(); updatePause() }
     }
@@ -280,6 +290,7 @@ final class App {
         story.noteAreas(source.areas)
         heartbeat.waiting = { [weak self] in !(self?.tookOver ?? true) }
         heartbeat.state = { [weak self] in (self?.isRunning ?? true, self?.pauseReason, self?.windows.map { $0.scene.sessionCount }.max() ?? 0) }
+        heartbeat.migrating = { [weak self] in self?.migrating ?? false }
         heartbeat.start()
         story.ingest(live: source.live)
         story.onChange = { [weak self] in self?.storyChanged() }
@@ -519,8 +530,8 @@ final class App {
         let idle = broadcast?.isShown != true && Date().timeIntervalSince(lastChange) > idleSeconds && !windows.contains { $0.scene.sessionCount > 0 }
         let covered = !noPause && !windows.contains(where: \.isShown) && broadcast?.isShown != true
         let forced = env["JEB_FORCE_PAUSE"] == "1" // measuring only: paused from the start
-        let run = !manualPause && !forced && !asleep && !locked && !idle && !covered
-        pauseReason = run ? nil : forced ? "forced" : manualPause ? "by you" : asleep ? "asleep" : locked ? "locked" : idle ? "idle" : "covered"
+        let run = !manualPause && !forced && !asleep && !locked && !idle && !covered && !migrating
+        pauseReason = run ? nil : forced ? "forced" : migrating ? "upgrading data" : manualPause ? "by you" : asleep ? "asleep" : locked ? "locked" : idle ? "idle" : "covered"
         guard run != isRunning else { return }
         if run { story.tick() } // it moved on while the scenes stood still: they resume from where it is now
         isRunning = run
@@ -538,6 +549,7 @@ final class App {
     /// stops this one (`takeOver`), so the desktop is never empty and only one
     /// instance is left. If the new one fails, this one carries on.
     private func checkBinary() {
+        guard !migrating else { return }   // a restart now would cut the migration short; the next poll after it finishes picks the new binary up
         guard let now = modified(executablePath), now != builtAt, now != triedBinary else { seenBinary = nil; return }
         guard now == seenBinary else { seenBinary = now; return }
         triedBinary = now
@@ -788,6 +800,8 @@ func startConnectors(facts: RawFactSink? = nil) {
 
 /// The world store (World/World.swift) and the job queue. Both are touched from the main thread only, after the open.
 var world: World?
+/// The world from creation, before its open returns, so a shutdown can see a migration that is still running. Main thread.
+var pendingWorld: World?
 var jobQueue: JobQueue?
 /// Stands in for the host when there are no plugins: the queue then has no jobs, only the built-in backup (run in-process).
 final class NoJobs: JobRunner {
@@ -798,8 +812,12 @@ final class NoJobs: JobRunner {
 /// on main. A world that is not writable (too new, busy, cannot open, ...) leaves the connectors as they were: no facts, no queue.
 func startWorld() {
     guard env["JEB_BENCH"] == nil else { return }
+    let opened = World(home: jebHome, log: { log("world: \($0)") })
+    // the hook runs on the store queue, which is busy for the whole migration: never main.sync from it
+    opened.onMigrating = { running, _, _ in DispatchQueue.main.async { desktop.migrating = running } }
+    pendingWorld = opened
     DispatchQueue.global(qos: .utility).async {
-        let opened = World.open(home: jebHome, log: { log("world: \($0)") })
+        opened.open()
         let writable = opened.store.isWritable
         if writable { opened.thin(now: Date()) }
         DispatchQueue.main.async {
@@ -832,6 +850,7 @@ func startWorld() {
             let previous = desktop.onMinute
             desktop.onMinute = {
                 previous?()
+                opened.tickView()
                 guard Date().timeIntervalSince(lastThin) >= 86_400 else { return }
                 lastThin = Date()
                 DispatchQueue.global(qos: .utility).async { opened.thin(now: Date()) }
@@ -866,13 +885,46 @@ func shutDown(reason: ShutdownReason = .appQuit) -> Never {
     exit(0)
 }
 
+/// Two-phase shutdown (main thread). With no migration running it is `shutDown` at once. With one running it logs, leaves
+/// the main thread free (the heartbeat keeps beating, so the watchdog does not step in), waits off it for the migration
+/// to end for at most `ShutdownGate.bound` seconds, then runs `shutDown` on main. Giving up is safe: the migration's
+/// transaction rolls back when the process exits. Idempotent: the first reason wins.
+var shutdownRequested = false
+func requestShutdown(reason: ShutdownReason) {
+    guard !shutdownRequested else { return }
+    shutdownRequested = true
+    guard let pending = pendingWorld, ShutdownGate.decide(migrating: pending.migrationState.running, elapsed: 0) == .wait else { shutDown(reason: reason) }
+    log("shutdown: waiting up to \(Int(ShutdownGate.bound)) s for the data upgrade to finish")
+    DispatchQueue.global(qos: .userInitiated).async {
+        let start = Date()
+        while ShutdownGate.decide(migrating: pending.migrationState.running, elapsed: Date().timeIntervalSince(start)) == .wait {
+            _ = pending.waitForMigration(timeout: 0.2)
+        }
+        DispatchQueue.main.async {
+            log(pending.migrationState.running ? "shutdown: the data upgrade did not finish in time; exiting (it rolls back)" : "shutdown: the data upgrade finished")
+            shutDown(reason: reason)
+        }
+    }
+}
+
+/// Logout and `NSApp.terminate` go through the same two-phase shutdown; shutDown exits the process, so the reply is only a fallback.
+final class QuitDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        log("terminate requested (logout or quit)")
+        requestShutdown(reason: .appQuit)
+        return .terminateLater
+    }
+}
+let quitDelegate = QuitDelegate()
+app.delegate = quitDelegate
+
 var signalSources: [DispatchSourceSignal] = []
 for sig in [SIGTERM, SIGINT, SIGUSR1] {
     signal(sig, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
     source.setEventHandler {
         log("signal \(sig): exiting\(sig == SIGUSR1 ? " (handed over)" : "")")
-        shutDown(reason: sig == SIGUSR1 ? .handover : .appQuit)
+        requestShutdown(reason: sig == SIGUSR1 ? .handover : .appQuit)
     }
     source.resume()
     signalSources.append(source)

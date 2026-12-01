@@ -5,6 +5,9 @@
 //
 // world-status.json (home, 0600) is for doctor, which reads it and never SQLite. It holds enums, integers and dates only: no path, no free text,
 // no error message. Bytes are deterministic (sorted keys, fixed date formats).
+//
+// world-view.json (home, 0600) is the mod's summary (connectors.md 3.8), built by hand from world.db with a fixed key order. It is removed on close, when the
+// store is not writable, and when it would be empty or over 4096 bytes. Failures are silent.
 
 import Foundation
 
@@ -18,15 +21,33 @@ final class World: RawFactSink, JobStateStore {
     private let now: () -> Date
     private var outcome: WorldOpenOutcome?
     private var rejected = 0
+    private var viewDirty = false
+    private var lastViewWrite: Date?
+    /// Called on the store queue when a migration starts or ends, after the "migrating" status file is written. Set before `open`.
+    /// It must not call world or store methods.
+    var onMigrating: ((Bool, Int, Int) -> Void)?
 
     var home: String { store.home }
     var statusPath: String { store.home + "/world-status.json" }
+    var viewPath: String { store.home + "/world-view.json" }
 
     init(home: String, now: @escaping () -> Date = Date.init, migrations: [WorldMigration] = WorldSchema.migrations,
          sources: [ImportSource] = WorldImport.sources, log: @escaping (String) -> Void = WorldImport.defaultLog) {
         self.store = WorldStore(home: home, now: now, migrations: migrations, sources: sources, log: log)
         self.now = now
+        store.onMigrating = { [weak self] running, from, to in
+            guard let self else { return }
+            if running { self.writeMigratingStatus(from: from, to: to) }
+            self.onMigrating?(running, from, to)
+        }
     }
+
+    /// Whether a migration is running. Safe from any thread, including while `open` is still running.
+    var migrationState: WorldMigrationState { store.migrationState }
+
+    /// Waits for a running migration to end, up to `timeout` seconds. Returns true when none is running.
+    @discardableResult
+    func waitForMigration(timeout: TimeInterval) -> Bool { store.waitForMigration(timeout: timeout) }
 
     /// Opens the store, then writes the status file whatever the outcome, except for `.badHome`, `.oldHome` and `.busy`, where this process
     /// may not own the folder.
@@ -43,14 +64,17 @@ final class World: RawFactSink, JobStateStore {
             outcome = result
             switch result {
             case .badHome, .oldHome, .busy: break
-            default: writeStatus()
+            default: writeStatus(); removeView()
             }
             return result
         }
     }
 
     func close() {
-        queue.sync { store.close() }
+        queue.sync {
+            if homeIsOwned { removeView() }
+            store.close()
+        }
     }
 
     /// Waits for every queued write. For tests and shutdown.
@@ -195,6 +219,22 @@ final class World: RawFactSink, JobStateStore {
         return f.string(from: d)
     }
 
+    /// Runs synchronously on the store queue as a migration starts. It cannot use `writeStatus`, which reads through the
+    /// store queue and would deadlock. `open` overwrites this with the real outcome. Silent on failure.
+    private func writeMigratingStatus(from: Int, to: Int) {
+        guard homeIsOwned else { return }
+        let status = Status(
+            state: "migrating", schema: to, found: from,
+            check: store.quickCheckResult.isEmpty ? "none" : (store.quickCheckResult == "ok" ? "ok" : "failed"),
+            recovery: "none", restoredFrom: nil,
+            lastBackup: WorldBackupFiles.list(home).first.map { WorldBackupFiles.day(ofBackup: $0) },
+            import: "notStarted", importedAt: nil, skipped: [], parkedJobs: [], at: Self.iso(now()))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(status) else { return }
+        _ = writePrivate(path: statusPath, data: data)
+    }
+
     /// Runs on the world queue. Silent on any failure: the status file is a convenience for doctor.
     private func writeStatus() {
         guard let outcome, home.hasPrefix("/"), !home.hasSuffix(".claude/jeb-desktop"), !home.hasSuffix(".claude/jeb-desktop/") else { return }
@@ -233,10 +273,128 @@ final class World: RawFactSink, JobStateStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(status) else { return }
-        let tmp = statusPath + ".tmp"
-        try? FileManager.default.removeItem(atPath: tmp)
-        guard FileManager.default.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-        chmod(tmp, 0o600)
-        if rename(tmp, statusPath) != 0 { try? FileManager.default.removeItem(atPath: tmp) }
+        _ = writePrivate(path: statusPath, data: data)
     }
+
+    // MARK: World view file
+
+    /// Marks the view as changed; the next tick after 60 s writes it.
+    func markViewDirty() { queue.async { [self] in viewDirty = true } }
+
+    /// Called every minute. Writes when dirty and 60 s since the last write, or as a heartbeat after 300 s; removes the file when the store is not writable.
+    func tickView() {
+        queue.async { [self] in
+            guard homeIsOwned else { return }
+            guard outcome == .ready else { removeView(); return }
+            let t = now()
+            let since = lastViewWrite.map { t.timeIntervalSince($0) }
+            // A negative gap means the clock stepped backward: write now. The slack lets a timer that fires a little late still hit the cadence.
+            guard let since, since >= 0 else { writeView(started: t); return }
+            if (viewDirty && since >= Self.viewMinGap - Self.viewSlack) || since >= Self.viewHeartbeat - Self.viewSlack { writeView(started: t) }
+        }
+    }
+
+    /// For a state change: writes at once, whatever the timers say.
+    func writeViewNow() {
+        queue.async { [self] in
+            guard homeIsOwned else { return }
+            if outcome == .ready { writeView() } else { removeView() }
+        }
+    }
+
+    static let viewMinGap = 60.0
+    static let viewHeartbeat = 300.0
+    static let viewSlack = 5.0
+    private static let viewMaxInt: Int64 = 9_007_199_254_740_991   // the largest integer the plugin's reader accepts
+    private static let viewConnectorWindow: Int64 = 7 * 86_400
+    private static let viewKindWindow: Int64 = 86_400
+    private static let viewMaxConnectors = 8
+    private static let viewMaxBytes = 4096
+
+    /// The same home guard writeStatus uses.
+    /// It also leaves the file alone for `.badHome`, `.oldHome` and `.busy`, where another process may own it.
+    private var homeIsOwned: Bool {
+        switch outcome {
+        case .badHome, .oldHome, .busy: return false
+        default: return home.hasPrefix("/") && !home.hasSuffix(".claude/jeb-desktop") && !home.hasSuffix(".claude/jeb-desktop/")
+        }
+    }
+
+    private func removeView() {
+        guard homeIsOwned else { return }
+        try? FileManager.default.removeItem(atPath: viewPath)
+        viewDirty = false
+        lastViewWrite = nil
+    }
+
+    private static func isName(_ s: String) -> Bool {
+        (1...64).contains(s.utf8.count) && s.utf8.allSatisfy { ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2E || $0 == 0x5F || $0 == 0x2D }
+    }
+
+    private static func isEnum(_ s: String) -> Bool {
+        (1...64).contains(s.utf8.count) && s.utf8.allSatisfy { $0 >= 0x20 && $0 <= 0x7E && $0 != 0x22 && $0 != 0x5C }
+    }
+
+    /// Runs on the world queue. Builds the view from world.db only; no eligible connector or over 4096 bytes removes the file. Silent on failure.
+    /// `started` is when the tick began; the cadence is measured from it, not from the end of the queries.
+    private func writeView(started: Date? = nil) {
+        let start = started ?? now()
+        let t = Int64(start.timeIntervalSince1970)
+        guard let connectors = try? store.rows("SELECT plugin, via, fresh_at FROM connector WHERE fresh_at >= ?", [.int(t - Self.viewConnectorWindow)]),
+              let values = try? store.rows("SELECT plugin, kind, source, e1, n, at FROM connector_value WHERE at >= ?", [.int(t - Self.viewKindWindow)]) else {
+            removeView(); return
+        }
+        struct Entry { var at: Int64; var rank: Int; var e: String?; var n: Int64? }
+        let rank = ["observe": 0, "serve": 1, "job": 2]
+        let range = 0...Self.viewMaxInt
+        // The winning row per (plugin, kind) comes first: newest at, then observe over serve over job.
+        var best: [String: [String: Entry]] = [:]
+        for r in values {
+            guard let plugin = r[0], let kind = r[1], let source = r[2], let at = r[5].flatMap({ Int64($0) }), Self.isName(kind) else { continue }
+            let entry = Entry(at: at, rank: rank[source] ?? 9, e: r[3], n: r[4].flatMap { Int64($0) })
+            if let old = best[plugin]?[kind], (old.at, -old.rank) >= (entry.at, -entry.rank) { continue }
+            best[plugin, default: [:]][kind] = entry
+        }
+        // A winner with a bad e, a secret-shaped e or an out-of-range number drops the kind; an older row never takes its place.
+        for (plugin, kinds) in best {
+            best[plugin] = kinds.filter { _, v in
+                if let e = v.e, !Self.isEnum(e) || Sanitize.hasTokenShape(Array(e.utf8)) { return false }
+                return range.contains(v.at) && (v.n.map { range.contains($0) } ?? true)
+            }
+        }
+        let eligible = connectors.compactMap { r -> (plugin: String, via: String, seen: Int64)? in
+            guard let plugin = r[0], let via = r[1], let seen = r[2].flatMap({ Int64($0) }), range.contains(seen), Self.isName(plugin), via == "host" || via == "observe" else { return nil }
+            return (plugin, via, seen)
+        }
+        let kept = eligible.sorted { ($0.seen, $1.plugin) > ($1.seen, $0.plugin) }.prefix(Self.viewMaxConnectors).sorted { $0.plugin < $1.plugin }
+        guard !kept.isEmpty else { removeView(); return }
+        var out = "{\"v\":1,\"at\":\(t),\"ttl\":600,\"connectors\":{"
+        out += kept.map { c in
+            let kinds = (best[c.plugin] ?? [:]).sorted { $0.key < $1.key }.map { kind, e -> String in
+                var parts: [String] = []
+                if let v = e.e { parts.append("\"e\":\"\(v)\"") }
+                if let n = e.n { parts.append("\"n\":\(n)") }
+                parts.append("\"at\":\(e.at)")
+                return "\"\(kind)\":{\(parts.joined(separator: ","))}"
+            }
+            return "\"\(c.plugin)\":{\"via\":\"\(c.via)\",\"seen\":\(c.seen),\"kinds\":{\(kinds.joined(separator: ","))}}"
+        }.joined(separator: ",")
+        out += "}}\n"
+        let data = Data(out.utf8)
+        guard data.count <= Self.viewMaxBytes else { removeView(); return }
+        viewDirty = false
+        lastViewWrite = start
+        if !writePrivate(path: viewPath, data: data) { removeView() }   // no view is better than a stale one; the next tick retries
+    }
+}
+
+/// Writes `data` to a temp file at 0600 and renames it into place; removes the temp file on failure. Returns whether the file is in place.
+@discardableResult
+func writePrivate(path: String, data: Data) -> Bool {
+    let tmp = path + ".tmp"
+    try? FileManager.default.removeItem(atPath: tmp)
+    guard FileManager.default.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o600]) else { return false }
+    chmod(tmp, 0o600)
+    if rename(tmp, path) != 0 { try? FileManager.default.removeItem(atPath: tmp); return false }
+    return true
 }

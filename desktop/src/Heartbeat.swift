@@ -90,6 +90,8 @@ final class Heartbeat {
     private let prefix = "{\"pid\":\(getpid()),\"stamp\":\"\(buildStamp)\","
     /// True while this instance waits for a desktop Space to take over from an older one.
     var waiting: () -> Bool = { false }
+    /// True while a world.db migration runs. Display only: nothing decides anything from it.
+    var migrating: () -> Bool = { false }
 
     func start() {
         guard heartbeatEnabled else { return }
@@ -112,7 +114,7 @@ final class Heartbeat {
             tPass += max(0, min(dt, passUntil.timeIntervalSince(now) + dt))
         } else if s.reason == "covered" { tCov += dt } else { tPause += dt }
         let counters = String(format: "\"tRun\":%.1f,\"tPass\":%.1f,\"tCov\":%.1f,\"tPause\":%.1f,\"sessions\":%d", tRun, tPass, tCov, tPause, s.sessions)
-        writePrivate(prefix + "\"waiting\":\(waiting()),\"t\":\(Int(now.timeIntervalSince1970)),\(counters)}\n", to: heartbeatFile)
+        writePrivate(prefix + "\"waiting\":\(waiting()),\(migrating() ? "\"migrating\":true," : "")\"t\":\(Int(now.timeIntervalSince1970)),\(counters)}\n", to: heartbeatFile)
     }
 }
 

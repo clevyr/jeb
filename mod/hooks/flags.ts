@@ -8,18 +8,21 @@ export const FLAGS_FILE = 'flags.json'
 // A file larger than this is not read as flags.
 export const FLAGS_MAX_BYTES = 4096
 
-// Where the file is: JEB_HOME when it is set, else the app's usual folder under
-// the home. Undefined when neither is known.
-export const flagsPathOf = (jebHome: string | undefined, home: string | undefined) => {
+// Where one of the app's files is: JEB_HOME when it is set, else the app's usual
+// folder under the home. Undefined when neither is known.
+export const appFilePathOf = (jebHome: string | undefined, home: string | undefined, name: string) => {
   if (jebHome !== undefined && jebHome !== '') {
-    return `${jebHome.replace(/\/+$/, '')}/${FLAGS_FILE}`
+    return `${jebHome.replace(/\/+$/, '')}/${name}`
   }
   if (home !== undefined && home !== '') {
-    return `${home.replace(/\/+$/, '')}/Library/Application Support/Jeb/${FLAGS_FILE}`
+    return `${home.replace(/\/+$/, '')}/Library/Application Support/Jeb/${name}`
   }
 
   return undefined
 }
+
+// Where the flags file is.
+export const flagsPathOf = (jebHome: string | undefined, home: string | undefined) => appFilePathOf(jebHome, home, FLAGS_FILE)
 
 // Whether the app has the creative drops off: only a JSON object whose
 // `creativeDrops` is `false` says so.
