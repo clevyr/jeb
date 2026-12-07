@@ -123,6 +123,54 @@ final class World: RawFactSink, JobStateStore {
         }
     }
 
+    // MARK: Slack names
+
+    /// The names of the Slack channels and people picked now, by ID. A row the owner unpicked (`left_at` set) is not listed.
+    /// The saved names of the picks; with includeLeft, also of the ones unpicked since (they keep their row).
+    func slackNames(includeLeft: Bool = false) -> [String: String] {
+        queue.sync {
+            let sql = includeLeft ? "SELECT id, name FROM slack_name" : "SELECT id, name FROM slack_name WHERE left_at IS NULL"
+            guard let rows = try? store.rows(sql, []) else { return [:] }
+            var out: [String: String] = [:]
+            for r in rows { if let id = r[0], let name = r[1] { out[id] = name } }
+            return out
+        }
+    }
+
+    /// Brings `slack_name` in line with the picks, in one transaction. A picked ID with a known name is upserted and its `left_at` cleared; a
+    /// picked ID without a name keeps any row it has, also with `left_at` cleared. A row whose ID is not picked gets `left_at = now` when it was
+    /// NULL. Nothing is ever deleted and an unpicked row's name is not touched, so the person can leave the Jeb world later. `kind` is "channel"
+    /// or "person". True when the transaction committed.
+    @discardableResult
+    func syncSlackNames(picks: [(id: String, kind: String)], names: [String: String], now at: Date) -> Bool {
+        queue.sync {
+            let t = Int64(at.timeIntervalSince1970)
+            func fits(_ s: String) -> Bool { (1...80).contains(s.unicodeScalars.count) }
+            do {
+                try store.transaction { db in
+                    var picked = Set<String>()
+                    for pick in picks where (9...15).contains(pick.id.utf8.count) && ["channel", "person"].contains(pick.kind) {
+                        picked.insert(pick.id)
+                        if let name = names[pick.id], fits(name) {
+                            try db.exec("""
+                                INSERT INTO slack_name(id, kind, name, saved_at, named_at, left_at) VALUES (?, ?, ?, ?, ?, NULL)
+                                ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name, left_at = NULL,
+                                    named_at = CASE WHEN name IS NOT excluded.name THEN excluded.named_at ELSE named_at END
+                                """, [.text(pick.id), .text(pick.kind), .text(name), .int(t), .int(t)])
+                        } else {
+                            try db.exec("UPDATE slack_name SET left_at = NULL WHERE id = ?", [.text(pick.id)])
+                        }
+                    }
+                    let current = try db.rows("SELECT id FROM slack_name WHERE left_at IS NULL", [])
+                    for row in current { if let id = row[0], !picked.contains(id) {
+                        try db.exec("UPDATE slack_name SET left_at = ? WHERE id = ? AND left_at IS NULL", [.int(t), .text(id)])
+                    } }
+                }
+                return true
+            } catch { rejected += 1; return false }
+        }
+    }
+
     // MARK: Thinning
 
     /// One transaction: raw facts older than 30 days fold into raw_day, raw_day rows older than 365 days fold into chronicle_day. The chronicle and

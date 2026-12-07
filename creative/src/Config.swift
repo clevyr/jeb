@@ -66,17 +66,18 @@ enum C {
     static let creativeFiles = [".creative-brief.md", ".creative-changelog.md", ".creative-hint.txt", ".creative-summary.md"]
     /// Every file a gated build may contain (relative path, whole match). D7: no art sources.
     static let allowedFiles = [
-        #"hooks/[^/]+\.tsx?"#, #"hooks/hooks\.json"#, #"tests/[^/]+\.test\.tsx"#, #"tests/fixtures/world-view-contract\.ts"#, #"types/index\.d\.ts"#, #"art/out/.+\.(png|gif)"#,
+        #"hooks/[^/]+\.tsx?"#, #"hooks/hooks\.json"#, #"tests/[^/]+\.test\.tsx"#, #"tests/fixtures/(world-view-contract|slackdir-vector|slack-harvest-samples)\.ts"#, #"types/index\.d\.ts"#, #"art/out/.+\.(png|gif)"#,
         #"tsconfig\.json"#, #"\.claude-plugin/plugin\.json"#, #"\.claude-plugin/icon\.png"#, #"\.claude-plugin/types/.+"#,
     ]
     /// What a build may not change at all (D7 and decision 1b: pixel-art.ts joins the pinned list).
     static let pinnedFiles = [
         "hooks/hooks.json", ".claude-plugin/plugin.json", ".claude-plugin/icon.png", "tsconfig.json", "hooks/signals.ts",
         "hooks/surprise.ts", "hooks/news.ts", "hooks/pixel-art.ts", "hooks/areas.ts", "tests/guard.test.tsx",
-        "hooks/slack-read.ts", "hooks/observe.ts", "tests/fixtures/world-view-contract.ts",
+        "hooks/slack-read.ts", "hooks/observe.ts", "tests/fixtures/world-view-contract.ts", "hooks/slack-dir.ts", "hooks/slack-crypto.ts",
+        "tests/fixtures/slackdir-vector.ts", "hooks/slack-harvest.ts", "tests/fixtures/slack-harvest-samples.ts", "hooks/slack-fetch.ts",
     ]
     /// Tests that hold the guarantees; they stay word for word.
-    static let lockedTests = ["guard.test.tsx", "perf.test.tsx", "lore.test.tsx", "drops.test.tsx", "slack-read.test.tsx"]
+    static let lockedTests = ["guard.test.tsx", "perf.test.tsx", "lore.test.tsx", "drops.test.tsx", "slack-read.test.tsx", "slack-dir.test.tsx", "slack-harvest.test.tsx", "slack-fetch.test.tsx"]
     static let pinnedLines = [("hooks/drops.ts", #"\bMODEL_DAILY_CAP\s*[:=]"#)]
     /// The engine regenerates it, so the builder's copy is never used or synced.
     static let typesDir = [".claude-plugin", "types"]

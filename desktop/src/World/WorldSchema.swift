@@ -24,16 +24,17 @@ struct WorldMigration {
 
 enum WorldSchema {
     /// The schema number this build writes. A database with a larger `user_version` is left alone.
-    static let current = 2
+    static let current = 3
 
     static let migrations: [WorldMigration] = [
         WorldMigration(version: 1, apply: migration1),
         WorldMigration(version: 2, apply: migration2),
+        WorldMigration(version: 3, apply: migration3),
     ]
 
     static let tableNames = [
         "raw_fact", "raw_day", "chronicle_day", "townsfolk", "local_name", "job_state", "migration_log", "import_log",
-        "connector", "connector_value", "observed_seq",
+        "connector", "connector_value", "observed_seq", "slack_name",
     ]
 
     /// Migration 1: the first schema. Hook point for chunk 2d S2: the one-time JSON import runs at the end of this
@@ -46,6 +47,11 @@ enum WorldSchema {
     /// Migration 2 (connectors.md 3.15): what each connector last reported, for world-view.json, and the sequence numbers an observer has seen.
     static func migration2(_ db: WorldConnection, _ context: MigrationContext) throws {
         for sql in migration2Statements { try db.exec(sql) }
+    }
+
+    /// Migration 3 (Slack Whitelist): the names of the Slack channels and people the owner picked, kept so the picker can show them later.
+    static func migration3(_ db: WorldConnection, _ context: MigrationContext) throws {
+        for sql in migration3Statements { try db.exec(sql) }
     }
 
     /// The one-time JSON import (WorldImport.swift). Runs inside the migration transaction.
@@ -158,6 +164,20 @@ enum WorldSchema {
             at INTEGER NOT NULL,
             PRIMARY KEY(token, q)
         ) STRICT, WITHOUT ROWID
+        """,
+    ]
+
+    /// `left_at` NULL means the ID is picked now; a name once picked is never deleted, only marked as left (the person may leave the Jeb world later).
+    private static let migration3Statements = [
+        """
+        CREATE TABLE slack_name(
+            id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 9 AND 15),
+            kind TEXT NOT NULL CHECK(kind IN ('channel','person')),
+            name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 80),
+            saved_at INTEGER NOT NULL,
+            named_at INTEGER NOT NULL,
+            left_at INTEGER
+        ) STRICT
         """,
     ]
 }

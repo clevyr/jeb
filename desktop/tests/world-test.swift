@@ -81,17 +81,17 @@ do {
     let home = freshHome()
     let s = WorldStore(home: home, now: clock)
     check("1 fresh open", describe(s.open()), "ready")
-    check("1 user_version", try? s.scalar("PRAGMA user_version"), "2")
+    check("1 user_version", try? s.scalar("PRAGMA user_version"), "3")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
     check("1 tables", tables.joined(separator: ","), WorldSchema.tableNames.sorted().joined(separator: ","))
-    check("1 table count", String(tables.count), "11")
-    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000")
+    check("1 table count", String(tables.count), "12")
+    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000")
     check("1 world.db mode", mode(home + "/world.db"), "600")
     check("1 world.lock mode", mode(home + "/world.lock"), "600")
     check("1 journal_mode", try? s.scalar("PRAGMA journal_mode"), "wal")
     check("1 foreign_keys", try? s.scalar("PRAGMA foreign_keys"), "1")
     check("1 quick_check", s.quickCheckResult, "ok")
-    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=2\nmigration_log=1@1780000000;2@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
+    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=3\nmigration_log=1@1780000000;2@1780000000;3@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
     s.close()
     check("1 closed", s.isOpen ? "open" : "closed", "closed")
 }
@@ -103,7 +103,7 @@ do {
     _ = a.open(); a.close()
     let b = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("6a reopen", describe(b.open()), "ready")
-    check("6a migration_log still two rows", try? b.scalar("SELECT count(*) FROM migration_log"), "2")
+    check("6a migration_log still three rows", try? b.scalar("SELECT count(*) FROM migration_log"), "3")
     check("6a log time unchanged", try? b.scalar("SELECT at FROM migration_log WHERE version = 1"), "1780000000")
     g("6a reopen", "migration_log rows=1 at=1780000000")
     b.close()
@@ -128,7 +128,7 @@ do {
     probe.close()
     let again = WorldStore(home: home, now: clock)
     check("7 later normal open", describe(again.open()), "ready")
-    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "2")
+    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "3")
     g("7 rollback", "outcome=\(describe(outcome))\nuser_version after failure=0\ntables after failure=0\nlater open=ready")
     again.close()
 }
@@ -282,7 +282,7 @@ do {
     var lines: [String] = []
     let s = WorldStore(home: home, now: clock, sources: WorldImport.sources + [fixtureSource("good.json", .mirror), fixtureSource("gone.json", .mirror)], log: { lines.append($0) })
     check("4 open", describe(s.open()), "ready")
-    check("4 user_version", try? s.scalar("PRAGMA user_version"), "2")
+    check("4 user_version", try? s.scalar("PRAGMA user_version"), "3")
     check("4 import_log", importLog(s), "gone.json|missing|0|1780000000|0;good.json|imported|1|1780000000|0;story.json|skipped|0|1780000000|0")
     check("4 log line", lines.joined(separator: ";"), "skipped story.json: not the expected story shape")
     check("4 only the good rows", chronicle(s), "2026-01-01|fixture|good.json-0|0")
@@ -431,7 +431,7 @@ do {
         sqlite3_finalize(st)
         sqlite3_close(h)
     }
-    check("16 backup user_version", ver, "2")
+    check("16 backup user_version", ver, "3")
     check("16 backup townsfolk row", rowsSeen, "f1")
     g("16 backup", "result=\(describe(r))\nmode=\(mode(file))\ndir mode=\(mode(home + "/backups"))\nbackup user_version=\(ver)\nbackup row=\(rowsSeen)")
     s.close()
@@ -499,7 +499,7 @@ do {
     let s = WorldStore(home: home, now: clock, log: { lines.append($0) })
     check("20 open", describe(s.open()), "ready")
     check("20 lastRecovery", describe(s.lastRecovery), "fresh")
-    check("20 user_version", try? s.scalar("PRAGMA user_version"), "2")
+    check("20 user_version", try? s.scalar("PRAGMA user_version"), "3")
     check("20 empty townsfolk", try? s.scalar("SELECT count(*) FROM townsfolk"), "0")
     check("20 log line", lines.joined(separator: ";"), "Jeb's world could not be restored, so it starts fresh")
     check("20 world.db mode", mode(home + "/world.db"), "600")
@@ -752,10 +752,10 @@ let nowS = Int64(1_780_000_000)
 do {
     let s = WorldStore(home: freshHome(), now: clock)
     check("W-M2 open", describe(s.open()), "ready")
-    check("W-M2 user_version", try? s.scalar("PRAGMA user_version"), "2")
+    check("W-M2 user_version", try? s.scalar("PRAGMA user_version"), "3")
     let t = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('connector','connector_value','observed_seq') ORDER BY name")) ?? []).compactMap { $0[0] }
     check("W-M2 tables", t.joined(separator: ","), "connector,connector_value,observed_seq")
-    check("W-M2 migration_log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000")
+    check("W-M2 migration_log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000")
     let textInt = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 'soon', 1)")
     let badVia = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'nope', 'x', 1, 1)")
     let badSource = fails(s, "INSERT INTO connector_value(plugin, kind, source, at) VALUES ('a', 'k', 'nope', 1)")
@@ -770,11 +770,11 @@ do {
     yes("W-M2 negative numbers fail", negN != nil && negAt != nil && negFresh != nil && negChanged != nil)
     check("W-M2 null n is allowed", fails(s, "INSERT INTO connector_value(plugin, kind, source, n, at) VALUES ('a', 'k', 'observe', NULL, 0)"), nil)
     check("W-M2 good rows", fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 1, 1)"), nil)
-    g("W-M2 fresh", "user_version=2\ntables=\(t.joined(separator: ","))\ntext into INTEGER=\(textInt != nil ? "rejected" : "ok")\nbad via=\(badVia != nil ? "rejected" : "ok")\nbad source=\(badSource != nil ? "rejected" : "ok")\nnegative numbers=\(negN != nil && negAt != nil && negFresh != nil && negChanged != nil ? "rejected" : "ok")")
+    g("W-M2 fresh", "user_version=3\ntables=\(t.joined(separator: ","))\ntext into INTEGER=\(textInt != nil ? "rejected" : "ok")\nbad via=\(badVia != nil ? "rejected" : "ok")\nbad source=\(badSource != nil ? "rejected" : "ok")\nnegative numbers=\(negN != nil && negAt != nil && negFresh != nil && negChanged != nil ? "rejected" : "ok")")
     s.close()
 }
 
-// W-M2u v1 database migrates to 2
+// W-M2u v1 database migrates to the current schema
 do {
     let home = freshHome()
     let v1 = WorldStore(home: home, now: clock, migrations: [WorldSchema.migrations[0]])
@@ -785,15 +785,136 @@ do {
     v1.close()
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("W-M2u reopen", describe(s.open()), "ready")
-    check("W-M2u version", try? s.scalar("PRAGMA user_version"), "2")
+    check("W-M2u version", try? s.scalar("PRAGMA user_version"), "3")
     let facts = (try? s.rows("SELECT plugin, kind, at, e1, n FROM raw_fact"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
     let jobs = (try? s.rows("SELECT plugin, job, crashes FROM job_state"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
     check("W-M2u raw_fact intact", facts, "sim|presence|1779999000|away|2")
     check("W-M2u job_state intact", jobs, "sim|presence|3")
     check("W-M2u new tables", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE name IN ('connector','connector_value','observed_seq')"), "3")
-    check("W-M2u log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1790000000")
-    g("W-M2u v1 to v2", "version=2\nraw_fact=\(facts ?? "nil")\njob_state=\(jobs ?? "nil")\nmigration_log=1@1780000000;2@1790000000")
+    check("W-M2u log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1790000000;3@1790000000")
+    g("W-M2u v1 to v3", "version=3\nraw_fact=\(facts ?? "nil")\njob_state=\(jobs ?? "nil")\nmigration_log=1@1780000000;2@1790000000;3@1790000000")
     s.close()
+}
+
+// MARK: WS slack_name (migration 3, World.slackNames and World.syncSlackNames)
+func slackRows(_ w: World) -> [String] {
+    ((try? w.store.rows("SELECT id, kind, name, saved_at, named_at, left_at FROM slack_name ORDER BY id")) ?? []).map { $0.map { $0 ?? "nil" }.joined(separator: "|") }
+}
+func at(_ t: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(t)) }
+let chan = "C0EXAMPLE01", chan2 = "C0EXAMPLE09", person = "U0EXAMPLE01"
+
+// WS1 a fresh database has the table
+do {
+    let s = WorldStore(home: freshHome(), now: clock)
+    _ = s.open()
+    let cols = ((try? s.rows("SELECT name FROM pragma_table_info('slack_name') ORDER BY cid")) ?? []).compactMap { $0[0] }
+    check("WS1 columns", cols.joined(separator: ","), "id,kind,name,saved_at,named_at,left_at")
+    check("WS1 version", try? s.scalar("PRAGMA user_version"), "3")
+    check("WS1 left_at is nullable", try? s.scalar("SELECT \"notnull\" FROM pragma_table_info('slack_name') WHERE name = 'left_at'"), "0")
+    check("WS1 empty", try? s.scalar("SELECT count(*) FROM slack_name"), "0")
+    s.close()
+}
+
+// WS2 a v2 database upgrades to v3 and keeps its rows
+do {
+    let home = freshHome()
+    let v2 = WorldStore(home: home, now: clock, migrations: Array(WorldSchema.migrations[0...1]))
+    _ = v2.open()
+    try? v2.execute("INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 1, 1)")
+    try? v2.execute("INSERT INTO townsfolk(id, character, first_seen, last_seen) VALUES ('t1', 'jeb', 1, 2)")
+    check("WS2 v2 version", try? v2.scalar("PRAGMA user_version"), "2")
+    v2.close()
+    let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
+    check("WS2 reopen", describe(s.open()), "ready")
+    check("WS2 version", try? s.scalar("PRAGMA user_version"), "3")
+    check("WS2 v2 rows intact", try? s.scalar("SELECT (SELECT count(*) FROM connector) || '|' || (SELECT character FROM townsfolk WHERE id = 't1')"), "1|jeb")
+    check("WS2 slack_name exists and empty", try? s.scalar("SELECT count(*) FROM slack_name"), "0")
+    check("WS2 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 3"), "1790000000")
+    g("WS2 v2 to v3", "version=3\nrows kept=1|jeb\nslack_name=0")
+    s.close()
+}
+
+// WS3 sync: upserts, marks unpicked rows as left (never deletes), re-pick clears it, keeps a row when the name is unknown, named_at moves on rename
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    var seen: [String] = []
+    func step(_ label: String) { seen.append("\(label): " + slackRows(w).joined(separator: " ; ")) }
+    check("WS3 sync ok", String(w.syncSlackNames(picks: [(chan, "channel"), (person, "person")], names: [chan: "general-example", person: "Sample Person One"], now: at(1000))), "true")
+    check("WS3 upserted", slackRows(w).joined(separator: " ; "), "\(chan)|channel|general-example|1000|1000|nil ; \(person)|person|Sample Person One|1000|1000|nil")
+    step("1 picked")
+    w.syncSlackNames(picks: [(chan, "channel")], names: [chan: "general-example", person: "Sample Person One"], now: at(2000))
+    check("WS3 unpicked is marked left, not deleted", slackRows(w).last, "\(person)|person|Sample Person One|1000|1000|2000")
+    check("WS3 the picked row is untouched", slackRows(w).first, "\(chan)|channel|general-example|1000|1000|nil")
+    step("2 unpicked person")
+    w.syncSlackNames(picks: [(chan, "channel")], names: [:], now: at(2500))
+    yes("WS3 an already left row keeps its left_at", slackRows(w).last?.hasSuffix("|2000") == true)
+    w.syncSlackNames(picks: [(chan, "channel"), (person, "person")], names: [:], now: at(3000))
+    check("WS3 re-pick without a name keeps the row and clears left_at", slackRows(w).last, "\(person)|person|Sample Person One|1000|1000|nil")
+    step("3 re-picked, no name")
+    w.syncSlackNames(picks: [(chan, "channel"), (person, "person")], names: [chan: "general-renamed"], now: at(4000))
+    check("WS3 a rename updates the name and named_at", slackRows(w).first, "\(chan)|channel|general-renamed|1000|4000|nil")
+    step("4 renamed")
+    w.syncSlackNames(picks: [(chan, "channel"), (chan2, "channel")], names: [:], now: at(4500))
+    check("WS3 a pick with no name and no row adds nothing", String(slackRows(w).count), "2")
+    w.syncSlackNames(picks: [], names: [chan: "x-name"], now: at(5000))
+    check("WS3 nothing picked: every picked row is left now, an earlier left_at stays", slackRows(w).map { String($0.split(separator: "|", omittingEmptySubsequences: false).last ?? "") }.joined(separator: ","), "5000,4500")
+    step("5 none picked")
+    w.syncSlackNames(picks: [(chan, "channel")], names: [chan: "general-renamed"], now: at(6000))
+    check("WS3 same name: re-pick clears left_at and named_at stays", slackRows(w).first, "\(chan)|channel|general-renamed|1000|4000|nil")
+    step("6 same name")
+    check("WS3 bad picks and bad kinds are skipped", String(w.syncSlackNames(picks: [("SHORT", "channel"), (chan2, "dm")], names: ["SHORT": "x", chan2: "y"], now: at(8000))), "true")
+    check("WS3 and add nothing", String(slackRows(w).count), "2")
+    check("WS3 a name too long is skipped", String(w.syncSlackNames(picks: [(chan2, "channel")], names: [chan2: String(repeating: "n", count: 81)], now: at(8100))), "true")
+    check("WS3 still two rows", String(slackRows(w).count), "2")
+    g("WS3 sync", seen.joined(separator: "\n"))
+    w.close()
+}
+
+// WD names for IDs that are not picked are not saved
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    w.syncSlackNames(picks: [(chan, "channel")], names: [chan: "general-example", person: "Sample Person One", chan2: "other-example"], now: at(1000))
+    check("WD only the picked ID has a row", slackRows(w).joined(separator: " ; "), "\(chan)|channel|general-example|1000|1000|nil")
+    check("WD and none is kept for the others, left or not", w.slackNames(includeLeft: true).keys.sorted().joined(separator: ","), chan)
+    w.close()
+}
+
+// WS4 the CHECKs
+do {
+    let s = WorldStore(home: freshHome(), now: clock)
+    _ = s.open()
+    func insert(_ id: String, _ kind: String, _ name: String) -> String? {
+        fails(s, "INSERT INTO slack_name(id, kind, name, saved_at, named_at) VALUES (?, ?, ?, 1, 1)", [.text(id), .text(kind), .text(name)])
+    }
+    check("WS4 a good row", insert(chan, "channel", "n"), nil)
+    yes("WS4 bad kind", insert(chan2, "dm", "n") != nil)
+    yes("WS4 id too short", insert("C0SHORT", "channel", "n") != nil)
+    yes("WS4 id too long", insert("C0" + String(repeating: "A", count: 14), "channel", "n") != nil)
+    yes("WS4 empty name", insert(chan2, "channel", "") != nil)
+    yes("WS4 name over 80", insert(chan2, "channel", String(repeating: "n", count: 81)) != nil)
+    yes("WS4 text into INTEGER", fails(s, "INSERT INTO slack_name(id, kind, name, saved_at, named_at) VALUES ('C0EXAMPLE05', 'channel', 'n', 'one', 1)") != nil)
+    yes("WS4 duplicate id", insert(chan, "channel", "m") != nil)
+    g("WS4 checks", "bad kind, short or long id, empty or long name, text into INTEGER, duplicate id: all rejected")
+    s.close()
+}
+
+// WS5 slackNames gives names only, WS6 and leaves left rows out
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    check("WS5 empty", String(w.slackNames().count), "0")
+    w.syncSlackNames(picks: [(chan, "channel"), (person, "person")], names: [chan: "general-example", person: "Sample Person One"], now: at(1000))
+    check("WS5 id to name only", w.slackNames().map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), "\(chan)=general-example,\(person)=Sample Person One")
+    w.syncSlackNames(picks: [(chan, "channel")], names: [:], now: at(2000))
+    check("WS6 left rows are omitted", w.slackNames().map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), "\(chan)=general-example")
+    check("WS6 includeLeft keeps the left rows", w.slackNames(includeLeft: true).map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ","), "\(chan)=general-example,\(person)=Sample Person One")
+    check("WS6 and are still in the table", try? w.store.scalar("SELECT count(*) FROM slack_name"), "2")
+    w.syncSlackNames(picks: [(chan, "channel"), (person, "person")], names: [:], now: at(3000))
+    check("WS6 a re-pick lists it again", String(w.slackNames().count), "2")
+    g("WS5 names", "id to name only; left rows omitted; re-pick lists again")
+    w.close()
 }
 
 // W-V1 golden bytes

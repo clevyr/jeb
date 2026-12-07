@@ -1,6 +1,7 @@
-// Jeb's store, read for three things only: the `farm` key, the `live:*` keys
-// (one per running session, see the mod's hooks/live.ts) and the `areas` key (the
-// projects' areas, see Area.swift). Every other key is
+// Jeb's store, read for four things only: the `farm` key, the `live:*` keys
+// (one per running session, see the mod's hooks/live.ts), the `areas` key (the
+// projects' areas, see Area.swift) and the `slackdir:*` keys (sealed Slack names, kept as bytes
+// and opened only by SlackHarvest.swift while "Load Slack names" is on). Every other key is
 // skipped as bytes by a small scanner and never decoded, so nothing else in the
 // file (the sessions' heartbeats among them) is ever parsed, kept or passed on.
 //
@@ -38,6 +39,8 @@ enum StoreLimits {
     static let liveBytes = 32 << 10    // one live record (a drop happening's art included)
     static let liveRecords = 16        // live records read; the mod keeps at most 8
     static let areasBytes = 24 * 1536  // the areas object: 24 areas of about 1.5 KB at most
+    static let slackdirBytes = 64 << 10 // one sealed Slack name record (the plugin's own cap is 44 KiB of names, sealed and encoded)
+    static let slackdirRecords = 8     // sealed records read; the plugin keeps one per running session
 }
 
 /// The parts of the store the desktop may read, as raw JSON bytes per key.
@@ -45,10 +48,11 @@ struct StoreSlices: Equatable {
     var farm: Data?
     var live: [String: Data] = [:] // token -> record bytes
     var areas: Data?
+    var slackdir: [String: Data] = [:] // token -> sealed record bytes (opened only by SlackStoreNames, never decoded here)
 }
 
 /// Splits the top level of a JSON object into keys and value byte ranges, and
-/// keeps only `farm`, `live:<token>` and `areas` values. Other values are stepped over
+/// keeps only `farm`, `live:<token>`, `slackdir:<token>` and `areas` values. Other values are stepped over
 /// (strings and brackets matched, nothing decoded). Returns nil for anything that
 /// is not a well-formed top-level object.
 func storeSlices(_ data: Data) -> StoreSlices? {
@@ -117,6 +121,11 @@ func storeSlices(_ data: Data) -> StoreSlices? {
                 let token = String(key.dropFirst(5))
                 if isToken(token), valueRange.count <= StoreLimits.liveBytes, out.live.count < StoreLimits.liveRecords {
                     out.live[token] = Data(UnsafeBufferPointer(rebasing: b[valueRange]))
+                }
+            } else if key.hasPrefix("slackdir:") {
+                let token = String(key.dropFirst(9))
+                if isToken(token), valueRange.count <= StoreLimits.slackdirBytes, out.slackdir.count < StoreLimits.slackdirRecords {
+                    out.slackdir[token] = Data(UnsafeBufferPointer(rebasing: b[valueRange]))
                 }
             }
             ws()

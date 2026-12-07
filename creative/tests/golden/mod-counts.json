@@ -4,9 +4,12 @@
   "perf.test.tsx": 19,
   "lore.test.tsx": 3,
   "drops.test.tsx": 58,
-  "slack-read.test.tsx": 5
+  "slack-read.test.tsx": 5,
+  "slack-dir.test.tsx": 3,
+  "slack-harvest.test.tsx": 11,
+  "slack-fetch.test.tsx": 59
  },
- "test_count": 417,
- "hooks_bytes": 579399,
+ "test_count": 503,
+ "hooks_bytes": 654889,
  "tree_size": 2377297
 }

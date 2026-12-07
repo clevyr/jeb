@@ -45,6 +45,8 @@ final class UpdateNotifier {
     private let statusFile = jebHome + "/update-status.json"
     private let live: Bool
     private let banner: Banner?
+    /// What clicking the Slack names banner does (main.swift opens the Slack Whitelist window).
+    var openSlackWhitelist: (() -> Void)?
     private var greetedDry = Set<String>()      // greetings only logged (not shown), so each is logged once
 
     /// Shows banners in an app bundle, or in a raw binary with JEB_BANNER=1; never under JEB_BENCH or JEB_MENU_TEST.
@@ -120,11 +122,16 @@ final class UpdateNotifier {
         banner.onIdle = { [weak banner] in banner?.onIdle = nil; done() }
     }
 
-    private func post(id: String, _ note: Note) {
+    /// The banner for the first Slack names found while the Slack Whitelist window is open but behind another; a click opens it.
+    func slackNamesReady(body: String) {
+        post(id: "jeb-slack-names", JebLines.slackNamesReady(body: body), onClick: { [weak self] in self?.openSlackWhitelist?() })
+    }
+
+    private func post(id: String, _ note: Note, onClick: (() -> Void)? = nil) {
         guard let banner = banner else {
             log("notify: would show [\(id)] \"\(note.title)\" / \(note.subtitle): \(note.body.replacingOccurrences(of: "\n", with: " / ")) (\(note.sprite))")
             return
         }
-        banner.show(note, id: id)
+        banner.show(note, id: id, onClick: onClick)
     }
 }

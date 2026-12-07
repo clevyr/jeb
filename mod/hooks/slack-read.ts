@@ -8,8 +8,16 @@ import { SLACK_SERVER, WRITE_TOOL_NAMES } from './observe'
 // only the argument keys listed for it. This module is pure; the caller does the
 // call, and nothing here uses `$`.
 
-// Tool name -> the argument keys it may be given. Empty: no read is made yet.
-export const SLACK_READ_ALLOW: Readonly<Record<string, readonly string[]>> = Object.freeze({})
+// Tool name -> the argument keys it may be given. Three reads are made, only while the
+// desktop's "Load Slack names" setting is on and only from register's one call site: the
+// channel list and a search of users or of channels, behind its picker (see slack-fetch.ts
+// for the arguments and slack-dir.ts for the seal). team_id, name_prefix, shared, include_archived
+// and a cursor on a search are deliberately not allowed.
+export const SLACK_READ_ALLOW: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  slack_list_user_channels: Object.freeze(['types', 'limit', 'cursor', 'exclude_archived', 'format']),
+  slack_search_users: Object.freeze(['keywords', 'natural_language_query', 'limit', 'response_format']),
+  slack_search_channels: Object.freeze(['keywords', 'natural_language_query', 'limit', 'channel_types', 'response_format']),
+})
 
 // A numeric `limit` never goes past this.
 const LIMIT_MAX = 200

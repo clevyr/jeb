@@ -133,6 +133,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             ? "Off in Claude Code: turn it on with /plugin,\nJeb, Configure options, to use this switch."
             : "Weekday surprises at 9:00, 12:00 and 15:00, and a place\nfor each project. Up to 9 Haiku calls a day on your account.\nOff stops new ones; what's on the farm stays.")
         features.addItem(drops)
+        features.addItem(.separator())
+        let slack = NSMenu()
+        let slackNames = action("Load names", #selector(toggleSlackNames))
+        slackNames.state = (app.slackController?.loadingChecked ?? (AppFlagsFile.load().slackNames == true)) ? .on : .off
+        describe(slackNames, "Jeb reads your Slack channel list through Claude Code's\nSlack connector, so the whitelist is ready when you open it.\nRead only. Names stay in memory; only picks are saved.")
+        slack.addItem(slackNames)
+        let whitelist = action("Whitelist…", #selector(openSlackWhitelist))
+        whitelist.state = readScope(home: jebHome)?.isOn == true ? .on : .off
+        describe(whitelist, app.slackController?.menuLine
+            ?? "Count only the Slack channels and people you pick.\nOff counts every Slack call. Jeb never writes to Slack.")
+        slack.addItem(whitelist)
+        features.addItem(submenu("Slack", slack))
         menu.addItem(submenu("Features", features))
 
         menu.addItem(.separator())
@@ -325,6 +337,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         guard gate.actionsAllowed else { return }
         AppFlagsFile.update { $0.creativeDrops.toggle() }
         log("menu: creative drops \(AppFlagsFile.load().creativeDrops ? "on" : "off")")
+    }
+
+    /// Features › Slack › Load names: turns the lasting setting off, or on (asking once, the first time, if the owner was never asked).
+    @objc private func toggleSlackNames() {
+        guard gate.actionsAllowed else { return }
+        app.slackWhitelist.toggleLoading()
+    }
+
+    /// Features › Slack › Whitelist…: opens the Slack Whitelist window straight away (the first time ever it asks the one "Load Slack names?" question first).
+    @objc private func openSlackWhitelist() {
+        guard gate.actionsAllowed else { return }
+        app.slackWhitelist.openFromMenu()
     }
 
     @objc private func showSampleBanners() {

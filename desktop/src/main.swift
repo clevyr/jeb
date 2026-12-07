@@ -286,7 +286,18 @@ final class App {
 
     init(artSource: ArtSource, art: Art) { self.artSource = artSource; self.art = art }
 
+    /// The sealed Slack name records in the store (opened by SlackStoreNames while "Load Slack names" is on).
+    var slackdirSlices: [String: Data] { source.slices.slackdir }
+
+    /// The tokens of the live Claude Code sessions right now: only their sealed Slack records are opened.
+    var liveSlackTokens: Set<String> {
+        let now = Date()
+        return Set(source.live.filter { $0.value.isCurrent(now: now) }.map { $0.key })
+    }
+
     func start() {
+        try? FileManager.default.removeItem(atPath: jebHome + "/slackdir-request.json")   // a request file an earlier version left behind
+        cleanSlackLaunch(home: jebHome)   // a slackLoad / slackCollect signal and a key file an earlier run left behind: nothing is loading yet
         _ = source.refresh()
         story.noteAreas(source.areas)
         heartbeat.waiting = { [weak self] in !(self?.tookOver ?? true) }
@@ -401,6 +412,7 @@ final class App {
         let changed = source.refresh()
         guard changed.farm || changed.live || changed.areas else { return }
         if changed.areas { story.noteAreas(source.areas) }
+        if changed.live { slackController?.sessionsChanged() }   // a Claude Code session came or went: "Load Slack names" may ask for a load
         story.ingest(live: source.live)
         // The windows on the Spaces showing now get it at once; the others (each Space has its
         // own window and scene) catch up within a few seconds, or as soon as their Space shows.
@@ -506,6 +518,23 @@ final class App {
         updatePause()
         log("broadcast window closed")
     }
+
+    // MARK: The Slack Whitelist (SlackWhitelistController.swift): created at launch when "Load Slack names" is on, else on first use.
+
+    /// The Slack Whitelist's controller: owns the "Load Slack names" setting, the window, the clocks and scope.json.
+    private(set) var slackController: SlackWhitelistController?
+    var slackWhitelist: SlackWhitelistController {
+        if let c = slackController { return c }
+        let controller = SlackWhitelistController(art: { [unowned self] in self.art }, world: { world }, live: { [unowned self] in
+            let now = Date()
+            return Set(self.source.live.filter { $0.value.isCurrent(now: now) }.map { $0.key })
+        })
+        controller.onChange = { [weak self] in self?.onSlackWhitelistChange?() }
+        slackController = controller
+        return controller
+    }
+    /// Main.swift wires this: a menu refresh.
+    var onSlackWhitelistChange: (() -> Void)?
 
     func buildWindows() {
         let farm = source.farm, live = source.live
@@ -890,13 +919,16 @@ func bannerLook() -> BannerLook {
 }
 let updateNotifier = UpdateNotifier(art: { desktop.art }, look: bannerLook)
 updateNotifier.start()
+if env["JEB_BENCH"] == nil, AppFlagsFile.load().slackNames == true { desktop.slackWhitelist.start() }   // "Load Slack names" was left on: load again
 statusMenu.onSample = { updateNotifier.preview {} }
+updateNotifier.openSlackWhitelist = { if MigrationGate(migrating: desktop.migrating).actionsAllowed { desktop.slackWhitelist.openFromMenu() } }
 AgentHeal.atStartup()       // a release install's dropped agents are loaded again, off the main thread
 log("started (occlusion pause \(noPause ? "off" : "on"), idle pause after \(Int(idleSeconds)) s, art \(artPath))")
 
 /// Stops cleanly (SIGUSR1: a newer instance has taken over, reason .handover; the menu's Quit and the other signals, .appQuit):
 /// the connector children first (up to 7 s).
 func shutDown(reason: ShutdownReason = .appQuit) -> Never {
+    desktop.slackController?.tearDown()
     jobQueue?.stop()
     connectors?.stopAllAndWait(reason: reason, timeoutS: 7)
     world?.flush()

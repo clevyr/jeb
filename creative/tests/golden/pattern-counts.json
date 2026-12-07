@@ -1,5 +1,5 @@
 {
- "files_chars": 594788,
+ "files_chars": 670279,
  "forbidden": {
   "\\$\\.http\\.": 0,
   "\\$\\.process\\.": 0,
@@ -20,7 +20,7 @@
  },
  "counted": {
   "model calls": 2,
-  "mcp calls": 0,
+  "mcp calls": 1,
   "fs reads": 1,
   "timers": 1,
   "raw timers": 0,

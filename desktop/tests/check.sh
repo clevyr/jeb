@@ -7,7 +7,7 @@
 #   through JEB_TEST_NOW / JEB_TEST_PID.
 #   --only <prefix> only the goldens whose path starts with <prefix>, e.g. runtime/follow or release/steps/auto-minor;
 #                   --only dev-run runs just dev/run's own test (desktop/tests/dev-run.sh), --only defaults just run-defaults-test.sh, --only devmark just run-devmark-test.sh, --only handoff just run-handoff-test.sh
-#                   --only sanitize just run-sanitize-test.sh, --only connector-host just run-connector-host-test.sh, --only world just run-world-test.sh, --only job-queue just run-job-queue-test.sh, --only sim just plugins/sim/tests/run-sim-test.sh (the connector simulator)
+#                   --only sanitize just run-sanitize-test.sh, --only connector-host just run-connector-host-test.sh, --only world just run-world-test.sh, --only job-queue just run-job-queue-test.sh, --only scope just run-scope-test.sh, --only slackdir just run-slackdir-test.sh, --only sim just plugins/sim/tests/run-sim-test.sh (the connector simulator)
 #   --update        write the produced files into desktop/tests/golden (for intentional deviations; review the diff)
 #   --render        also run the parity compare against the frozen band-out.txt (needs a built desktop/src/JebDesktop)
 #
@@ -39,8 +39,12 @@ case "$ONLY" in ""|sanitize*) sh "$ROOT/desktop/tests/run-sanitize-test.sh" || E
 case "$ONLY" in ""|connector-host*) sh "$ROOT/desktop/tests/run-connector-host-test.sh" || EXTRA=1;; esac
 case "$ONLY" in ""|world*) sh "$ROOT/desktop/tests/run-world-test.sh" || EXTRA=1;; esac
 case "$ONLY" in ""|job-queue*) sh "$ROOT/desktop/tests/run-job-queue-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|scope*) sh "$ROOT/desktop/tests/run-scope-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|slackdir*) sh "$ROOT/desktop/tests/run-slackdir-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|slackharvest*) sh "$ROOT/desktop/tests/run-slackharvest-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|slackwhitelist*) sh "$ROOT/desktop/tests/run-slackwhitelist-test.sh" || EXTRA=1;; esac
 case "$ONLY" in ""|sim*) sh "$ROOT/plugins/sim/tests/run-sim-test.sh" || EXTRA=1;; esac
-case "$ONLY" in dev-run*|defaults*|devmark*|handoff*|sanitize*|connector-host*|world*|job-queue*|sim*) exit $EXTRA;; esac
+case "$ONLY" in dev-run*|defaults*|devmark*|handoff*|sanitize*|connector-host*|world*|job-queue*|scope*|slackdir*|slackharvest*|slackwhitelist*|sim*) exit $EXTRA;; esac
 TMP=${TMPDIR:-/tmp}; TMP=${TMP%/}      # macOS's default TMPDIR ends in "/"; a "//" in a path would dodge the normalizer
 
 # build the checker when a source is newer than the binary. Explicit file list.

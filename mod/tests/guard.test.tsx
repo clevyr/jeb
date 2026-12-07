@@ -726,7 +726,7 @@ test('GD1 through a stretch of work Jeb reads no file, registers no command, and
     if (watched.includes(event)) {
       const hook = rest[rest.length - 1]
       rest[rest.length - 1] = (...args: any[]) => {
-        // The one file Jeb may read is the app's flags file, for the creative drops.
+        // The one file Jeb may read is the app's flags file, for the creative drops and the Slack names' load signal.
         if (!(event === 'fs.read' && args[1]?.path === '/home/zxquser/Library/Application Support/Jeb/flags.json')) {
           asked.push(event)
         }
@@ -1762,7 +1762,7 @@ test('GD3 areas: every offline area, over many keys and profiles, is within the 
   }
 })
 
-test('GD1 areas: the model is asked only by signals.ts: every call of a day is a drop\'s or an area\'s own prompt, and no other hook module\'s code calls the model or reaches the web, a process, a file write, a notice or an MCP server', { timeoutMs: 120_000 }, async ($, on) => {
+test('GD1 areas: the model is asked only by signals.ts: every call of a day is a drop\'s or an area\'s own prompt, and no other hook module\'s code calls the model or reaches the web, a process, a file write, a notice or an MCP server (the Slack reads behind the whitelist aside: see slack-fetch.test.tsx)', { timeoutMs: 120_000 }, async ($, on) => {
   rig(on)
   areaWorld(areaReplyFor)
   await start($)

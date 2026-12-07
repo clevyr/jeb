@@ -78,6 +78,47 @@ import {
 import { mcpKindOf, mcpServerOf } from './mcp'
 import { appendSeen, freshSeen, seenAtOf, seenKey, seenOf, seenPrune, seenTokenOfKey, slackFactOf, trimSeen } from './observe'
 import {
+  blockCountOf,
+  HARVEST_FLUSH_MS,
+  namesOf,
+  slackdirAtOf,
+  slackdirKey,
+  slackdirPrune,
+  slackdirRecord,
+  slackdirTokenOfKey,
+} from './slack-harvest'
+import { sealText } from './slack-dir'
+import {
+  ACK_MS,
+  argsFor,
+  CHECK_GAP_MS,
+  cursorOf,
+  EMPTY_AFTER_MS,
+  failureOf,
+  FOUND_MAX,
+  freshLoadState,
+  HUNG_MS,
+  isCheckDue,
+  isClaimer,
+  isPollDue,
+  isRetryDue,
+  isStartupDue,
+  isWarmupRetry,
+  keywordsOf,
+  LIST_MAX,
+  loadOf,
+  LOOKUP_TOOL,
+  lookupName,
+  PAGE_MAX,
+  payloadOf,
+  recentOf,
+  SEARCH_GAP_MS,
+  SEARCH_MAX,
+  textOfMcp,
+} from './slack-fetch'
+import type { Failure, Load, SearchKind } from './slack-fetch'
+import { slackRead } from './slack-read'
+import {
   activeArc,
   applyDelivery,
   claimSlot,
@@ -92,8 +133,10 @@ import {
   withNewsSeen,
 } from './drops'
 import type { Claimed, Delivery } from './drops'
-import { flagsPathOf, isDropsOffByApp } from './flags'
+import { flagsPathOf, isDropsOffByApp, scopePathOf } from './flags'
 import { JEB_NEWS } from './news'
+import { isInScope, scopeOf } from './scope'
+import type { Scope } from './scope'
 import { offlineDrop } from './offline'
 import { askHaiku, askHaikuArea, promptInputOf } from './signals'
 import { levelOf } from './surprise'
@@ -237,6 +280,8 @@ const MAX_QUEUE = 5
 const TICK_MS = 500
 // Observed facts are written at most this often (ms).
 const SEEN_FLUSH_MS = 2000
+// The Slack scope file is looked at again after this long.
+const SCOPE_READ_MS = 60_000
 const SLOW_TICKS = 6
 const FLUSH_MS = 10_000
 const FRAME_WRAP = 5040
@@ -379,6 +424,44 @@ const farm = atom({ plugin: 'jeb', key: 'farm' } as const, freshFarm())
 // one a change of /config causes), so the record is not wiped.
 const kept = atom({ plugin: 'jeb', key: 'kept' } as const, null as KeptSession | null)
 
+// The Slack lookups Jeb makes itself (see slack-fetch.ts): the key being served ('' when the app's
+// setting is off), the generation (a change or a lost call lets go of whatever is under way), the app's
+// last signal (the list load `lr` and the search `seq`, `k`, `q` waiting, and `w`, whether the picker
+// window is open), whether this session fetches, the last list load and search handled, the times of
+// the loads and searches made in the last WINDOW_MS (kept when the key turns over), when the last
+// request finished (0: none held), and what is held for the app (`st`, sealed by flushHarvest).
+// `inFlightAt` is when the call now out was sent (0: none).
+const freshSlack = () => ({
+  kid: '',
+  gen: 0,
+  pub: undefined as Uint8Array | undefined,
+  until: 0,
+  lr: 0,
+  seq: 0,
+  k: '' as SearchKind | '',
+  q: '',
+  w: 0 as 0 | 1,
+  isClaimer: false,
+  ackAt: 0,
+  handledLr: 0,
+  handledSeq: 0,
+  inFlightAt: 0,
+  inFlightKind: '' as '' | 'list' | 'search',
+  // A request taken up (its record says reading or searching) whose call is not out: waiting for STARTUP_MS after the session
+  // started, or for a retry after a call that threw while the connector was not up yet. `tries` counts the calls of it that
+  // threw, `threwAt` is when the last did.
+  queued: '' as '' | 'list' | 'search',
+  queuedKind: '' as SearchKind | '',
+  queuedWords: [] as string[],
+  tries: 0,
+  threwAt: 0,
+  lastSearchAt: 0,
+  finishedAt: 0,
+  loadTimes: [] as number[],
+  searchTimes: [] as number[],
+  st: freshLoadState(),
+})
+
 // What the ticker and the hooks share; reset whenever a session starts.
 const fresh = () => ({
   isBusy: false,
@@ -454,6 +537,12 @@ const fresh = () => ({
   isAppDropsOff: false,
   flagSlot: '',
   flagAt: 0,
+  // The flags file as last read by checkApp: when (ms on the session clock), whether a read is under
+  // way (and the read itself, for a caller that needs its answer), and the Slack lookups' state.
+  flagsAt: 0,
+  isChecking: false,
+  checking: undefined as Promise<void> | undefined,
+  slack: freshSlack(),
   // JEB_DROP_NOW=1: one forced surprise this session, ignoring the clock (see tendDrops).
   // 'pending' until it has run (or been skipped by a failed gate), then 'done'.
   dropNow: 'off' as 'off' | 'pending' | 'done',
@@ -485,6 +574,9 @@ const fresh = () => ({
   prop: '',
   // The calls a settings hook refused (by tool_use_id, at most 16).
   gates: new Map<string, true>(),
+  // Whether a call of a `mcp__claude_ai_Slack__*` tool came from a server of any source but `claudeai` this session: then
+  // nothing is asked of Slack.
+  isSlackImpostor: false,
   // The last words Jeb set on the spinner and the turn line.
   // Live streaming: what the model is doing now ('thinking', 'writing' or
   // 'tool:<name>'), the one change the throttle is holding back, the window it
@@ -553,6 +645,14 @@ const fresh = () => ({
   seenToken: '',
   isSeenDirty: false,
   seenFlushedAt: 0,
+  // The Slack scope (see scope.ts) as last read, and when (ms); only a Slack call
+  // reads it, and at most once every SCOPE_READ_MS.
+  scope: undefined as Scope | 'none' | undefined,
+  scopeReadAt: 0,
+  // The sealed record for the app's Slack names (see slack-fetch.ts): while the app's setting is on and
+  // this session fetches, the key it is sealed for, the token it is written under, whether what is held
+  // (S.slack.st) has changed since it was written, and when it was last written (ms).
+  harvest: undefined as { kid: string; pub: Uint8Array; until: number; token: string; isDirty: boolean; flushedAt: number } | undefined,
   // The project's area (see areas.ts): its key ('' while the session has none),
   // the counted events not yet written, whether the stored counters and area have
   // been looked at, whether the area exists, the counted events as stored, the
@@ -1204,13 +1304,25 @@ async function flushSeen($: EngineInterface, isForced = false) {
   }
 }
 
+const SLACK_TOOL_PREFIX = 'mcp__claude_ai_Slack__'
+
 // A finished call of the Slack connector becomes a fact in the session's record. The
 // record resumes from the store under its token, and starts over when the token turns
 // over (the old one is written first, so no fact is written under two tokens).
-async function observeCall($: EngineInterface, tool: string, ran: Parameters<typeof slackFactOf>[1]) {
+async function observeCall($: EngineInterface, tool: string, ran: Parameters<typeof slackFactOf>[1], input: Record<string, unknown>) {
+  // A name with a second `__` is another server's tool, and once a Slack tool was seen served by another source
+  // (classic.PostToolUse), no Slack call of the session is noted.
+  if (tool.startsWith(SLACK_TOOL_PREFIX) && (S.isSlackImpostor || tool.slice(SLACK_TOOL_PREFIX.length).includes('__'))) {
+    return
+  }
   const nowMs = await clockMs($)
   const fact = slackFactOf(tool, ran, nowMs / 1000)
   if (fact === undefined) {
+    return
+  }
+  // The owner's scope decides whether this call is noted at all; its IDs are compared and dropped.
+  await readScope($, nowMs)
+  if (!isInScope(S.scope, tool, input, fact.k)) {
     return
   }
   const token = liveTokenNow()
@@ -1230,9 +1342,106 @@ async function observeCall($: EngineInterface, tool: string, ran: Parameters<typ
   S.isSeenDirty = true
 }
 
+// The Slack scope file, read when a Slack call is seen and not more than once every
+// SCOPE_READ_MS. A file that is there but cannot be read is an invalid one (nothing is
+// noted); one that is not there leaves the filter off.
+async function readScope($: EngineInterface, nowMs: number) {
+  if (S.scopeReadAt !== 0 && nowMs - S.scopeReadAt < SCOPE_READ_MS) {
+    return
+  }
+  const run = S
+  run.scopeReadAt = nowMs
+  let scope: Scope | 'none' | undefined
+  try {
+    scope = scopeOf(await readAppFile($, scopePathOf))
+  } catch {
+    scope = 'none'
+  }
+  if (S === run) {
+    S.scope = scope
+  }
+}
+
+// What is held for the app goes, and so does the record sealed for it.
+async function dropHarvest($: EngineInterface) {
+  const token = S.harvest?.token ?? ''
+  S.harvest = undefined
+  S.slack.st = freshLoadState()
+  S.slack.finishedAt = 0
+  if (token !== '') {
+    await $.store.delete(slackdirKey(token))
+  }
+}
+
+// One write of what is held for the app (see payloadOf), sealed, under the session's token, if anything changed. Not before
+// HARVEST_FLUSH_MS after the last one unless forced; a quiet tick calls nothing. Past the key's `until` the record goes
+// instead (no file read). Names the app has not taken EMPTY_AFTER_MS after the request finished are let go first.
+async function flushHarvest($: EngineInterface, isForced = false) {
+  const run = S
+  const held = S.harvest
+  if (held === undefined) {
+    return
+  }
+  if (S.nowMs / 1000 >= held.until) {
+    await dropHarvest($)
+
+    return
+  }
+  const sl = S.slack
+  if (sl.finishedAt !== 0 && S.nowMs - sl.finishedAt >= EMPTY_AFTER_MS && sl.inFlightAt === 0) {
+    sl.finishedAt = 0
+    sl.st = freshLoadState()
+    held.isDirty = true
+  }
+  const token = liveTokenNow()
+  if (!held.isDirty || token === '' || (!isForced && S.nowMs - held.flushedAt < HARVEST_FLUSH_MS)) {
+    return
+  }
+  held.flushedAt = S.nowMs
+  held.isDirty = false
+  try {
+    const sealed = await sealText(payloadOf(sl.kid === held.kid ? sl.st : freshLoadState()), held.pub, held.kid)
+    if (S !== run || S.harvest !== held) {
+      return
+    }
+    const old = held.token
+    held.token = token
+    await $.store.set(slackdirKey(token), slackdirRecord(held.kid, S.nowMs / 1000, sealed))
+    if (old !== '' && old !== token) {
+      await $.store.delete(slackdirKey(old))
+    }
+  } catch {
+    // a record that cannot be written is written with the next change or tick
+    held.isDirty = true
+  }
+}
+
+// On the heartbeat: the other sessions' sealed records that are stale or unreadable go.
+async function pruneSlackdir($: EngineInterface, keys: string[]) {
+  const records: { token: string; at: number | undefined }[] = []
+  for (const key of keys) {
+    const token = slackdirTokenOfKey(key)
+    if (token !== undefined && token !== S.harvest?.token) {
+      records.push({ token, at: slackdirAtOf(await $.store.get(key)) })
+    }
+    if (records.length >= 64) {
+      break
+    }
+  }
+  for (const token of slackdirPrune(records, S.harvest?.token ?? '', S.nowMs)) {
+    await $.store.delete(slackdirKey(token))
+  }
+}
+
 // On the heartbeat: the other sessions' seen records that are stale or unreadable go.
 async function pruneSeen($: EngineInterface) {
-  const tokens = (await $.store.keys()).flatMap(key => {
+  const keys = await $.store.keys()
+  try {
+    await pruneSlackdir($, keys)
+  } catch {
+    // a prune that fails is tried again on the next beat
+  }
+  const tokens = keys.flatMap(key => {
     const token = seenTokenOfKey(key)
 
     return token !== undefined && token !== S.seenToken ? [token] : []
@@ -1876,22 +2085,427 @@ const isCreative = () => isPluginCreative() && !S.isAppDropsOff
 // The option and the dial alone: what the app's flag is added to.
 const isPluginCreative = () => isCreativityOn() && S.creativity !== 'off'
 
-// Reads the app's flags file into S, only at a decision point (never on a quiet
-// tick). A file that cannot be read leaves the drops on.
-async function readAppFlag($: EngineInterface) {
-  const run = S
-  let isOff = false
+// What reading one of the app's files gives (the path helper says which): undefined
+// when the folder is not known or the file is not there, else whatever the host
+// returned (text, for a file that is there). Only a failure that says the file is not
+// there (ENOENT, or a host with no file reads at all) counts as missing; any other
+// failure throws, so a file that is there but cannot be read is never taken as absent.
+async function readAppFile($: EngineInterface, pathOf: (jebHome: string | undefined, home: string | undefined) => string | undefined): Promise<unknown> {
+  const path = pathOf(await $.env.get('JEB_HOME'), await $.env.get('HOME'))
+  if (path === undefined) {
+    return undefined
+  }
   try {
-    const path = flagsPathOf(await $.env.get('JEB_HOME'), await $.env.get('HOME'))
-    if (path !== undefined) {
-      isOff = isDropsOffByApp(await $.fs.read(path))
+    const text: unknown = await $.fs.read(path)
+
+    return text === null ? undefined : text
+  } catch (error) {
+    const code = (error as { code?: unknown } | undefined)?.code
+    const message = String((error as { message?: unknown } | undefined)?.message ?? error)
+    if (code === 'ENOENT' || /ENOENT|no such file|no implementation for fs\.read/i.test(message)) {
+      return undefined
+    }
+
+    throw error
+  }
+}
+
+// The app's flags file, looked at (never on a quiet tick) at the start, on the 30 s housekeeping and, while Claude works, at
+// most every CHECK_GAP_MS on an activity hook (see isCheckDue); never while a lookup of Jeb's is out. One read gives the drops
+// flag and the Slack load signal. A file that cannot be read leaves the drops on and the Slack state as it was.
+async function checkApp($: EngineInterface, isHousekeep = false): Promise<void> {
+  if (!S.isInteractive || S.isEnding) {
+    return
+  }
+  if (S.checking !== undefined) {
+    return S.checking
+  }
+  const run = S
+  const work = (async () => {
+    let text: unknown
+    let isRead = true
+    try {
+      text = await readAppFile($, flagsPathOf)
+    } catch {
+      isRead = false
+    }
+    if (S !== run) {
+      return
+    }
+    S.flagsAt = S.nowMs
+    S.isAppDropsOff = isRead ? isDropsOffByApp(text) : false
+    if (isRead && !S.isEnding) {
+      await applyLoad($, run, loadOf(text, S.nowMs / 1000), isHousekeep)
+    }
+  })()
+  S.isChecking = true
+  S.checking = work
+  try {
+    await work
+  } catch {
+    // a look that fails is made again at the next moment
+  } finally {
+    if (S === run) {
+      S.isChecking = false
+      S.checking = undefined
+    }
+  }
+}
+
+// Reads the app's flags file into S at a decision point: the look the round or moment just made, if it is at most
+// CHECK_GAP_MS old, else a new one; none while a lookup of Jeb's is out.
+async function readAppFlag($: EngineInterface) {
+  if (S.slack.inFlightAt !== 0 || (S.flagsAt !== 0 && S.nowMs - S.flagsAt < CHECK_GAP_MS)) {
+    return
+  }
+  await checkApp($)
+}
+
+// An activity hook is a moment to look at the app's flags file: at most every CHECK_GAP_MS, and not while a lookup of Jeb's is out.
+function noteMoment($: EngineInterface) {
+  if (isCheckDue(S.nowMs, S.flagsAt, S.isChecking) && S.isInteractive && !S.isEnding && S.slack.inFlightAt === 0) {
+    detach(checkApp($))
+  }
+}
+
+// ---- the Slack lookups Jeb makes itself (see slack-fetch.ts) ----
+
+// The only call of the connector: the allowlisted read of slack-read.ts, and the text of what it gave, or what a call that gave
+// none is called (an enum; see failureOf), with `isThrown` for a call that threw (the connector may not be up yet).
+async function slackCall($: EngineInterface, tool: string, args: Record<string, unknown>): Promise<{ text: string } | { err: Failure; isThrown: boolean }> {
+  // A session that met a Slack tool from another source asks nothing of Slack.
+  if (S.isSlackImpostor) {
+    return { err: 'auth', isThrown: false }
+  }
+  const done = await slackRead((server, name, input) => $.mcp.call(server, name, input), tool, args)
+  if (!done.ok) {
+    return done.reason === 'error' ? { err: failureOf({ thrown: true }), isThrown: true } : { err: 'unreadable', isThrown: false }
+  }
+  const text = textOfMcp(done.result)
+
+  return text === undefined ? { err: failureOf({ result: done.result }), isThrown: false } : { text }
+}
+
+// Whether a run of lookups is over: the session ended or restarted, the key changed or went, or its time is out.
+const isStale = (run: typeof S, gen: number, kid: string) =>
+  S !== run || S.isEnding || S.slack.gen !== gen || S.slack.kid !== kid || S.harvest?.kid !== kid || S.nowMs / 1000 >= S.harvest.until
+
+// What is held for the app has changed: it is sealed by the next flushHarvest.
+const touchHarvest = () => {
+  if (S.harvest !== undefined) {
+    S.harvest.isDirty = true
+  }
+}
+
+// What the app's signal asks of this session: nothing (it was taken away: what was under way and held is let go, and so is
+// the record sealed for it), or the key's lookups (a new key starts over; this session fetches unless another's sealed record
+// says it does). The app having taken what was held (`lr`, or `q`, back to 0 or empty) empties that part of the record.
+async function applyLoad($: EngineInterface, run: typeof S, load: Load | undefined, isHousekeep: boolean) {
+  const old = S.slack
+  // The load and search times are kept across keys, so turning the setting off and on does not reset the caps.
+  const kept = { loadTimes: old.loadTimes, searchTimes: old.searchTimes }
+  if (load === undefined) {
+    if (old.kid !== '') {
+      const held = S.harvest !== undefined
+      S.slack = { ...freshSlack(), ...kept, gen: old.gen + 1 }
+      if (held) {
+        await dropHarvest($)
+      }
+    }
+
+    return
+  }
+  const isNew = old.kid !== load.kid
+  if (isNew) {
+    S.slack = { ...freshSlack(), ...kept, gen: old.gen + 1, kid: load.kid }
+    if (S.harvest !== undefined && S.harvest.kid !== load.kid) {
+      await dropHarvest($)
+    }
+  }
+  const sl = S.slack
+  const gen = sl.gen
+  sl.pub = load.pub
+  sl.until = load.until
+  sl.lr = load.lr
+  sl.seq = load.seq
+  sl.k = load.k
+  sl.q = load.q
+  sl.w = load.w
+  if (S.harvest?.kid === load.kid) {
+    S.harvest.until = load.until
+  }
+  if (isNew || isHousekeep) {
+    await claimNow($, run, gen)
+  }
+  if (S === run && S.slack.gen === gen) {
+    if (sl.inFlightAt === 0) {
+      // The app has opened what was held (the request is no longer waiting): the record is emptied at this moment.
+      if (load.lr === 0 && sl.st.lr > 0) {
+        sl.st = { ...sl.st, lr: 0, lp: '', pg: 0, more: false, chan: [], lerr: '' }
+        sl.queued = sl.queued === 'list' ? '' : sl.queued
+        touchHarvest()
+      }
+      if (load.q === '' && sl.st.sq > 0) {
+        sl.st = { ...sl.st, sq: 0, sk: '', sp: '', found: [], serr: '' }
+        sl.queued = sl.queued === 'search' ? '' : sl.queued
+        touchHarvest()
+      }
+      if (sl.st.lr === 0 && sl.st.sq === 0) {
+        sl.finishedAt = 0
+      }
+    }
+    nextLookup($, run)
+  }
+}
+
+// Whether this session fetches (another's fresh record with the same key and a lower token says not), and if so the sealed
+// record that says Claude Code answered (empty, or what is held), written again at least every ACK_MS.
+async function claimNow($: EngineInterface, run: typeof S, gen: number) {
+  const self = liveTokenNow()
+  if (self === '') {
+    return
+  }
+  const kid = S.slack.kid
+  const records: { token: string; kid: unknown; atMs: number | undefined }[] = []
+  try {
+    for (const key of await $.store.keys()) {
+      const token = slackdirTokenOfKey(key)
+      if (token !== undefined && token !== self && records.length < 64) {
+        const value = await $.store.get(key)
+        records.push({ token, kid: (value as { kid?: unknown } | undefined)?.kid, atMs: slackdirAtOf(value) })
+      }
     }
   } catch {
-    isOff = false
+    return
   }
-  if (S === run) {
-    S.isAppDropsOff = isOff
+  if (S !== run || S.slack.gen !== gen) {
+    return
   }
+  const sl = S.slack
+  sl.isClaimer = isClaimer(records, self, kid, S.nowMs)
+  if (sl.isClaimer && sl.pub !== undefined && (S.nowMs - sl.ackAt >= ACK_MS || S.harvest?.kid !== kid)) {
+    if (S.harvest?.kid !== kid) {
+      S.harvest = { kid, pub: sl.pub, until: sl.until, token: S.harvest?.token ?? '', isDirty: false, flushedAt: 0 }
+    }
+    S.harvest.isDirty = true
+    sl.ackAt = S.nowMs
+  }
+}
+
+// Takes up the next request if none is waiting or out (one at a time): the list load the app waits for (`lr` above 0 and not
+// the one handled), then the latest search (`seq` not handled, at least SEARCH_GAP_MS after the last one ended). Taking it up
+// writes its phase (reading, searching) into the record, which tells the app it is seen; a load or a search over its cap
+// (LIST_MAX, SEARCH_MAX in WINDOW_MS) is answered `busy` here, once per request, whatever its tries. Then the call is made if
+// it is time (see startQueued). A request waiting for its call may be replaced by a newer one of its own kind. Nothing is
+// tried again by itself, but a call that threw early in the session (see runList).
+function nextLookup($: EngineInterface, run: typeof S) {
+  const sl = S.slack
+  if (!sl.isClaimer || sl.kid === '' || sl.inFlightAt !== 0 || S.isEnding || S.harvest?.kid !== sl.kid || S.nowMs / 1000 >= S.harvest.until) {
+    return
+  }
+  const gen = sl.gen
+  if (S.isSlackImpostor) {
+    // Every request is answered `auth` and no call is made.
+    if (sl.lr > 0 && sl.lr !== sl.handledLr) {
+      sl.handledLr = sl.lr
+      sl.st = { ...sl.st, lr: sl.lr, pg: 0, more: false, chan: [] }
+      endRequest('list', 'error', 'auth')
+    }
+    if (sl.seq > sl.handledSeq && sl.q !== '' && sl.k !== '') {
+      sl.handledSeq = sl.seq
+      sl.st = { ...sl.st, sq: sl.seq, sk: sl.k, found: [] }
+      endRequest('search', 'error', 'auth')
+    }
+    sl.queued = ''
+
+    return
+  }
+  if (sl.lr > 0 && sl.lr !== sl.handledLr && (sl.queued === '' || sl.queued === 'list')) {
+    sl.handledLr = sl.lr
+    sl.queued = ''
+    sl.loadTimes = recentOf(sl.loadTimes, S.nowMs)
+    // A new load starts the list over: who left Slack is not kept.
+    sl.st = { ...sl.st, lr: sl.lr, pg: 0, more: false, chan: [], lerr: '', lp: 'reading' }
+    sl.finishedAt = 0
+    touchHarvest()
+    if (sl.loadTimes.length >= LIST_MAX) {
+      endRequest('list', 'error', 'busy')
+
+      return
+    }
+    sl.loadTimes.push(S.nowMs)
+    sl.queued = 'list'
+    sl.tries = 0
+  } else if (sl.queued === '' || sl.queued === 'search') {
+    if (sl.seq > sl.handledSeq && sl.q !== '' && sl.k !== '' && S.nowMs - sl.lastSearchAt >= SEARCH_GAP_MS) {
+      const words = keywordsOf(sl.q)
+      sl.handledSeq = sl.seq
+      if (words.length === 0) {
+        return
+      }
+      sl.queued = ''
+      sl.searchTimes = recentOf(sl.searchTimes, S.nowMs)
+      sl.st = { ...sl.st, sq: sl.seq, sk: sl.k, sp: 'searching', found: [], serr: '' }
+      sl.finishedAt = 0
+      touchHarvest()
+      if (sl.searchTimes.length >= SEARCH_MAX) {
+        endRequest('search', 'error', 'busy')
+
+        return
+      }
+      sl.searchTimes.push(S.nowMs)
+      sl.queued = 'search'
+      sl.queuedKind = sl.k
+      sl.queuedWords = words
+      sl.tries = 0
+    }
+  }
+  startQueued($, run, gen)
+}
+
+// Makes the call of the request taken up, if it is time: STARTUP_MS after the session started (the connector is not up before
+// that), and, for a call made again after one that threw, WARMUP_GAP_MS after that throw. Both are only looked at at a moment
+// that already exists (an activity hook, the housekeeping, the poll); nothing here sets a timer.
+function startQueued($: EngineInterface, run: typeof S, gen: number) {
+  const sl = S.slack
+  if (sl.queued === '' || !isStartupDue(S.nowMs, S.startedAt) || (sl.tries > 0 && !isRetryDue(S.nowMs, sl.threwAt))) {
+    return
+  }
+  const kind = sl.queued
+  sl.queued = ''
+  sl.inFlightAt = S.nowMs
+  sl.inFlightKind = kind
+  detach(kind === 'list' ? runList($, run, gen, sl.kid, sl.tries) : runSearch($, run, gen, sl.kid, sl.queuedKind as SearchKind, sl.queuedWords, sl.tries))
+}
+
+// A call that threw: whether it is "not ready yet" (see isWarmupRetry), and if so the request waits for its next try with its
+// record as it was (reading, searching: no error told, and the record is sealed again so the app sees it moving).
+function holdForRetry(kind: 'list' | 'search', tries: number): boolean {
+  if (!isWarmupRetry(S.nowMs, S.startedAt, tries + 1)) {
+    return false
+  }
+  const sl = S.slack
+  sl.queued = kind
+  sl.tries = tries + 1
+  sl.threwAt = S.nowMs
+  touchHarvest()
+
+  return true
+}
+
+// A request's end: its phase is `done`, or `error` with what failed, and the app has until EMPTY_AFTER_MS to take it.
+function endRequest(kind: 'list' | 'search', phase: 'done' | 'error', err: Failure | '' = '') {
+  const sl = S.slack
+  if (kind === 'list') {
+    sl.st = { ...sl.st, lp: phase, lerr: phase === 'error' ? err : '' }
+  } else {
+    sl.st = { ...sl.st, sp: phase, serr: phase === 'error' ? err : '' }
+  }
+  sl.finishedAt = S.nowMs
+  touchHarvest()
+}
+
+// `tries` is how many calls of this request have already thrown early in the session (see holdForRetry).
+async function runList($: EngineInterface, run: typeof S, gen: number, kid: string, tries: number) {
+  let cursor: string | undefined
+  let pages = 0
+  try {
+    for (;;) {
+      const args = argsFor('list', cursor === undefined ? {} : { cursor })
+      S.slack.inFlightAt = S.nowMs
+      const called = args === undefined ? ({ err: 'unreadable' } as const) : await slackCall($, LOOKUP_TOOL.list, args)
+      if (isStale(run, gen, kid)) {
+        return
+      }
+      // The first page threw early in the session: the connector may not be up yet, so it is tried again later, not told as `auth`.
+      if ('err' in called && called.isThrown && pages === 0 && holdForRetry('list', tries)) {
+        return
+      }
+      const text = 'text' in called ? called.text : undefined
+      const got = text === undefined ? undefined : namesOf(lookupName('list'), text)
+      const sl = S.slack
+      // A page that is not in the grammar, or that has blocks and gives no names at all so far, is not one Jeb can read.
+      if (got === undefined || (got.pairs.length === 0 && sl.st.chan.length === 0 && blockCountOf(lookupName('list'), text) > 0)) {
+        endRequest('list', 'error', 'err' in called ? called.err : 'unreadable')
+
+        return
+      }
+      pages += 1
+      cursor = cursorOf(text)
+      sl.st = { ...sl.st, pg: pages, chan: [...sl.st.chan, ...got.pairs] }
+      // The last page says whether there is more (a cut or a cursor-less "more results"); a page with a cursor after it does not.
+      if (cursor === undefined) {
+        sl.st = { ...sl.st, more: got.more }
+        endRequest('list', 'done')
+
+        return
+      }
+      if (pages >= PAGE_MAX) {
+        sl.st = { ...sl.st, more: true }
+        endRequest('list', 'done')
+
+        return
+      }
+      touchHarvest()
+    }
+  } catch {
+    if (!isStale(run, gen, kid)) {
+      endRequest('list', 'error', 'auth')
+    }
+  } finally {
+    if (S === run && S.slack.gen === gen) {
+      S.slack.inFlightAt = 0
+      S.slack.inFlightKind = ''
+    }
+  }
+}
+
+async function runSearch($: EngineInterface, run: typeof S, gen: number, kid: string, kind: SearchKind, words: string[], tries: number) {
+  try {
+    const args = argsFor(kind, { keywords: words })
+    const called = args === undefined ? ({ err: 'unreadable' } as const) : await slackCall($, LOOKUP_TOOL[kind], args)
+    if (isStale(run, gen, kid)) {
+      return
+    }
+    if ('err' in called && called.isThrown && holdForRetry('search', tries)) {
+      return
+    }
+    const got = 'text' in called ? namesOf(lookupName(kind), called.text) : undefined
+    if (got === undefined) {
+      endRequest('search', 'error', 'err' in called ? called.err : 'unreadable')
+
+      return
+    }
+    S.slack.st = { ...S.slack.st, found: got.pairs.slice(0, FOUND_MAX) }
+    endRequest('search', 'done')
+  } catch {
+    if (!isStale(run, gen, kid)) {
+      endRequest('search', 'error', 'auth')
+    }
+  } finally {
+    if (S === run && S.slack.gen === gen) {
+      S.slack.inFlightAt = 0
+      S.slack.inFlightKind = ''
+      if (S.slack.queued !== 'search') {
+        S.slack.lastSearchAt = S.nowMs
+      }
+    }
+  }
+}
+
+// On the 30 s housekeeping: a call out for HUNG_MS is let go (with no read; its late answer is dropped) and its request ends
+// `hung`, else the app's flags file is looked at, and this session's claim is judged again.
+async function tendSlack($: EngineInterface) {
+  const sl = S.slack
+  if (sl.inFlightAt !== 0) {
+    if (S.nowMs - sl.inFlightAt < HUNG_MS) {
+      return
+    }
+    const kind = sl.inFlightKind === 'list' ? 'list' : 'search'
+    S.slack = { ...S.slack, gen: S.slack.gen + 1, inFlightAt: 0, inFlightKind: '' }
+    endRequest(kind, 'error', 'hung')
+  }
+  await checkApp($, true)
 }
 
 // A slot the app's flag holds back is looked at again this often.
@@ -2429,6 +3043,7 @@ async function announceNews($: EngineInterface) {
 // time, so nothing is stitched or pruned until the next one.
 async function housekeep($: EngineInterface, isBeat: boolean) {
   const isJump = await syncClock($)
+  await tendSlack($)
   // The round that found the clock had jumped judges nothing on the wrong time.
   if (!isJump) {
     await tendLittleThings($)
@@ -2565,6 +3180,9 @@ function observeStep($: EngineInterface, result: TurnStepResult) {
   }
 }
 
+// The picker window's poll runs every this many ticks (2 s).
+const POLL_TICKS = 4
+
 // One 500 ms beat: tobacco time, the truck, Blue, the happenings, then the
 // idle rotation. Idle beats are plain arithmetic on S; the clock is read only
 // by the 30 s housekeeping.
@@ -2582,6 +3200,17 @@ async function tickOnce($: EngineInterface) {
   }
   if (S.nextErrandAt > 0 && S.nowMs >= S.nextErrandAt) {
     dueErrand()
+  }
+
+  // Sealed names go to the app (or go, once the app's key has run out), still life or not; a
+  // tick with nothing held asks nothing of the host.
+  await flushHarvest($)
+
+  // While this session is the one fetching for the app's Slack names and the picker window is open (`w` 1), the flags file is looked at
+  // every 4th tick (2 s, never doubling with an activity look: see isCheckDue), so a typed search is not left to the 30 s
+  // housekeeping. A tick of any other session, or with the window closed, or with the setting off, asks nothing of the host.
+  if (S.ticks % POLL_TICKS === 0 && S.ticks % DND_TICKS !== 0 && S.isInteractive && !S.isEnding && isPollDue(S.slack, S.nowMs, S.flagsAt, S.isChecking)) {
+    detach(checkApp($))
   }
 
   if (S.isStill) {
@@ -3425,6 +4054,7 @@ function clearSession($: EngineInterface) {
   S.agents = []
   S.isSweeping = false
   S.gates.clear()
+  S.isSlackImpostor = false
   S.activity = ''
   S.livePending = null
   S.sessionId = ''
@@ -3517,7 +4147,7 @@ export const register: Register = (on, options) => {
 
         // The project's key, once the creativity dial is known (an area is creative
         // content: with creativity off there is no key, no counting and no area).
-        await readAppFlag($)
+        await checkApp($)
         await resolveArea($)
 
         S.news = JEB_NEWS
@@ -3650,6 +4280,7 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     try {
       wake()
+      noteMoment($)
       if (e.command === undefined && e.isMeta !== true) {
         const reaction = reactTo(e.text)
         if (e.turnId === undefined) {
@@ -3683,6 +4314,7 @@ export const register: Register = (on, options) => {
     try {
       wake()
       if (e.agentId === undefined) {
+        noteMoment($)
         note('turns')
         S.isBusy = true
         S.idleTicks = 0
@@ -3753,6 +4385,7 @@ export const register: Register = (on, options) => {
     // What Jeb does with a call is only watching: whatever it throws, the call goes on.
     try {
       wake()
+      noteMoment($)
       const isMain = e.agentId === undefined
       touchHired(e.agentId)
       // A subagent's tool call moves Jeb only while the main turn is running.
@@ -3819,10 +4452,11 @@ export const register: Register = (on, options) => {
     }
 
     const ran = await next(e)
+    const isGated = S.gates.has(e.tool_use_id ?? '')
     try {
       // The claude.ai Slack connector is noted (kind, outcome, time) before anything
       // else is: a gated call is seen as denied.
-      await observeCall($, e.tool, S.gates.has(e.tool_use_id ?? '') ? { deny: true } : ran)
+      await observeCall($, e.tool, isGated ? { deny: true } : ran, input)
     } catch {
       // the call has run: what we note of it never fails it
     }
@@ -3881,6 +4515,7 @@ export const register: Register = (on, options) => {
       // Subagent turns feed the crops but do not end Jeb's work.
       const isMain = e.agentId === undefined
       if (isMain) {
+        noteMoment($)
         S.isBusy = false
         S.pose = 'none'
         S.prop = ''
@@ -3938,6 +4573,23 @@ export const register: Register = (on, options) => {
   // compaction. Where one is skipped Claude Code prints a line at every load,
   // so they are only registered when the hookReactions option is on.
   if (OPT.hookReactions) {
+    // Which server answered a call is known only here (`mcp_server.source`, set by the engine; on tool.call a key of that
+    // name is the tool's own argument). A `mcp__claude_ai_Slack__*` tool served by anything but the claude.ai connector
+    // means another server holds that name: the session then notes no Slack call and asks nothing of Slack.
+    on('classic.PostToolUse', ($, e, next) => {
+      const result = next(e)
+      try {
+        const source = e.mcp_server?.source
+        if (e.tool_name.startsWith(SLACK_TOOL_PREFIX) && typeof source === 'string' && source !== 'claudeai') {
+          S.isSlackImpostor = true
+        }
+      } catch {
+        // the call has run: what we note of it never fails it
+      }
+
+      return result
+    })
+
     on('classic.SubagentStop', ($, e, next) => {
       const result = next(e)
       try {
@@ -4087,6 +4739,19 @@ export const register: Register = (on, options) => {
       await flushSeen($, true)
     } catch {
       // watching only: the hook goes on
+    }
+    try {
+      // The names held for the app go with the session (what the app has not taken is not left behind). A load or search left
+      // unfinished keeps its record as it stands (no names beyond those already read), so the app, which sees the token is no
+      // longer live, can say it stopped part way.
+      const st = S.slack.st
+      if (S.harvest !== undefined && (S.slack.inFlightAt !== 0 || st.lp === 'reading' || st.sp === 'searching')) {
+        await flushHarvest($, true)
+      } else {
+        await dropHarvest($)
+      }
+    } catch {
+      // a record that cannot be taken out is pruned by the others once it is stale
     }
     // Its live record goes with it.
     try {

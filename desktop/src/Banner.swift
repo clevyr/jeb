@@ -82,6 +82,8 @@ final class Banner: NSObject, NSWindowDelegate {
     private var leaving = false, gap = false
     private var generation = 0
     private var holds = Set<String>()
+    /// What a click or a VoiceOver press does besides dismissing, by banner id; only a note shown with one has an entry.
+    private var actions: [String: () -> Void] = [:]
     private var resume: DispatchWorkItem?
     private let testing = env["JEB_BANNER_TEST"] == "1"
     private static let maxWaiting = 8
@@ -104,7 +106,8 @@ final class Banner: NSObject, NSWindowDelegate {
 
     /// Queues a banner (shows it at once when nothing else is up). The same id as a waiting one replaces it; as the showing one,
     /// redraws it and restarts its timer.
-    func show(_ note: Note, id: String) {
+    func show(_ note: Note, id: String, onClick: (() -> Void)? = nil) {
+        actions[id] = onClick
         if current?.id == id {
             current = (note, id)
             render(note)
@@ -114,7 +117,7 @@ final class Banner: NSObject, NSWindowDelegate {
         }
         if let i = queue.firstIndex(where: { $0.id == id }) { queue[i] = (note, id) }
         else {
-            if queue.count >= Banner.maxWaiting { log("banner: queue full, dropped [\(queue[0].id)]"); queue.removeFirst() }
+            if queue.count >= Banner.maxWaiting { log("banner: queue full, dropped [\(queue[0].id)]"); actions[queue[0].id] = nil; queue.removeFirst() }
             queue.append((note, id))
         }
         pump()
@@ -123,6 +126,8 @@ final class Banner: NSObject, NSWindowDelegate {
     func dismiss(_ why: String) {
         guard let c = current, !leaving else { return }
         log("banner: dismiss [\(c.id)] (\(why))")
+        let action = actions.removeValue(forKey: c.id)
+        if why == "click" || why == "press" { action?() }
         timer?.invalidate()
         spriteLayer.removeAllAnimations()
         current = nil

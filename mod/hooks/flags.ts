@@ -1,8 +1,12 @@
+import { SCOPE_FILE } from './scope'
+
 // The desktop app's feature flags, as the plugin reads them: one small JSON file
 // in the app's state folder, written only by the app (see NotifyPrefs in the
-// desktop's sources for how the folder is found). Today there is one flag,
-// `creativeDrops`; it is off only when the file says `false`. A missing,
-// unreadable, oversized or malformed file leaves everything on.
+// desktop's sources for how the folder is found). `creativeDrops` is off only when the
+// file says `false`. While the app's "Load Slack names" setting is on, the file also holds
+// `slackLoad` (key id, public key, deadline, the list load and the search waiting; see slack-fetch.ts),
+// which is how the plugin learns to look names up (`slackNames`, the setting itself, is never
+// read here). A missing, unreadable, oversized or malformed file leaves everything on and starts no lookup.
 
 export const FLAGS_FILE = 'flags.json'
 // A file larger than this is not read as flags.
@@ -23,6 +27,9 @@ export const appFilePathOf = (jebHome: string | undefined, home: string | undefi
 
 // Where the flags file is.
 export const flagsPathOf = (jebHome: string | undefined, home: string | undefined) => appFilePathOf(jebHome, home, FLAGS_FILE)
+
+// Where the Slack scope file is (see scope.ts).
+export const scopePathOf = (jebHome: string | undefined, home: string | undefined) => appFilePathOf(jebHome, home, SCOPE_FILE)
 
 // Whether the app has the creative drops off: only a JSON object whose
 // `creativeDrops` is `false` says so.

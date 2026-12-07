@@ -107,6 +107,11 @@ test('FL1 the app has the drops off only for an object with creativeDrops false'
   for (const text of ['{"creativeDrops":true}', '{}', '{"creativeDrops":"false"}', '{"creativeDrops":0}', '[false]', 'false', 'null', 'not json', '', undefined, { creativeDrops: false }]) {
     expect(isDropsOffByApp(text), String(text)).toBe(false)
   }
+  // the Slack names' keys beside it change nothing
+  const signal = '{"k":"","kid":"0123456789abcdef0123456789abcdef","lr":0,"pub":"x","q":"","seq":0,"until":1,"v":1,"w":0}'
+  expect(isDropsOffByApp(`{"creativeDrops":false,"slackNames":true,"slackLoad":${signal}}`)).toBe(true)
+  expect(isDropsOffByApp(`{"creativeDrops":true,"slackNames":false,"slackLoad":${signal}}`)).toBe(false)
+  expect(isDropsOffByApp(`{"slackNames":true,"slackLoad":${signal}}`)).toBe(false)
   const big = `{"creativeDrops":false,"pad":"${'x'.repeat(FLAGS_MAX_BYTES)}"}`
   expect(isDropsOffByApp(big)).toBe(false)
 })
@@ -118,8 +123,8 @@ test('FL2 with the app flag off, a weekday stretch makes no surprise, no model c
   expect(surprises()).toBe(0)
   expect(world.model).toEqual([])
   expect(world.db.get('areas')).toBeUndefined()
-  // Read at the start and when a slot is due (again every ten minutes while it is held back), never on a tick.
-  expect(flagReads()).toBeLessThanOrEqual(50)
+  // Read at the start and on the 30 s housekeeping (a slot due reuses that look), never on a tick: at most two a minute and the start's.
+  expect(flagReads()).toBeLessThanOrEqual(2 * 7 * 60 + 2)
   expect(world.reads.filter(path => path !== FLAGS)).toEqual([])
 })
 
@@ -146,14 +151,14 @@ test('FL2 a missing flags file (the read fails) leaves the drops on', { timeoutM
   expect(world.model.length).toBeGreaterThan(0)
 })
 
-test('FL3 the flags file is read at decision points, about once a slot, not on every tick', { timeoutMs: 120_000 }, async ($, on) => {
+test('FL3 the flags file is read at start and on the 30 s housekeeping; decision points reuse it; never on a quiet tick', { timeoutMs: 120_000 }, async ($, on) => {
   const clock = rig(on, '{"creativeDrops":true}')
   await start($)
   await elapse(clock, 7 * HOUR)
   expect(surprises()).toBe(3)
-  // Start, three slots, and the makeDrop of each slot reads nothing further.
-  expect(flagReads()).toBeGreaterThanOrEqual(4)
-  expect(flagReads()).toBeLessThanOrEqual(8)
+  // The start and one read a round (840 in 7 h); the slots and the makeDrop of each add none.
+  expect(flagReads()).toBeGreaterThanOrEqual(840)
+  expect(flagReads()).toBeLessThanOrEqual(842)
 })
 
 test('FL4 turning the flag back on is noticed at the next slot', { timeoutMs: 120_000 }, async ($, on) => {

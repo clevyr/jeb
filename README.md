@@ -106,7 +106,7 @@ If you'd rather know exactly what does what, the [spoilers are in the reference]
 
 There's nothing to run. Jeb starts when you log in, comes back on its own if it stops, and updates itself at login and every 6 hours.
 
-The menu bar item lets you pause the farm, set the frame rate, check for updates, turn notifications and **Features** (such as Creative Drops) on and off, and save a screenshot to `~/Pictures/Jeb/`. Each feature has a line underneath saying what it does. The full list is in the [reference](docs/reference.md#the-menu-bar).
+The menu bar item lets you pause the farm, set the frame rate, check for updates, turn notifications and **Features** (such as Creative Drops and the Slack Whitelist) on and off, and save a screenshot to `~/Pictures/Jeb/`. Each feature has a line underneath saying what it does. The full list is in the [reference](docs/reference.md#the-menu-bar).
 
 ## FAQ
 
@@ -116,14 +116,15 @@ It's built not to. The frame rate drops when nothing on the farm is moving, and 
 
 ### Does it send my code anywhere?
 
-No. No work names, paths or text ever leave a session; see [Cost and privacy](#cost-and-privacy). Jeb's only network traffic is checking GitHub for updates and, with Creative drops on, the Haiku calls on your own Claude account.
+No. No work names, paths or text ever leave a session; see [Cost and privacy](#cost-and-privacy). Jeb's only network traffic is checking GitHub for updates and, with Creative drops on, the Haiku calls on your own Claude account. With **Load Slack names** on, Jeb reads from Slack through Claude Code's own Slack connector: your channel list, and searches for what you type in the Slack Whitelist. It is read-only, and runs only in an open Claude Code session.
 
 ### How does Jeb use Claude?
 
-In two ways:
+In three ways:
 
 - **It watches your sessions.** Jeb is a Claude Code plugin. As you work, it notices what your sessions are up to (prompts going in, tools running, turns finishing, helpers starting) and keeps a few rough numbers about it on your Mac. The farm grows from those.
 - **It asks Haiku for surprises.** With Creative drops on, it asks Haiku for up to 9 small things a day, such as a happening, a saying or a place for a project. For a surprise, Haiku is told the date, the season, a few farm counts and what it came up with before. For a project's place, it's told only the rough kind of work, such as "testing: high" or "docs: low". It never sees names, paths, prompts or code. The calls go through Claude Code's plugin interface inside your running session; Jeb never starts `claude` itself.
+- **It reads Slack only when you turn on Load Slack names, and never writes.** The first time you open **Features > Slack > Whitelist…** (or tick **Features > Slack > Load names**, or the Load names switch in that window) in the menu bar, Jeb asks "Load Slack names?" once; "Not now" leaves it off and nothing is read. With it on, Jeb's plugin reads your Slack channel list through Claude Code's own Slack connector when Jeb starts, when a Claude Code session starts and when you open the Slack Whitelist, and searches Slack for what you type in the window's People or "Search all of Slack" box, so you can pick by name. It does not read the results of the Slack lookups Claude makes for itself. It runs only in an open Claude Code session: a search takes a few seconds while the window is open, a background load up to about 30 seconds if Claude is idle, and one session does the lookups when several are open. Jeb never posts, reacts or changes anything in Slack, and what the lookups return is never shown to Claude. The names travel from the plugin to the app sealed and are held in memory only, and are loaded again each time, so people who leave Slack drop off. Only the channels and people you pick are saved on your Mac, and a picked name stays saved after you unpick it. Turn it off any time in **Features > Slack > Load names**, or in the whitelist window; Add by ID still works with it off.
 
 ### Do I need an API key?
 
@@ -164,7 +165,7 @@ To make no Haiku calls at all, switch Creative drops off, either way:
 
 That also turns off the weekday surprises and the project places; everything else on the farm keeps working, and whatever is already on the farm stays.
 
-No work names, paths or text ever leave a session. The plugin keeps an area key (a keyed SipHash-2-4 hash, truncated, under a secret unique to your install) and a handful of coarse values. Ticket keys, repo names, prompts and tool output are reduced to those before anything is written, and the tests check that the raw strings never show up in the stored state. When Claude Code uses the claude.ai Slack connector, Jeb notes only that it did: the kind of operation, the outcome and the time. It never keeps message content, channels, users or tool output.
+No work names, paths or text ever leave a session. The plugin keeps an area key (a keyed SipHash-2-4 hash, truncated, under a secret unique to your install) and a handful of coarse values. Ticket keys, repo names, prompts and tool output are reduced to those before anything is written, and the tests check that the raw strings never show up in the stored state. When Claude Code uses the claude.ai Slack connector, Jeb notes only that it did: the kind of operation, the outcome and the time. It never keeps message content, channels, users or tool output. You can limit which Slack calls Jeb notes to the channels and people you choose, in the menu bar under **Features > Slack > Whitelist…**; the file that holds that choice, `scope.json`, contains only the Slack IDs you picked, stays on your Mac, and is never written into what Jeb notes. To show names in that window, and only while Load Slack names is on, Jeb's plugin makes three read-only lookups through Claude Code's claude.ai Slack connector: your channel list (public and private channels you are in, archived ones left out, up to 5 pages of 200), and, for text typed in the window's search box (3 or more characters), a search of people or of channels (20 results each). At most 3 list loads and 40 searches are made in any 10 minutes, so at most 55 calls per 10 minutes, made only from an open Claude Code session, and their results are never shown to Claude or written to the transcript. Jeb does not read the results of the Slack lookups Claude Code makes on its own. A name travels from the plugin to the app sealed (the plugin empties its sealed copy as soon as the app has taken it, within about 2 minutes at most, and deletes it when you turn the setting off, quit Jeb or the session ends) and is held in memory only. Only the names you pick are saved, in `world.db` and its backups, each with an internal scrambled form; a picked name stays in `world.db` after you unpick it, marked as left. Every other name is forgotten when you turn the setting off or quit Jeb, and is loaded fresh each time. Only the name and Slack ID are taken from a lookup (bots and apps are left out): titles, email addresses and time zones are never kept, and a result too large for Claude Code to send inline is skipped. Jeb never writes to Slack.
 
 ## More
 

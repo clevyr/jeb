@@ -27,7 +27,8 @@ const spy = () => {
 test('SR1 no write, unknown, odd-cased or inherited name is allowed, and the caller is never invoked', async () => {
   const names = [
     ...WRITE_TOOL_NAMES,
-    ...READ_TOOL_NAMES,
+    // the allowlisted reads are tested in slack-fetch.test.tsx (SF8)
+    ...READ_TOOL_NAMES.filter(name => !Object.hasOwn(SLACK_READ_ALLOW, name)),
     'authenticate',
     'complete_authentication',
     'slack_delete_everything',
@@ -173,7 +174,7 @@ test('SR4 the plugin lets every tool call through untouched, Slack writes includ
   expect(world.calls.length).toBe(inputs.length)
 })
 
-test('SR5 across a session the plugin raises no mcp.call and no tool.call of its own', { timeoutMs: 60_000 }, async ($, on) => {
+test('SR5 without the app\'s load signal, across a session the plugin raises no mcp.call and no tool.call of its own', { timeoutMs: 60_000 }, async ($, on) => {
   const clock = rig(on)
   await start($)
   await clock.advance(1_000)
