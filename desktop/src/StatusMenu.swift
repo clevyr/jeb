@@ -63,7 +63,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let reps = [1, 2].compactMap { k in art.image("jeb-idle", rows: art.headRows("jeb-idle", 20), scale: k).map(NSBitmapImageRep.init(cgImage:)) }
         guard reps.count == 2 else {
             button.image = nil
-            button.title = "Jeb"
+            button.title = devMark(env: env).map { "Jeb \($0)" } ?? "Jeb"
             return
         }
         // Always 20 pt tall: a taller crop (a holiday costume) scales down to fit, width in proportion.
@@ -73,15 +73,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         image.isTemplate = false
         button.image = image
         button.imageScaling = .scaleNone
-        button.title = ""
-        button.toolTip = "Jeb Desktop"
+        if let mark = devMark(env: env) {
+            button.title = mark
+            button.imagePosition = .imageLeft
+            button.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .bold)
+            button.toolTip = "Jeb Desktop (dev)"
+        } else {
+            button.title = ""
+            button.toolTip = "Jeb Desktop"
+        }
     }
 
     // MARK: The menu, built on open
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let status = NSMenuItem(title: gate.statusLine(statusLine()), action: nil, keyEquivalent: "")
+        let status = NSMenuItem(title: gate.statusLine(devStatusLine(statusLine(), env: env)), action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
         menu.addItem(.separator())

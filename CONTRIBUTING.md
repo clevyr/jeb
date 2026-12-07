@@ -35,9 +35,9 @@ That takes several minutes. `jebgates` also runs one piece at a time: `parity`, 
 
 `dev/run` runs this working tree's plugin and desktop app on a separate dev farm, with the installed Jeb paused meanwhile. Most of the time one command is all you need:
 
-    dev/run            # starts the dev app, opens a dev Claude Code session, and stops it all when you exit the session
+    dev/run            # shows the dev Jeb and gives the terminal back; run it again after a change
 
-Arguments go to `claude` (for example `dev/run --resume`). `dev/run --surprise` (or `dev/run claude --surprise`) also runs one surprise right away instead of waiting for a 9, 12 or 15 weekday slot, at any hour; the Creative Drops switch and the daily model-call cap still apply. The pieces, for when you want them separately:
+It starts the dev app, or, when one already runs, syncs the plugin and relaunches the app only if the Swift sources changed. The build is skipped when nothing in `desktop/src` changed (a stamp in the dev home), and dev builds are unoptimized for speed (about 13 s instead of 40 s); set `JEB_DEV_OPT=1` for an optimized dev build. It does not open Claude Code: use `dev/run claude` for a dev session (`dev/run claude --surprise` also runs one surprise right away instead of waiting for a 9, 12 or 15 weekday slot, at any hour; the Creative Drops switch and the daily model-call cap still apply). `dev/run stop` stops the dev app and restores the installed Jeb. The pieces, for when you want them separately:
 
     dev/run start      # pauses updates and quits the installed app, builds, syncs the plugin, launches the dev app
     dev/run claude     # a Claude Code session with the staged dev plugin (extra arguments pass through)

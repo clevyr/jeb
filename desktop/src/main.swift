@@ -270,8 +270,9 @@ final class App {
     private var pausedSeconds = 0.0, pausedSince: Date?
     private var shownSeconds = 0.0, shownSince: Date? // for the stats: time the desktop was in view
     private let builtAt = modified(executablePath)
-    private var seenBinary: Date?, triedBinary: Date?
+    private var seenBinary: Date?, triedBinary: Date?, ignoredBinary: Date?
     private var tookOver = false
+    private var pendingSuccessor: Process?   // a successor this instance started that has not taken over yet
     /// Fired once, when this instance is alone: no hand-over, or the older instance has gone.
     var onAlone: (() -> Void)?
     private var aloneFired = false
@@ -547,13 +548,29 @@ final class App {
     /// When the binary changes (and has stayed the same for one poll, so the build
     /// is done), start it. The new process draws its windows on top of these, then
     /// stops this one (`takeOver`), so the desktop is never empty and only one
-    /// instance is left. If the new one fails, this one carries on.
+    /// instance is left. If the new one fails, this one carries on. One successor at
+    /// a time: an instance still waiting to take over leaves a further rebuild to the
+    /// instance that started it, which stops its pending successor and starts a new one.
     private func checkBinary() {
         guard !migrating else { return }   // a restart now would cut the migration short; the next poll after it finishes picks the new binary up
         guard let now = modified(executablePath), now != builtAt, now != triedBinary else { seenBinary = nil; return }
-        guard now == seenBinary else { seenBinary = now; return }
-        triedBinary = now
-        startSuccessor(because: "binary rebuilt")
+        guard now != seenBinary else { return act(on: now) }
+        seenBinary = now
+    }
+
+    private func act(on now: Date) {
+        let action = rebuildAction(waitingToTakeOver: !tookOver && handoffFrom != nil, successorPending: pendingSuccessor?.isRunning == true)
+        switch action {
+        case .ignore:   // not marked as tried: reconsidered once this instance has taken over
+            if ignoredBinary != now { ignoredBinary = now; log("binary rebuilt while waiting to take over; leaving it to the instance that started this one") }
+        case .replace:
+            triedBinary = now
+            if let old = pendingSuccessor { log("binary rebuilt again: stopping pending successor pid \(old.processIdentifier)"); old.terminate() }
+            startSuccessor(because: "binary rebuilt")
+        case .start:
+            triedBinary = now
+            startSuccessor(because: "binary rebuilt")
+        }
     }
 
     /// Starts this binary again; the new process takes over once it has drawn.
@@ -564,9 +581,13 @@ final class App {
         var environment = env
         environment["JEB_HANDOFF_FROM"] = String(getpid())
         next.environment = environment
-        next.terminationHandler = { p in log("new binary (pid \(p.processIdentifier)) exited with \(p.terminationStatus); carrying on") }
+        next.terminationHandler = { [weak self] p in
+            log("new binary (pid \(p.processIdentifier)) exited with \(p.terminationStatus); carrying on")
+            DispatchQueue.main.async { if self?.pendingSuccessor === p { self?.pendingSuccessor = nil } }
+        }
         do {
             try next.run()
+            pendingSuccessor = next
             log("\(why): started pid \(next.processIdentifier) to take over")
         } catch {
             log("\(why) but could not start: \(error)")
@@ -639,7 +660,7 @@ final class WaitingMenu: NSObject {
 
     override init() {
         super.init()
-        item.button?.title = "Jeb"
+        item.button?.title = devMark(env: env) == nil ? "Jeb" : "Jeb DEV"
         let menu = NSMenu()
         menu.autoenablesItems = false
         for line in ["Waiting for art: hooks/pixel-art.ts not found", "Run ./install again from the clone"] {

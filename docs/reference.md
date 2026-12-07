@@ -79,6 +79,7 @@ The installed app finds the plugin through the `JebMod` key in its `Info.plist`,
 Environment variables, mostly for tests (the install sets the paths itself):
 
 - `JEB_HOME`: desktop state folder (default `~/Library/Application Support/Jeb`).
+- `JEB_DEV`: `1` marks a dev run (set by `dev/run`). The menu bar item then shows "DEV".
 - `JEB_DROP_NOW`: read by the plugin, not the app. `1` makes the Claude Code session run one surprise at its first chance, at any hour and on any day, without using up a 9, 12 or 15 slot; the Creative Drops switch and the daily model-call cap still apply. `dev/run --surprise` sets it.
 - `JEB_DEFAULTS_SUITE`: the UserDefaults suite the app keeps its menu settings in (default: the app's own, `com.jeb.desktop`). `dev/run` sets `com.jeb.desktop.dev` so a development build does not share settings with the installed app.
 - `JEB_HOLIDAY`: `<name>[,<name>...]` forces holidays (several can be active at once, as on the real calendar): `newyear`, `valentines`, `stpatricks`, `easter`, `july4`, `halloween`, `thanksgiving`, `christmas`; `none` turns them off. Only halloween, thanksgiving and christmas have costume sprite variants (the first active one with a costume is worn); every holiday has a banner badge, tab colour and greeting. A variant `<base>--<holiday>` must have its base's width and frame count and may be up to 8 rows taller (a costume's tall hat); it is drawn from the feet up. Holidays are always off under `JEB_BENCH` (so the checks stay deterministic) unless forced.

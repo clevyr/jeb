@@ -79,6 +79,7 @@ want="dev/run start: dry run, nothing is changed
              JEB_LAUNCHAGENTS=$H/no-agents
              JEB_NO_LAUNCHCTL=1
              JEB_DEFAULTS_SUITE=com.jeb.desktop.dev
+             JEB_DEV=1
     unset    JEB_START JEB_HANDOFF_FROM"
 eq "dry-run: exit 0" 0 "$rc"
 eq "dry-run: the plan" "$want" "$got"
@@ -103,6 +104,7 @@ quit JEB_HOME=unset" "$(log)"
 eq "start: restore" "paused_before=0
 running_before=1" "$(cat "$H/restore")"
 want="JEB_DEFAULTS_SUITE=com.jeb.desktop.dev
+JEB_DEV=1
 JEB_HOLIDAY=none
 JEB_HOME=$H
 JEB_LAUNCHAGENTS=$H/no-agents
@@ -199,33 +201,25 @@ eq "alongside: exit 0" 0 "$rc"
 sh "$RUN" stop >/dev/null 2>&1
 [ ! -e "$T/jebctl.log" ] && ok "alongside: stop calls nothing" || bad "alongside: stop calls nothing"
 
-# ---- the one command: start, a dev session, then stop when it ends ----
+# ---- the one command: show the dev Jeb and return; no Claude Code session ----
 reset
-JEB_DEV_NO_BUILD=1 sh "$RUN" --resume abc > "$T/up.out" 2>&1
+JEB_DEV_NO_BUILD=1 sh "$RUN" > "$T/up.out" 2>&1
 rc=$?
 eq "up: exit 0" 0 "$rc"
 [ -s "$T/launch.env" ] && ok "up: dev app launched" || bad "up: dev app launched"
-grep -qx "ARG:$P" "$T/up.out" && grep -qx "ARG:--resume" "$T/up.out" && grep -qx "ARG:abc" "$T/up.out" && grep -qx "JEB_HOME=$H" "$T/up.out" && ok "up: dev session opened with the args" || bad "up: dev session opened with the args"
-eq "up: installed Jeb paused, then restored when the session ends" "$(printf 'pause-updates JEB_HOME=unset\nresume-updates JEB_HOME=unset')" "$(log)"
-[ ! -e "$H/dev.pid" ] && [ ! -e "$H/restore" ] && ok "up: dev app stopped, restore cleared" || bad "up: dev app stopped, restore cleared"
+! grep -q "^ARG:" "$T/up.out" && ok "up: no Claude Code session" || bad "up: no Claude Code session"
+eq "up: installed Jeb paused, not restored (the dev app keeps running)" "pause-updates JEB_HOME=unset" "$(log)"
+[ -s "$H/dev.pid" ] && [ -f "$H/restore" ] && ok "up: dev.pid and restore kept" || bad "up: dev.pid and restore kept"
+JEB_DEV_NO_BUILD=1 sh "$RUN" > "$T/up.out" 2>&1
+grep -q "already running" "$T/up.out" && ok "up again: says the dev app already runs" || bad "up again: says the dev app already runs"
+sh "$RUN" stop >/dev/null 2>&1
 
+# ---- arguments to the bare command are a usage error (claude args go to dev/run claude) ----
 reset
-JEB_DEV_NO_BUILD=1 sh "$RUN" --surprise --resume abc > "$T/up.out" 2>&1
-grep -qx "JEB_DROP_NOW=1" "$T/up.out" && grep -qx "ARG:--resume" "$T/up.out" && grep -qx "ARG:abc" "$T/up.out" && ! grep -q -e "--surprise" "$T/up.out" && ok "up --surprise: JEB_DROP_NOW=1, args passed, --surprise stripped" || bad "up --surprise: JEB_DROP_NOW=1, args passed, --surprise stripped"
-reset
-JEB_DEV_NO_BUILD=1 sh "$RUN" --resume abc --surprise > "$T/up.out" 2>&1
-grep -qx "JEB_DROP_NOW=1" "$T/up.out" && grep -qx "ARG:abc" "$T/up.out" && ! grep -q -e "--surprise" "$T/up.out" && ok "up: --surprise last works too" || bad "up: --surprise last works too"
-reset
-JEB_DEV_NO_BUILD=1 sh "$RUN" --resume abc > "$T/up.out" 2>&1
-grep -qx "JEB_DROP_NOW=absent" "$T/up.out" && ok "up: no JEB_DROP_NOW without --surprise" || bad "up: no JEB_DROP_NOW without --surprise"
-
-# ---- a first argument that is not a subcommand runs up and goes to claude (no usage, no exit 2) ----
-reset
-JEB_DEV_NO_BUILD=1 sh "$RUN" hello there > "$T/up.out" 2>&1; rc=$?
-eq "non-subcommand first arg: exit 0, not usage" 0 "$rc"
-grep -qx "ARG:hello" "$T/up.out" && grep -qx "ARG:there" "$T/up.out" && ok "non-subcommand first arg: runs up and passes the args to claude" || bad "non-subcommand first arg: runs up and passes the args to claude"
-! grep -q "^usage:" "$T/up.out" && ok "non-subcommand first arg: no usage printed" || bad "non-subcommand first arg: no usage printed"
-eq "non-subcommand first arg: the installed Jeb paused, then restored" "$(printf 'pause-updates JEB_HOME=unset\nresume-updates JEB_HOME=unset')" "$(log)"
+JEB_DEV_NO_BUILD=1 sh "$RUN" --resume abc > "$T/up.out" 2>&1; rc=$?
+eq "bare args: exit 2" 2 "$rc"
+grep -q "^usage:" "$T/up.out" && ok "bare args: usage printed" || bad "bare args: usage printed"
+[ ! -e "$T/launch.env" ] && [ ! -e "$T/jebctl.log" ] && ok "bare args: nothing launched or paused" || bad "bare args: nothing launched or paused"
 
 # ---- stop: a live dev.pid that is not the dev app is left alone, but dev.pid and restore are cleaned up ----
 reset

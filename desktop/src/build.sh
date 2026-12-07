@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")"
 OUT="${JEB_OUT:-JebDesktop}"
-FILES="main.swift Store.swift Farm.swift Live.swift Story.swift FarmScene.swift Valley.swift Strip.swift Homestead.swift Camp.swift Area.swift Road.swift Cast.swift Broadcast.swift Holiday.swift Art.swift PixelArt.swift StatusMenu.swift UpdateStatus.swift AgentHeal.swift JebLines.swift BannerArt.swift Banner.swift UpdateNotifier.swift IconExport.swift EmojiExport.swift Heartbeat.swift Probe.swift Bench.swift Defaults.swift ConnectorWire.swift Sanitize.swift ConnectorHost.swift World/WorldStore.swift World/WorldSchema.swift World/WorldImport.swift World/WorldBackup.swift World/World.swift JobQueue.swift JobConditions.swift MigrationGate.swift"
+FILES="main.swift Store.swift Farm.swift Live.swift Story.swift FarmScene.swift Valley.swift Strip.swift Homestead.swift Camp.swift Area.swift Road.swift Cast.swift Broadcast.swift Holiday.swift Art.swift PixelArt.swift StatusMenu.swift UpdateStatus.swift AgentHeal.swift JebLines.swift BannerArt.swift Banner.swift UpdateNotifier.swift IconExport.swift EmojiExport.swift Heartbeat.swift Probe.swift Bench.swift Defaults.swift ConnectorWire.swift Sanitize.swift ConnectorHost.swift World/WorldStore.swift World/WorldSchema.swift World/WorldImport.swift World/WorldBackup.swift World/World.swift JobQueue.swift JobConditions.swift MigrationGate.swift DevMark.swift Handoff.swift"
 FW="-framework AppKit -framework QuartzCore -framework Metal"
 if [ -n "$JEB_UNIVERSAL" ]; then
   for a in arm64 x86_64; do
@@ -17,6 +17,8 @@ if [ -n "$JEB_UNIVERSAL" ]; then
   lipo -create "$OUT.arm64.tmp" "$OUT.x86_64.tmp" -output "$OUT.tmp"
   rm -f "$OUT.arm64.tmp" "$OUT.x86_64.tmp"
 else
-  swiftc -O $FILES -o "$OUT.tmp" $FW -lsqlite3
+  # JEB_DEBUG=1 (dev/run only) builds unoptimized: about 3x faster to compile, slower to run
+  OPT=-O; [ -n "$JEB_DEBUG" ] && OPT=-Onone
+  swiftc $OPT $FILES -o "$OUT.tmp" $FW -lsqlite3
 fi
 mv -f "$OUT.tmp" "$OUT" # one rename, so a watcher never sees half a binary

@@ -2,11 +2,15 @@
 # dev/run: run this working tree (the plugin and the desktop app) on a separate dev farm, with the
 # installed release paused and quit meanwhile. See CONTRIBUTING.md, "Running a development build".
 #
-#   dev/run [--surprise] [claude args...]   the one command: start, a dev Claude Code session, then stop when it ends
+#   dev/run                      the one command: show the dev Jeb and return (starts it, or syncs and, if the
+#                                Swift sources changed, rebuilds and relaunches it). No Claude Code session.
 #   dev/run start [--alongside] [--no-build] [--dry-run]
 #   dev/run claude [--surprise] [args...]   a Claude Code session with the staged dev plugin
 #
-# --surprise (anywhere in the args, not passed to claude) sets JEB_DROP_NOW=1 for the session: it runs one
+# Builds are unoptimized (JEB_DEBUG=1; JEB_DEV_OPT=1 keeps -O) and skipped when $H/build.stamp matches the
+# hash of build.sh and its Swift files.
+#
+# dev/run claude --surprise (not passed to claude) sets JEB_DROP_NOW=1 for the session: it runs one
 # surprise right away instead of waiting for a 9, 12 or 15 weekday slot. The Creative Drops switch and the
 # daily model-call cap still apply.
 #   dev/run sync                 copy the working tree's plugin into the dev home (then /reload-plugins)
@@ -115,17 +119,44 @@ cmd_claude() {
   exec "$CLAUDE" --plugin-dir "$H/plugin" --settings "$claude_args" "$@"
 }
 
-# The one command: start the dev app (or keep the one running), open a dev Claude Code session, and
-# stop the dev app and restore the installed Jeb when that session ends. Arguments go to claude.
+# The one command: show the dev Jeb and give the terminal back. Starts the dev app; when one already
+# runs, syncs the plugin and, if the Swift sources changed, rebuilds and relaunches it (the installed
+# Jeb stays paused). No Claude Code session: that is dev/run claude.
 cmd_up() {
-  if alive "$(devpid)"; then
+  pid=$(devpid)
+  if alive "$pid" && isdevapp "$pid"; then
     cmd_sync || exit 1
+    if [ -z "${JEB_DEV_NO_BUILD:-}" ] && ! build_current; then
+      build_app || die "the desktop build failed (the running dev app is left as it was)"
+      kill -TERM "$pid" 2>/dev/null
+      i=0
+      while alive "$pid" && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+      alive "$pid" && kill -KILL "$pid" 2>/dev/null
+      rm -f "$H/dev.pid"
+      launch_app
+    else
+      echo "dev Jeb already running, pid $pid (plugin synced)"
+    fi
   else
     cmd_start ${JEB_DEV_NO_BUILD:+--no-build} || exit 1
   fi
-  trap 'cmd_stop' EXIT
-  trap 'exit 130' INT TERM HUP
-  ( JEB_HOME=$H; export JEB_HOME; session_env; "$CLAUDE" --plugin-dir "$H/plugin" --settings "$claude_args" "$@" )
+}
+
+# The build stamp: a hash of build.sh, every Swift file it compiles, and the optimization choice.
+# A matching stamp next to an existing binary means the build can be skipped.
+build_stamp() {
+  ( cd "$REPO/desktop/src" && eval "$(grep '^FILES=' build.sh)" && \
+    { cat build.sh $FILES; echo "opt=${JEB_DEV_OPT:-}"; } | shasum -a 256 | cut -c1-64 )
+}
+build_current() {
+  [ -x "$BIN" ] && [ -f "$H/build.stamp" ] && [ "$(cat "$H/build.stamp")" = "$(build_stamp)" ]
+}
+# Builds the dev binary unoptimized (JEB_DEV_OPT=1 keeps -O), then records the stamp.
+build_app() {
+  s=$(build_stamp)
+  ( cd "$REPO/desktop/src" && \
+    if [ -n "${JEB_DEV_OPT:-}" ]; then JEB_OUT=JebDesktop.dev ./build.sh; else JEB_DEBUG=1 JEB_OUT=JebDesktop.dev ./build.sh; fi ) || return 1
+  printf '%s\n' "$s" > "$H/build.stamp"
 }
 
 cmd_start() {
@@ -148,7 +179,7 @@ cmd_start() {
       echo "             $JEBCTL quit (if running)"
     fi
     echo "  sync       copy mod/ to $H/plugin"
-    if [ $build = 1 ]; then echo "  build      cd $REPO/desktop/src && JEB_OUT=JebDesktop.dev ./build.sh"; else echo "  build      skipped (--no-build)"; fi
+    if [ $build = 1 ]; then echo "  build      cd $REPO/desktop/src && JEB_DEBUG=1 JEB_OUT=JebDesktop.dev ./build.sh (skipped when $H/build.stamp matches)"; else echo "  build      skipped (--no-build)"; fi
     echo "  launch     $BIN (detached; stderr appended to $H/run.log)"
     echo "    env      JEB_HOME=$H"
     echo "             JEB_STORE_PATH=$STORE"
@@ -157,6 +188,7 @@ cmd_start() {
     echo "             JEB_LAUNCHAGENTS=$H/no-agents"
     echo "             JEB_NO_LAUNCHCTL=1"
     echo "             JEB_DEFAULTS_SUITE=$SUITE"
+    echo "             JEB_DEV=1"
     echo "    unset    JEB_START JEB_HANDOFF_FROM"
     return 0
   fi
@@ -176,13 +208,21 @@ cmd_start() {
   fi
   cmd_sync || exit 1
   if [ $build = 1 ]; then
-    (cd "$REPO/desktop/src" && JEB_OUT=JebDesktop.dev ./build.sh) || die "the desktop build failed (the installed Jeb stays paused; dev/run stop restores it)"
+    if build_current; then
+      echo "build      skipped (Swift sources unchanged)"
+    else
+      build_app || die "the desktop build failed (the installed Jeb stays paused; dev/run stop restores it)"
+    fi
   fi
+  launch_app
+}
+
+launch_app() {
   [ -x "$BIN" ] || die "no dev binary at $BIN"
   mkdir -p "$H/no-agents" "$STORE_DIR"
   env -u JEB_START -u JEB_HANDOFF_FROM \
     JEB_HOME="$H" JEB_STORE_PATH="$STORE" JEB_MOD="$REPO/mod" JEB_PID_FILE="$H/dev.pid" \
-    JEB_LAUNCHAGENTS="$H/no-agents" JEB_NO_LAUNCHCTL=1 JEB_DEFAULTS_SUITE="$SUITE" \
+    JEB_LAUNCHAGENTS="$H/no-agents" JEB_NO_LAUNCHCTL=1 JEB_DEFAULTS_SUITE="$SUITE" JEB_DEV=1 \
     nohup "$BIN" >/dev/null 2>> "$H/run.log" &
   child=$!
   i=0
@@ -340,13 +380,14 @@ cmd_install_sandbox() {
   return $rc
 }
 
-# a first argument that is not a subcommand goes to claude, as with up
+# no arguments: up. A first argument that is not a subcommand is a usage error (claude args go to dev/run claude)
 sub=up
-[ $# -gt 0 ] && case "$1" in start|claude|sync|stop|status|install-sandbox|up) sub=$1; shift;; esac
-# --surprise is taken out of the args of the claude session (up and claude only)
+[ $# -gt 0 ] && case "$1" in start|claude|sync|stop|status|install-sandbox|up) sub=$1; shift;; *) sub=usage;; esac
+[ "$sub" = up ] && [ $# -gt 0 ] && sub=usage
+# --surprise is taken out of the args of the claude session (claude only)
 SURPRISE=
 case "$sub" in
-  up|claude)
+  claude)
     n=$#
     while [ $n -gt 0 ]; do
       a=$1; shift; n=$((n - 1))
@@ -361,5 +402,5 @@ case "$sub" in
   stop) cmd_stop "$@";;
   status) cmd_status;;
   install-sandbox) cmd_install_sandbox "$@"; exit $?;;
-  *) echo "usage: dev/run [--surprise] [claude args] | start [--alongside] [--no-build] [--dry-run] | claude [--surprise] [args] | sync | stop [--purge] | status | install-sandbox [--no-build] [--keep] [install args]" >&2; exit 2;;
+  *) echo "usage: dev/run | start [--alongside] [--no-build] [--dry-run] | claude [--surprise] [args] | sync | stop [--purge] | status | install-sandbox [--no-build] [--keep] [install args]" >&2; exit 2;;
 esac
