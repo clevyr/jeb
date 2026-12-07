@@ -50,6 +50,7 @@ let bad: [(String, String)] = [
     ("channels not array", "{\"v\":1,\"on\":true,\"channels\":\"C024BE7LR\",\"people\":[]}"),
     ("number item", "{\"v\":1,\"on\":true,\"channels\":[1],\"people\":[]}"),
     ("bad id", "{\"v\":1,\"on\":true,\"channels\":[\"general\"],\"people\":[]}"),
+    ("DM id in channels", "{\"v\":1,\"on\":true,\"channels\":[\"D024BE7LR\"],\"people\":[]}"),
     ("person in channels", "{\"v\":1,\"on\":true,\"channels\":[\"U012AB3CD\"],\"people\":[]}"),
     ("unsorted", "{\"v\":1,\"on\":true,\"channels\":[\"C0ZZZZZZZ\",\"C0AAAAAAA\"],\"people\":[]}"),
     ("duplicate", "{\"v\":1,\"on\":true,\"channels\":[\"C0AAAAAAA\",\"C0AAAAAAA\"],\"people\":[]}"),
@@ -58,6 +59,7 @@ let bad: [(String, String)] = [
     ("untrimmed id", "{\"v\":1,\"on\":true,\"channels\":[\" C024BE7LR\"],\"people\":[]}"),
 ]
 for (name, s) in bad { check("S5 rejects \(name)", d(s) == nil) }
+check("S5b encode leaves a DM ID out", String(decoding: SlackScope(isOn: true, channels: ["D024BE7LR", "C024BE7LR"], people: []).encode(), as: UTF8.self) == "{\"v\":1,\"on\":true,\"channels\":[\"C024BE7LR\"],\"people\":[]}\n")
 let fiftyOne = (0..<51).map { "\"" + String(format: "C%014d", $0) + "\"" }.joined(separator: ",")
 check("S5 rejects 51 items", d("{\"v\":1,\"on\":true,\"channels\":[\(fiftyOne)],\"people\":[]}") == nil)
 check("S5 rejects oversize", SlackScope.decode(Data((ok + String(repeating: " ", count: 2100)).utf8)) == nil)

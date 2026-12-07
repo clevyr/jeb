@@ -398,7 +398,7 @@ enum SlackPickerModel {
     static func add(_ scope: SlackScope, raw: String) -> Result<SlackScope, SlackPickerError> {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let kind: SlackNameKind
-        if let id = SlackScope.parseID(text, kind: .channel), id.first != "D" { kind = .channel }
+        if SlackScope.pickID(text, kind: .channel) != nil { kind = .channel }
         else if SlackScope.parseID(text, kind: .person) != nil { kind = .person }
         else { return .failure(SlackPickerError(message: "Not a channel (C…) or person (U…) ID")) }
         if scope.channels.contains(text) || scope.people.contains(text) { return .failure(SlackPickerError(message: "Already picked")) }

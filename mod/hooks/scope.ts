@@ -18,6 +18,8 @@ export type Scope = { isOn: boolean; dms: boolean; channels: ReadonlySet<string>
 
 export const CHANNEL_ID = /^[CGD][A-Z0-9]{8,14}$/
 export const PERSON_ID = /^[UW][A-Z0-9]{8,14}$/
+// A channel the scope file may list: as CHANNEL_ID but never a DM (D...), which is not a pick. A call can still name a DM.
+export const PICK_CHANNEL_ID = /^[CG][A-Z0-9]{8,14}$/
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -65,7 +67,7 @@ export const scopeOf = (text: unknown): Scope | 'none' | undefined => {
   if ('dms' in parsed && typeof parsed.dms !== 'boolean') {
     return 'none'
   }
-  const channels = idsOf(parsed.channels, CHANNEL_ID)
+  const channels = idsOf(parsed.channels, PICK_CHANNEL_ID)
   const people = idsOf(parsed.people, PERSON_ID)
   if (channels === undefined || people === undefined) {
     return 'none'

@@ -32,11 +32,18 @@ struct SlackScope: Equatable {
         return id
     }
 
-    /// The canonical bytes. An item that is not a valid ID of its kind is left out, duplicates collapse, each list is sorted, and a list
+    /// `raw` exactly, if it may be picked: an ID of its kind, and for a channel not a DM (D…). A DM is never a pick, so the scope file's
+    /// lists never hold one; `parseID` still knows D IDs, as a call can name a DM.
+    static func pickID(_ raw: String, kind: Kind) -> String? {
+        guard let id = parseID(raw, kind: kind), kind == .person || id.first != "D" else { return nil }
+        return id
+    }
+
+    /// The canonical bytes. An item that is not a valid pick of its kind (a DM ID included) is left out, duplicates collapse, each list is sorted, and a list
     /// past `maxItems` keeps its first `maxItems` in that order (the picker holds the limit, so this is a backstop, never a surprise).
     func encode() -> Data {
         func clean(_ items: [String], _ kind: Kind) -> [String] {
-            let valid = Set(items.compactMap { SlackScope.parseID($0, kind: kind) })
+            let valid = Set(items.compactMap { SlackScope.pickID($0, kind: kind) })
             return Array(valid.sorted().prefix(SlackScope.maxItems))
         }
         func list(_ items: [String]) -> String { "[" + items.map { "\"\($0)\"" }.joined(separator: ",") + "]" }
@@ -46,7 +53,7 @@ struct SlackScope: Equatable {
     }
 
     /// The scope a file's bytes hold, or nil when they are not a scope file: over `maxBytes`, not a JSON object with exactly the keys
-    /// v, on, channels and people (and optionally a boolean dms), a `v` other than 1, a non-boolean `on` or `dms`, an ID of the wrong shape, or a list that is unsorted,
+    /// v, on, channels and people (and optionally a boolean dms), a `v` other than 1, a non-boolean `on` or `dms`, an ID of the wrong shape (or a DM ID), or a list that is unsorted,
     /// has a duplicate or holds more than `maxItems`.
     static func decode(_ data: Data) -> SlackScope? {
         guard data.count <= maxBytes,
@@ -67,7 +74,7 @@ struct SlackScope: Equatable {
         guard let items = value as? [Any], items.count <= maxItems else { return nil }
         var out: [String] = []
         for item in items {
-            guard let s = item as? String, parseID(s, kind: kind) == s else { return nil }
+            guard let s = item as? String, pickID(s, kind: kind) == s else { return nil }
             if let last = out.last, last >= s { return nil }   // sorted, and so unique
             out.append(s)
         }

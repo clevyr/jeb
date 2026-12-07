@@ -6,7 +6,7 @@
     {
       "name": "jeb",
       "source": "./mod",
-      "description": "Jeb's link to the Jeb desktop app: watches your sessions without changing anything and keeps the farm and the anonymous live records the desktop shows, and, only when you ask from the desktop's Slack Whitelist, reads your Slack channel list through Claude Code's Slack connector"
+      "description": "Jeb's link to the Jeb desktop app: watches your sessions without changing anything and keeps the farm and the anonymous live records the desktop shows, and, only while the desktop's \"Load Slack names\" setting is on, reads your Slack channel list and the searches you type in the Slack Whitelist through Claude Code's Slack connector (read-only), sealed for the desktop"
     }
   ]
 }

@@ -54,6 +54,7 @@ test('SC2 anything else that is present is none', () => {
     file(['general'], []),
     file(['c024be7lr'], []),
     file([USER], []),
+    file([DM], []),
     file([], [CH]),
     file([CH2, CH], []),
     file([CH, CH], []),
