@@ -13,6 +13,8 @@ There is no separate development install: the repo's `./install` and `./uninstal
 
 Make your changes on a branch and open a pull request against `main`.
 
+Before changing how the desktop app decides or draws what happens, read [the engine design](docs/design/engine.md) (the simulation, its determinism rules and the Stages) and [the glossary](docs/design/glossary.md) for the terms.
+
 ## The desktop app
 
     cd desktop/src

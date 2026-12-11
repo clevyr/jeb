@@ -230,15 +230,15 @@ Settled decisions, each with its reason.
 
 | # | Branch | Content |
 |---|---|---|
-| 1 | `feat/connectors-wiring` | Slack connectors (observed Slack, whitelist). Finish and merge as is. No story work goes in it. |
-| 2 | `refactor/sim-split` | Pin behaviour, create JebSim, move existing systems byte-identically, unify schedulers. Branches off main after PR 1 merges. |
+| 1 | `feat/connectors-wiring` | Slack connectors (observed Slack, whitelist). |
+| 2 | `feat/connectors-wiring` | Pin behaviour, create JebSim, move existing systems byte-identically, unify schedulers. Goes on the same branch as PR 1, after the Slack work. |
 | 3 | `feat/story-engine` | Migration 5, currents, canon, gate, local and Haiku directors, cadence, privacy, catch-up, dev tools. |
 | 4 | Slack write-path removal | Retire the unused Slack write topics. |
 | 5 | Onboarding | First-run flow and settings. |
 | 6 | World Studio | Design document first, then the new Stage. |
 | 7 | Later | Avatars, drops merge, cost optimization, native engine, generated art, world export. |
 
-## 6. PR 2: `refactor/sim-split` (no behaviour change)
+## 6. PR 2: the sim-split (no behaviour change)
 
 Merge bar:
 
