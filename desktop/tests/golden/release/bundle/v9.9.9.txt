@@ -191,6 +191,7 @@ mod/.claude-plugin/plugin.json
 mod/hooks/agents.ts
 mod/hooks/almanac.ts
 mod/hooks/anonymize.ts
+mod/hooks/app-file.ts
 mod/hooks/areas.ts
 mod/hooks/camps.ts
 mod/hooks/chores.ts
@@ -220,6 +221,7 @@ mod/hooks/settle.ts
 mod/hooks/shared.ts
 mod/hooks/ship.ts
 mod/hooks/signals.ts
+mod/hooks/slack-call.ts
 mod/hooks/slack-crypto.ts
 mod/hooks/slack-dir.ts
 mod/hooks/slack-fetch.ts
@@ -247,6 +249,7 @@ mod/tests/little.test.tsx
 mod/tests/lore.test.tsx
 mod/tests/observe.test.tsx
 mod/tests/perf.test.tsx
+mod/tests/pinned-io.test.tsx
 mod/tests/scope.test.tsx
 mod/tests/settle.test.tsx
 mod/tests/slack-dir.test.tsx
@@ -411,6 +414,7 @@ mod/.claude-plugin/plugin.json
 mod/hooks/agents.ts
 mod/hooks/almanac.ts
 mod/hooks/anonymize.ts
+mod/hooks/app-file.ts
 mod/hooks/areas.ts
 mod/hooks/camps.ts
 mod/hooks/chores.ts
@@ -440,6 +444,7 @@ mod/hooks/settle.ts
 mod/hooks/shared.ts
 mod/hooks/ship.ts
 mod/hooks/signals.ts
+mod/hooks/slack-call.ts
 mod/hooks/slack-crypto.ts
 mod/hooks/slack-dir.ts
 mod/hooks/slack-fetch.ts
@@ -467,6 +472,7 @@ mod/tests/little.test.tsx
 mod/tests/lore.test.tsx
 mod/tests/observe.test.tsx
 mod/tests/perf.test.tsx
+mod/tests/pinned-io.test.tsx
 mod/tests/scope.test.tsx
 mod/tests/settle.test.tsx
 mod/tests/slack-dir.test.tsx

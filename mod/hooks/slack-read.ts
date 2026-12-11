@@ -9,7 +9,7 @@ import { SLACK_SERVER, WRITE_TOOL_NAMES } from './observe'
 // call, and nothing here uses `$`.
 
 // Tool name -> the argument keys it may be given. Three reads are made, only while the
-// desktop's "Load Slack names" setting is on and only from register's one call site: the
+// desktop's "Load Slack names" setting is on and only through slack-call.ts: the
 // channel list and a search of users or of channels, behind its picker (see slack-fetch.ts
 // for the arguments and slack-dir.ts for the seal). team_id, name_prefix, shared, include_archived
 // and a cursor on a search are deliberately not allowed.

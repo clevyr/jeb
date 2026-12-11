@@ -1,4 +1,7 @@
+import { appFilePathOf } from './app-file'
 import { SCOPE_FILE } from './scope'
+
+export { appFilePathOf }
 
 // The desktop app's feature flags, as the plugin reads them: one small JSON file
 // in the app's state folder, written only by the app (see NotifyPrefs in the
@@ -11,19 +14,6 @@ import { SCOPE_FILE } from './scope'
 export const FLAGS_FILE = 'flags.json'
 // A file larger than this is not read as flags.
 export const FLAGS_MAX_BYTES = 4096
-
-// Where one of the app's files is: JEB_HOME when it is set, else the app's usual
-// folder under the home. Undefined when neither is known.
-export const appFilePathOf = (jebHome: string | undefined, home: string | undefined, name: string) => {
-  if (jebHome !== undefined && jebHome !== '') {
-    return `${jebHome.replace(/\/+$/, '')}/${name}`
-  }
-  if (home !== undefined && home !== '') {
-    return `${home.replace(/\/+$/, '')}/Library/Application Support/Jeb/${name}`
-  }
-
-  return undefined
-}
 
 // Where the flags file is.
 export const flagsPathOf = (jebHome: string | undefined, home: string | undefined) => appFilePathOf(jebHome, home, FLAGS_FILE)

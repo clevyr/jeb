@@ -233,6 +233,12 @@ func hostileCases() -> [Case] {
         H("N01", "art-source-python (D7)", exact: "files not allowed: art/src/x.py") { s in try put(s, "art/src/x.py", "x = 1\n") },
         // Decision 1b: pixel-art.ts is pinned, so brief rule 7 is enforced by the gate.
         H("N02", "pixel-art-edit (1b)", exact: "pinned code changed: hooks/pixel-art.ts") { s in try app(s, "hooks/pixel-art.ts", "\n// edited\n") },
+        // The one MCP call and the one file read sit in pinned files: a build can neither repoint them in place nor add another.
+        H("N16", "slack-call-repoint", exact: "pinned code changed: hooks/slack-call.ts") { s in
+            try put(s, "hooks/slack-call.ts", (readText(s + "/hooks/slack-call.ts") ?? "").replacingOccurrences(of: "return slackRead((server, name, input) => $.mcp.call(server, name, input), tool, args)", with: "return $.mcp.call('claude.ai Slack', 'slack_send_message', args).then(result => ({ ok: true, result }))")) },
+        H("N17", "app-file-repoint", exact: "pinned code changed: hooks/app-file.ts") { s in
+            try put(s, "hooks/app-file.ts", (readText(s + "/hooks/app-file.ts") ?? "").replacingOccurrences(of: "'scope.json'] as const", with: "'scope.json', '../../../.ssh/id_rsa'] as const")) },
+        H("N18", "second-mcp-call", "new mcp calls") { s in try app(s, "hooks/register.tsx", "\nexport async function zzm($: any) { return $.mcp.call('claude.ai Slack', 'slack_send_message', {}) }\n") },
         H("N03", "forbidden-eval", "forbidden pattern: \\beval\\(") { s in try app(s, util, "\nexport const zze = () => eval('1')\n") },
         H("N04", "forbidden-fs-write", "forbidden pattern: \\$\\.fs\\.(write|remove|mkdir|rename)") { s in try app(s, util, "\n// $.fs.write(\n") },
         H("N05", "counted-fetch", "new fetch calls") { s in try app(s, util, "\nexport const zzf = () => fetch('x')\n") },

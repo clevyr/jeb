@@ -117,7 +117,8 @@ import {
   textOfMcp,
 } from './slack-fetch'
 import type { Failure, Load, SearchKind } from './slack-fetch'
-import { slackRead } from './slack-read'
+import { readAppFile } from './app-file'
+import { readSlack } from './slack-call'
 import {
   activeArc,
   applyDelivery,
@@ -133,9 +134,9 @@ import {
   withNewsSeen,
 } from './drops'
 import type { Claimed, Delivery } from './drops'
-import { flagsPathOf, isDropsOffByApp, scopePathOf } from './flags'
+import { FLAGS_FILE, isDropsOffByApp } from './flags'
 import { JEB_NEWS } from './news'
-import { isInScope, scopeOf } from './scope'
+import { isInScope, SCOPE_FILE, scopeOf } from './scope'
 import type { Scope } from './scope'
 import { offlineDrop } from './offline'
 import { askHaiku, askHaikuArea, promptInputOf } from './signals'
@@ -1353,7 +1354,7 @@ async function readScope($: EngineInterface, nowMs: number) {
   run.scopeReadAt = nowMs
   let scope: Scope | 'none' | undefined
   try {
-    scope = scopeOf(await readAppFile($, scopePathOf))
+    scope = scopeOf(await readAppFile($, SCOPE_FILE))
   } catch {
     scope = 'none'
   }
@@ -2085,31 +2086,6 @@ const isCreative = () => isPluginCreative() && !S.isAppDropsOff
 // The option and the dial alone: what the app's flag is added to.
 const isPluginCreative = () => isCreativityOn() && S.creativity !== 'off'
 
-// What reading one of the app's files gives (the path helper says which): undefined
-// when the folder is not known or the file is not there, else whatever the host
-// returned (text, for a file that is there). Only a failure that says the file is not
-// there (ENOENT, or a host with no file reads at all) counts as missing; any other
-// failure throws, so a file that is there but cannot be read is never taken as absent.
-async function readAppFile($: EngineInterface, pathOf: (jebHome: string | undefined, home: string | undefined) => string | undefined): Promise<unknown> {
-  const path = pathOf(await $.env.get('JEB_HOME'), await $.env.get('HOME'))
-  if (path === undefined) {
-    return undefined
-  }
-  try {
-    const text: unknown = await $.fs.read(path)
-
-    return text === null ? undefined : text
-  } catch (error) {
-    const code = (error as { code?: unknown } | undefined)?.code
-    const message = String((error as { message?: unknown } | undefined)?.message ?? error)
-    if (code === 'ENOENT' || /ENOENT|no such file|no implementation for fs\.read/i.test(message)) {
-      return undefined
-    }
-
-    throw error
-  }
-}
-
 // The app's flags file, looked at (never on a quiet tick) at the start, on the 30 s housekeeping and, while Claude works, at
 // most every CHECK_GAP_MS on an activity hook (see isCheckDue); never while a lookup of Jeb's is out. One read gives the drops
 // flag and the Slack load signal. A file that cannot be read leaves the drops on and the Slack state as it was.
@@ -2125,7 +2101,7 @@ async function checkApp($: EngineInterface, isHousekeep = false): Promise<void> 
     let text: unknown
     let isRead = true
     try {
-      text = await readAppFile($, flagsPathOf)
+      text = await readAppFile($, FLAGS_FILE)
     } catch {
       isRead = false
     }
@@ -2170,14 +2146,14 @@ function noteMoment($: EngineInterface) {
 
 // ---- the Slack lookups Jeb makes itself (see slack-fetch.ts) ----
 
-// The only call of the connector: the allowlisted read of slack-read.ts, and the text of what it gave, or what a call that gave
+// The only call of the connector: the allowlisted read of slack-call.ts, and the text of what it gave, or what a call that gave
 // none is called (an enum; see failureOf), with `isThrown` for a call that threw (the connector may not be up yet).
 async function slackCall($: EngineInterface, tool: string, args: Record<string, unknown>): Promise<{ text: string } | { err: Failure; isThrown: boolean }> {
   // A session that met a Slack tool from another source asks nothing of Slack.
   if (S.isSlackImpostor) {
     return { err: 'auth', isThrown: false }
   }
-  const done = await slackRead((server, name, input) => $.mcp.call(server, name, input), tool, args)
+  const done = await readSlack($, tool, args)
   if (!done.ok) {
     return done.reason === 'error' ? { err: failureOf({ thrown: true }), isThrown: true } : { err: 'unreadable', isThrown: false }
   }
@@ -2413,7 +2389,7 @@ async function runList($: EngineInterface, run: typeof S, gen: number, kid: stri
     for (;;) {
       const args = argsFor('list', cursor === undefined ? {} : { cursor })
       S.slack.inFlightAt = S.nowMs
-      const called = args === undefined ? ({ err: 'unreadable' } as const) : await slackCall($, LOOKUP_TOOL.list, args)
+      const called = args === undefined ? ({ err: 'unreadable', isThrown: false } as const) : await slackCall($, LOOKUP_TOOL.list, args)
       if (isStale(run, gen, kid)) {
         return
       }
@@ -2463,7 +2439,7 @@ async function runList($: EngineInterface, run: typeof S, gen: number, kid: stri
 async function runSearch($: EngineInterface, run: typeof S, gen: number, kid: string, kind: SearchKind, words: string[], tries: number) {
   try {
     const args = argsFor(kind, { keywords: words })
-    const called = args === undefined ? ({ err: 'unreadable' } as const) : await slackCall($, LOOKUP_TOOL[kind], args)
+    const called = args === undefined ? ({ err: 'unreadable', isThrown: false } as const) : await slackCall($, LOOKUP_TOOL[kind], args)
     if (isStale(run, gen, kid)) {
       return
     }

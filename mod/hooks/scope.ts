@@ -3,7 +3,7 @@ import { SLACK_SERVER } from './observe'
 
 // The Slack scope (see docs/design/connectors.md, 3.17): an opt-in filter on which
 // Slack calls Jeb records. The app writes scope.json (desktop/src/Scope.swift); this
-// module reads it strictly and decides. It is pure: the file read is in register.tsx.
+// module reads it strictly and decides. It is pure: the file read is in app-file.ts.
 // The IDs are only ever compared, never stored, logged or put in a fact.
 //
 //   {"v":1,"on":true,"channels":["C024BE7LR"],"people":["U012AB3CD"]}
