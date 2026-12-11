@@ -537,6 +537,7 @@ final class SlackPickerWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     var onFilter: ((String) -> Void)?
     var onPeopleQuery: ((String) -> Void)?
     var onSearchOther: (() -> Void)?
+    var onSearchPeople: (() -> Void)?
     var onToggle: ((String) -> Void)?
     var onCountOnly: ((Bool) -> Void)?
     var onDMs: ((Bool) -> Void)?
@@ -633,7 +634,7 @@ final class SlackPickerWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
     private func paintFooter() {
         footer.stringValue = transient ?? last?.footer ?? SlackPickerModel.footer
-        let loud = transient != nil || last?.footer == SlackPickerModel.capNote
+        let loud = transient != nil || last?.footer == SlackPickerModel.capNote || last?.footer == SlackPickerModel.nothingPickedNote
         footer.textColor = loud ? PixelStyle.ink : PixelStyle.woodDark
         footer.font = PixelStyle.font(11, bold: loud)
     }
@@ -770,6 +771,7 @@ final class SlackPickerWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         channels.onToggle = { [weak self] id in self?.onToggle?(id) }
         people.onToggle = { [weak self] id in self?.onToggle?(id) }
         channels.onLink = { [weak self] in self?.onSearchOther?() }
+        people.onLink = { [weak self] in self?.onSearchPeople?() }
         let lists = NSView()
         lists.translatesAutoresizingMaskIntoConstraints = false
         for l in [channels, people] {

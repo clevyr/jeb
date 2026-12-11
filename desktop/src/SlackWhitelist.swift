@@ -42,6 +42,19 @@ enum SlackLoadLimits {
     /// Shortest search text, and longest (in UTF-16 units, what the plugin's check counts).
     static let queryMin = 3
     static let queryMax = 64
+    /// A saved name checked against Slack more recently than this needs no new People search; at this age or older it does.
+    static let nameFresh: TimeInterval = 7 * 86_400
+}
+
+/// Whether the People box should ask Slack on its own for `q` (already normalized): no saved person matches, or one of the matches was last checked a
+/// week ago or more, or has no check on record. When every match is fresh the saved people are shown and "Search all of Slack" stays a link.
+func slackAutoSearch(q: String, known: [String: String], checked: [String: Date], now: Date) -> Bool {
+    let matches = SlackPickerModel.knownMatches(known: known, q: q)
+    guard !matches.isEmpty else { return true }
+    return matches.contains { id in
+        guard let at = checked[id] else { return true }
+        return now.timeIntervalSince(at) >= SlackLoadLimits.nameFresh
+    }
 }
 
 /// Trim; under three characters becomes ""; cut to `queryMax` UTF-16 units without splitting a character's scalars (and trimmed again).
@@ -223,6 +236,8 @@ struct SlackApplied: Equatable {
     var listFinished = false
     var listDone = false
     var searchFinished = false
+    /// The kind of the search that finished with an answer (not an error), for the caller to stamp its names as checked.
+    var searchAnswered: SlackSearchKind?
 }
 
 /// The overall state the status strip reports.
@@ -329,9 +344,9 @@ struct SlackNames: Equatable {
         if let s = update.search {
             switch s.kind {
             case .users:
-                if var st = peopleSearch, st.seq == s.seq { out.searchFinished = SlackNames.step(&st, s, into: &people, now: now); peopleSearch = st; if st.phase == .done { remember(.users, st, s.found, now: now) } }
+                if var st = peopleSearch, st.seq == s.seq { out.searchFinished = SlackNames.step(&st, s, into: &people, now: now); peopleSearch = st; if st.phase == .done { remember(.users, st, s.found, now: now); out.searchAnswered = .users } }
             case .channels:
-                if var st = otherSearch, st.seq == s.seq { out.searchFinished = SlackNames.step(&st, s, into: &others, now: now); otherSearch = st; if st.phase == .done { remember(.channels, st, s.found, now: now) } }
+                if var st = otherSearch, st.seq == s.seq { out.searchFinished = SlackNames.step(&st, s, into: &others, now: now); otherSearch = st; if st.phase == .done { remember(.channels, st, s.found, now: now); out.searchAnswered = .channels } }
             }
         }
         return out

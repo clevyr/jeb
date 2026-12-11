@@ -35,6 +35,8 @@ final class SlackWhitelistController {
     private var saved: [String: String] = [:]
     /// Every person saved, picked or not: warms the People results before Slack answers.
     private var known: [String: String] = [:]
+    /// When each saved name was last confirmed against Slack: a People search is skipped while every saved match is fresh.
+    private var checked: [String: Date] = [:]
     private var knownLive: Set<String> = []
     /// The bytes of scope.json this run last wrote (or found at the first open), and whether the file has since changed under it:
     /// then the saved names are only read back, not rewritten from it, until the owner makes an edit in the window.
@@ -176,6 +178,7 @@ final class SlackWhitelistController {
         w.onFilter = { [weak self] text in self?.filter = text; self?.render() }
         w.onPeopleQuery = { [weak self] text in self?.peopleQueryChanged(text) }
         w.onSearchOther = { [weak self] in self?.searchOther() }
+        w.onSearchPeople = { [weak self] in self?.searchPeople() }
         w.onToggle = { [weak self] id in self?.toggle(id) }
         w.onCountOnly = { [weak self] on in self?.edit { SlackPickerModel.setCountOnly($0, on) } }
         w.onDMs = { [weak self] on in self?.edit { .success(SlackPickerModel.setDMs($0, on)) } }
@@ -240,13 +243,22 @@ final class SlackWhitelistController {
         render()
         searchTimer?.invalidate()
         guard isOn else { searchTimer = nil; return }
-        let t = Timer(timeInterval: SlackLoadLimits.askDebounce, repeats: false) { [weak self] _ in self?.sendSearch(.users, self?.peopleQuery ?? "") }
+        let t = Timer(timeInterval: SlackLoadLimits.askDebounce, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            let q = normalizeSlackQuery(self.peopleQuery)
+            // Saved people that match and were checked within a week are shown as they are; the link asks Slack.
+            if !q.isEmpty, !slackAutoSearch(q: q, known: self.known, checked: self.checked, now: Date()) { return }
+            self.sendSearch(.users, self.peopleQuery)
+        }
         RunLoop.main.add(t, forMode: .common)
         searchTimer = t
     }
 
     /// "Search all of Slack" for the Channels filter text.
     private func searchOther() { sendSearch(.channels, filter) }
+
+    /// "Search all of Slack" for the People text, however fresh the saved matches are.
+    private func searchPeople() { sendSearch(.users, peopleQuery) }
 
     private func sendSearch(_ kind: SlackSearchKind, _ text: String) {
         guard isOn else { return }
@@ -283,15 +295,23 @@ final class SlackWhitelistController {
         guard isOn else { syncTimers(); return }
         let now = Date()
         var listDone = false, searchDone = false
+        var confirmed: [String: String] = [:]
         for update in source.poll(now: now) {
             let applied = names.apply(update, now: now)
             if applied.listFinished { source.ack(list: true, search: false) }
             if applied.searchFinished { source.ack(list: false, search: true) }
             listDone = listDone || applied.listDone
             searchDone = searchDone || applied.searchFinished
+            if applied.listDone { confirm(names.list.names(of: .channel), into: &confirmed) }
+            switch applied.searchAnswered {
+            case .users: confirm(names.people.names(of: .person), into: &confirmed)
+            case .channels: confirm(names.others.names(of: .channel), into: &confirmed)
+            case nil: break
+            }
         }
         names.tend(now: now, live: live())
         if listDone || searchDone { saveNames() }
+        if !confirmed.isEmpty { stampChecked(confirmed, now: now) }
         syncTimers()
         render()
         onChange?()
@@ -314,11 +334,23 @@ final class SlackWhitelistController {
         w.syncSlackNames(picks: plan.picks, names: plan.names, now: Date())
         saved = w.slackNames()
         known = w.slackNames(includeLeft: true)
+        checked = w.slackNameChecks()
+    }
+
+    private func confirm(_ found: [SlackName], into out: inout [String: String]) {
+        for n in found { out[n.id] = n.name }
+    }
+
+    /// Slack just reported these names: a saved row gets its check time moved (and a new name, if it changed). Nothing new is saved.
+    private func stampChecked(_ found: [String: String], now: Date) {
+        guard let w = world() else { return }
+        w.stampSlackNames(found, now: now)
+        refreshSaved()
     }
 
     /// Reads the saved names back, and warms the known names (every person saved, picked or not) for instant search results.
     private func refreshSaved() {
-        if let w = world() { saved = w.slackNames(); known = w.slackNames(includeLeft: true) }
+        if let w = world() { saved = w.slackNames(); known = w.slackNames(includeLeft: true); checked = w.slackNameChecks() }
     }
 
     // MARK: Picks

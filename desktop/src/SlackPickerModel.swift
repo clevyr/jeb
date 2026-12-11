@@ -94,6 +94,7 @@ enum SlackPickerModel {
     static let notLoaded = "Name not loaded"
     static let footer = "Only picked names are saved. Other names stay in memory and reload each time."
     static let capNote = "50 is the most, unpick one first."
+    static let nothingPickedNote = "Nothing picked: Jeb counts no Slack activity."
 
     // The consent panel (SlackConsent).
     static let consentTitle = "Load Slack names?"
@@ -238,8 +239,8 @@ enum SlackPickerModel {
             peopleItems: message + peopleItems(i, q: pq, full: peopleFull),
             filterCount: f.isEmpty ? plural(yoursTotal, "channel", "channels") : "\(yoursMatch) of \(yoursTotal)",
             peopleHint: hint, peopleSearchEnabled: i.on,
-            switchOn: i.scope.isOn && hasPicks, switchEnabled: hasPicks, dms: i.scope.dms, loadNames: i.on,
-            footer: full ? capNote : footer)
+            switchOn: i.scope.isOn, switchEnabled: hasPicks || i.scope.isOn, dms: i.scope.dms, loadNames: i.on,
+            footer: full ? capNote : (i.scope.isOn && !hasPicks ? nothingPickedNote : footer))
     }
 
     private static func matches(_ name: String?, _ id: String, _ q: String) -> Bool {
@@ -311,10 +312,13 @@ enum SlackPickerModel {
     }
 
     /// The IDs of saved people whose name has every word of the search in it (case and accents ignored).
-    private static func knownMatches(_ i: SlackPickerInput, q: String) -> Set<String> {
+    private static func knownMatches(_ i: SlackPickerInput, q: String) -> Set<String> { knownMatches(known: i.known, q: q) }
+
+    /// The same match over a plain ID-to-name map, for the auto-search policy (`slackAutoSearch`).
+    static func knownMatches(known: [String: String], q: String) -> Set<String> {
         let words = q.split(separator: " ").map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
         guard !words.isEmpty else { return [] }
-        return Set(i.known.filter { id, name in
+        return Set(known.filter { id, name in
             (id.hasPrefix("U") || id.hasPrefix("W")) && words.allSatisfy { name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains($0) }
         }.keys)
     }
@@ -327,6 +331,11 @@ enum SlackPickerModel {
         let picks = Set(i.scope.people)
         var items: [SlackItem] = []
         let q = normalizeSlackQuery(pq)
+        if i.on, !q.isEmpty, i.names.peopleSearch?.q != q {
+            // Saved people that match and were checked lately: shown as they are, Slack is asked only when the link is pressed.
+            let rows = knownRows(i, q: q, picks: picks, full: full)
+            if !knownMatches(i, q: q).isEmpty { items.append(.head("Results")); items += rows; items.append(.link(linkLabel(q))) }
+        }
         if i.on, let st = i.names.peopleSearch, !q.isEmpty, st.q == q {
             switch st.phase {
             case .asking:
@@ -342,7 +351,7 @@ enum SlackPickerModel {
                 items.append(.head(resultsFor(q)))
                 items += all.isEmpty ? [.note(noneMatchPeople(q))] : found.map(SlackItem.row)
             case .failed(let e):
-                items.append(.head(resultsFor(q))); items.append(.note(searchError(e)))
+                items.append(.head(resultsFor(q))); items.append(.note(searchError(e))); items.append(.link(linkLabel(q)))
             }
         }
         let pickedRows = sorted(i.scope.people.map { row($0, i, picks: picks, full: full) })
@@ -371,12 +380,12 @@ enum SlackPickerModel {
 
     private static func hasPicks(_ s: SlackScope) -> Bool { !s.channels.isEmpty || !s.people.isEmpty }
 
-    /// The edit's scope: sorted lists, and counting only the picked ones only while something is picked.
+    /// The edit's scope: sorted lists. The count-only switch stays as it was when the last pick goes: on with nothing picked counts no
+    /// Slack activity, so unpicking never widens what Jeb counts.
     private static func settled(_ s: SlackScope) -> SlackScope {
         var out = s
         out.channels.sort()
         out.people.sort()
-        out.isOn = s.isOn && hasPicks(s)
         return out
     }
 
@@ -405,7 +414,7 @@ enum SlackPickerModel {
         return toggle(scope, kind: kind, id: text)
     }
 
-    /// The count-only switch. Turning it on with nothing picked is refused.
+    /// The count-only switch. Turning it on with nothing picked is refused; turning it off always works.
     static func setCountOnly(_ scope: SlackScope, _ on: Bool) -> Result<SlackScope, SlackPickerError> {
         if on && !hasPicks(scope) { return .failure(SlackPickerError(message: "Pick a channel or person first")) }
         var next = scope

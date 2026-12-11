@@ -202,6 +202,22 @@ do {
     check("W2c nothing while busy", [ask(.refresh, busy: true), ask(.tryAgain, busy: true), ask(.windowOpen, busy: true)], [false, false, false])
 }
 
+// W15 the People auto-search is skipped when saved people match and were all checked within 7 days
+do {
+    let now = at(1_000_000), day: TimeInterval = 86_400
+    let known = ["U0EXAMPLE05": "Sam Known", "U0EXAMPLE06": "Sammy Other", "U0EXAMPLE07": "Other Person", "C0EXAMPLE05": "sam-channel"]
+    func auto(_ checked: [String: Date], _ q: String = "sam") -> Bool { slackAutoSearch(q: q, known: known, checked: checked, now: now) }
+    check("W15 the refresh age is 7 days", SlackLoadLimits.nameFresh, 7 * day)
+    check("W15 no match: search", auto(["U0EXAMPLE05": now], "zzz"), true)
+    check("W15 nothing saved: search", slackAutoSearch(q: "sam", known: [:], checked: [:], now: now), true)
+    check("W15 every match fresh: skip", auto(["U0EXAMPLE05": now - 1 * day, "U0EXAMPLE06": now - 6 * day]), false)
+    check("W15 one match stale (8 days): search", auto(["U0EXAMPLE05": now - 1 * day, "U0EXAMPLE06": now - 8 * day]), true)
+    check("W15 exactly 7 days is stale: search", auto(["U0EXAMPLE05": now - 1 * day, "U0EXAMPLE06": now - 7 * day]), true)
+    check("W15 just under 7 days is fresh: skip", auto(["U0EXAMPLE05": now - 7 * day + 1, "U0EXAMPLE06": now]), false)
+    check("W15 a match with no check: search", auto(["U0EXAMPLE05": now]), true)
+    check("W15 a channel or a non-match being stale does not matter", auto(["U0EXAMPLE05": now, "U0EXAMPLE06": now, "U0EXAMPLE07": now - 99 * day, "C0EXAMPLE05": now - 99 * day]), false)
+}
+
 // scopes for the model
 let none = SlackScope(isOn: false, channels: [], people: [])
 func input(_ s: SlackScope = none, names: SlackNames = loadedNames(), saved: [String: String] = [:], on: Bool = true, tab: SlackTab = .channels,
@@ -303,6 +319,31 @@ do {
     check("W3c done: Slack's answer and known matches together", sections(merged.peopleItems)["Results for “sam”"] ?? [], ["U0EXAMPLE05", "U0EXAMPLE01", "U0EXAMPLE07", "U0EXAMPLE02"].sorted { a, b in
         let l = ["U0EXAMPLE05": "SAM Known", "U0EXAMPLE01": "Sam Lee", "U0EXAMPLE07": "Samuel Picked", "U0EXAMPLE02": "Samira Haddad"]
         return l[a]!.lowercased() < l[b]!.lowercased() })
+    // W3d saved people that match and need no search: Results, the rows and the link to search all of Slack
+    do {
+        let known = ["U0EXAMPLE05": "SAM Known", "C0EXAMPLE05": "sam-channel"]
+        func snapK(_ names: SlackNames, pq: String = "sam", on: Bool = true) -> SlackPickerSnapshot {
+            SlackPickerModel.snapshot(SlackPickerInput(scope: none, names: names, known: known, on: on, tab: .people, peopleQuery: pq, liveCount: 1, now: at(21)))
+        }
+        func link(_ items: [SlackItem]) -> [String] { items.compactMap { if case .link(let l) = $0 { return l }; return nil } }
+        let fresh = snapK(loadedNames())
+        check("W3e a saved match, no search: Results, the row, then the link", [heads(fresh.peopleItems), ids(fresh.peopleItems), link(fresh.peopleItems)], [["Results", "Picked"], ["U0EXAMPLE05"], ["Search all of Slack for “sam” ›"]])
+        check("W3e the link is the model's own label", link(fresh.peopleItems), [SlackPickerModel.linkLabel("sam")])
+        check("W3e no saved match: no link", link(snapK(loadedNames(), pq: "zzz").peopleItems), [])
+        check("W3e too short: no link", link(snapK(loadedNames(), pq: "sa").peopleItems), [])
+        check("W3e loading off: no link", link(snapK(loadedNames(), on: false).peopleItems), [])
+        var failed = loadedNames()
+        failed.beginSearch(kind: .users, q: "sam", seq: 2, now: at(1))
+        _ = failed.apply(searchUpdate(.users, seq: 2, .error, err: .busy), now: at(2))
+        check("W3e failed: the note and the link again", [notes(snapK(failed).peopleItems), link(snapK(failed).peopleItems)], [["Slack is busy, try again in a minute.", "No one picked yet. Search above to find someone."], ["Search all of Slack for “sam” ›"]])
+        var done = loadedNames()
+        done.beginSearch(kind: .users, q: "sam", seq: 3, now: at(1))
+        _ = done.apply(searchUpdate(.users, seq: 3, .done, entries([("U0EXAMPLE01", "Sam Lee")])), now: at(2))
+        check("W3e done: no link", link(snapK(done).peopleItems), [])
+        var asking = loadedNames()
+        asking.beginSearch(kind: .users, q: "sam", seq: 4, now: at(1))
+        check("W3e asking: no link", link(snapK(asking).peopleItems), [])
+    }
     check("W3b people tab shows N found", r.peopleFound, "2 found")
     check("W3b a saved name labels a picked person not in the results", rows(r.peopleItems).last?.label, "Saved Person")
     checkM("W3b results for other text are hidden, the count too", [snap(me, names: p, tab: .people, pq: "samx").peopleFound, heads(snap(me, names: p, tab: .people, pq: "samx").peopleItems)], ["", ["Picked"]])
@@ -402,7 +443,7 @@ do {
     check("W6 51st refused", SlackPickerModel.toggle(full, kind: .channel, id: "C000000099"), .failure(SlackPickerError(message: "50 is the most, unpick one first.")))
     check("W6 unpick at 50 ok", { if case .success(let n) = SlackPickerModel.toggle(full, kind: .channel, id: "C000000000") { return n.channels.count }; return -1 }(), 49)
     let on = SlackScope(isOn: true, channels: ["C0EXAMPLE02"], people: [])
-    check("W6 unpick last turns switch off", { if case .success(let n) = SlackPickerModel.toggle(on, kind: .channel, id: "C0EXAMPLE02") { return n.isOn }; return true }(), false)
+    check("W6 unpick last keeps switch on", { if case .success(let n) = SlackPickerModel.toggle(on, kind: .channel, id: "C0EXAMPLE02") { return n.isOn }; return false }(), true)
 }
 
 // W7 add ID
@@ -428,7 +469,11 @@ do {
     let picked = SlackScope(isOn: false, channels: ["C0EXAMPLE01"], people: [])
     check("W8 countOnly on", { if case .success(let n) = SlackPickerModel.setCountOnly(picked, true) { return n.isOn }; return false }(), true)
     check("W8 countOnly off", { if case .success(let n) = SlackPickerModel.setCountOnly(SlackScope(isOn: true, channels: ["C0EXAMPLE01"], people: []), false) { return n.isOn }; return true }(), false)
-    check("W8 isOn needs picks", snap(SlackScope(isOn: true, channels: [], people: [])).switchOn, false)
+    let onEmpty = snap(SlackScope(isOn: true, channels: [], people: []))
+    checkM("W8 on with nothing picked counts nothing", [onEmpty.switchOn, onEmpty.switchEnabled], [true, true])
+    check("W8 on with nothing picked note", onEmpty.footer, SlackPickerModel.nothingPickedNote)
+    check("W8 off with nothing picked", snap(none).switchEnabled, false)
+    check("W8 countOnly off with nothing picked", { if case .success(let n) = SlackPickerModel.setCountOnly(SlackScope(isOn: true, channels: [], people: []), false) { return n.isOn }; return true }(), false)
     check("W8 dms off", SlackPickerModel.setDMs(picked, false).dms, false)
     check("W8 dms keeps picks", SlackPickerModel.setDMs(picked, false).channels, ["C0EXAMPLE01"])
 }

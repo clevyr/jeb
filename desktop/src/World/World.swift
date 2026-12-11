@@ -153,10 +153,11 @@ final class World: RawFactSink, JobStateStore {
                         picked.insert(pick.id)
                         if let name = names[pick.id], fits(name) {
                             try db.exec("""
-                                INSERT INTO slack_name(id, kind, name, saved_at, named_at, left_at) VALUES (?, ?, ?, ?, ?, NULL)
+                                INSERT INTO slack_name(id, kind, name, saved_at, named_at, checked_at, left_at) VALUES (?, ?, ?, ?, ?, ?, NULL)
                                 ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name, left_at = NULL,
-                                    named_at = CASE WHEN name IS NOT excluded.name THEN excluded.named_at ELSE named_at END
-                                """, [.text(pick.id), .text(pick.kind), .text(name), .int(t), .int(t)])
+                                    named_at = CASE WHEN name IS NOT excluded.name THEN excluded.named_at ELSE named_at END,
+                                    checked_at = CASE WHEN name IS NOT excluded.name THEN excluded.checked_at ELSE checked_at END
+                                """, [.text(pick.id), .text(pick.kind), .text(name), .int(t), .int(t), .int(t)])
                         } else {
                             try db.exec("UPDATE slack_name SET left_at = NULL WHERE id = ?", [.text(pick.id)])
                         }
@@ -165,6 +166,38 @@ final class World: RawFactSink, JobStateStore {
                     for row in current { if let id = row[0], !picked.contains(id) {
                         try db.exec("UPDATE slack_name SET left_at = ? WHERE id = ? AND left_at IS NULL", [.int(t), .text(id)])
                     } }
+                }
+                return true
+            } catch { rejected += 1; return false }
+        }
+    }
+
+    /// When each saved name (left rows too) was last confirmed against Slack, by ID.
+    func slackNameChecks() -> [String: Date] {
+        queue.sync {
+            guard let rows = try? store.rows("SELECT id, checked_at FROM slack_name", []) else { return [:] }
+            var out: [String: Date] = [:]
+            for r in rows { if let id = r[0], let at = r[1].flatMap({ Int64($0) }) { out[id] = Date(timeIntervalSince1970: TimeInterval(at)) } }
+            return out
+        }
+    }
+
+    /// Records that Slack just reported these names (ID to name). Only saved rows are touched, nothing is inserted: `checked_at` moves to `now`, and
+    /// when the name changed the row takes the new name and `named_at` too. A name that does not fit is skipped. True when the transaction committed.
+    @discardableResult
+    func stampSlackNames(_ found: [String: String], now at: Date) -> Bool {
+        queue.sync {
+            let t = Int64(at.timeIntervalSince1970)
+            do {
+                try store.transaction { db in
+                    for (id, name) in found where (1...80).contains(name.unicodeScalars.count) {
+                        try db.exec("""
+                            UPDATE slack_name SET checked_at = ?,
+                                named_at = CASE WHEN name IS NOT ? THEN ? ELSE named_at END,
+                                name = ?
+                            WHERE id = ?
+                            """, [.int(t), .text(name), .int(t), .text(name), .text(id)])
+                    }
                 }
                 return true
             } catch { rejected += 1; return false }

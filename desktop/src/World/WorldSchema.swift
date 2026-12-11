@@ -24,12 +24,13 @@ struct WorldMigration {
 
 enum WorldSchema {
     /// The schema number this build writes. A database with a larger `user_version` is left alone.
-    static let current = 3
+    static let current = 4
 
     static let migrations: [WorldMigration] = [
         WorldMigration(version: 1, apply: migration1),
         WorldMigration(version: 2, apply: migration2),
         WorldMigration(version: 3, apply: migration3),
+        WorldMigration(version: 4, apply: migration4),
     ]
 
     static let tableNames = [
@@ -52,6 +53,11 @@ enum WorldSchema {
     /// Migration 3 (Slack Whitelist): the names of the Slack channels and people the owner picked, kept so the picker can show them later.
     static func migration3(_ db: WorldConnection, _ context: MigrationContext) throws {
         for sql in migration3Statements { try db.exec(sql) }
+    }
+
+    /// Migration 4 (Slack Whitelist): when each saved name was last confirmed against Slack, so the People search can skip Slack for names that are fresh.
+    static func migration4(_ db: WorldConnection, _ context: MigrationContext) throws {
+        for sql in migration4Statements { try db.exec(sql) }
     }
 
     /// The one-time JSON import (WorldImport.swift). Runs inside the migration transaction.
@@ -179,5 +185,11 @@ enum WorldSchema {
             left_at INTEGER
         ) STRICT
         """,
+    ]
+
+    /// SQLite 3.37 needs a DEFAULT to add a NOT NULL column, so it starts at 0 and the UPDATE gives every saved row the time its name was last set.
+    private static let migration4Statements = [
+        "ALTER TABLE slack_name ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0",
+        "UPDATE slack_name SET checked_at = named_at",
     ]
 }
