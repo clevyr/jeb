@@ -253,7 +253,7 @@ Merge bar:
 - Story is already nearly deadline-driven (one timer, off when `JEB_NOW` is set), but it reads the environment through `main.swift` globals and the time through `nowDate()` and `hourNow()` in `desktop/src/FarmScene.swift`.
 - Sim code depends on render files: `Story.fitLine` calls `bubbleLines` (AppKit), `makeTrip` uses `hashOf`, lead selection uses `pickLead` in `desktop/src/Cast.swift`.
 - There are three schedulers (Story's timer, `SceneClock`, `App.every(60)`) plus two housekeeping timers.
-- Farm, Holiday, Live, Area and Store are already Foundation-only. Other tools compile some of them by path: `dev/run`, `dev/release/Steps.swift` (the detect tool), `desktop/tests/old-installs-e2e.sh`, and the Slack test runners.
+- Farm, Holiday, Live, Area and Store are already Foundation-only. Other tools compile some of them by path: `dev/run`, `dev/release/Steps.swift` (the detect tool) and the Slack test runners.
 - `jebgates day` runs in real time at 30x story scale and is tolerance-based, so it cannot catch small drift. The deterministic golden is the real pin.
 - No Swift dev-only compile flag exists today; `JEB_DEV` is a runtime variable.
 
@@ -294,8 +294,8 @@ Merge bar:
 **2.4 Move pure models and helpers.** Goal: move Foundation-only types into JebSim byte-identically and fix every consumer that lists file paths.
 
 - Moves: `LiveRecord` and its parsing (motion tables stay in the app's `Live.swift`); `Farm.swift`; `Area.swift` (look-only `AreaTheme` stays app-side); `Holiday.swift`; `hashOf`; `bubbleLines` (the reference wrapper; policy stays with the Stage).
-- Consumers to update: `dev/run`, `dev/release/Steps.swift`, `desktop/tests/old-installs-e2e.sh`, `desktop/tests/run-slackharvest-test.sh`, `desktop/tests/run-slackdir-test.sh`; check `art/tests` for references.
-- Tests: M1 (SD bytes unchanged including the parse section); M2 (`--render`); M3 (`jebgates day all`); M4 (`check.sh --only slackharvest`, `slackdir` and `old-installs`, and the release Steps build of the detect tool); M5 (F2 lint still passes).
+- Consumers to update: `dev/run`, `dev/release/Steps.swift`, `desktop/tests/run-slackharvest-test.sh`, `desktop/tests/run-slackdir-test.sh`; check `art/tests` for references.
+- Tests: M1 (SD bytes unchanged including the parse section); M2 (`--render`); M3 (`jebgates day all`); M4 (`check.sh --only slackharvest` and `slackdir`, and the release Steps build of the detect tool); M5 (F2 lint still passes).
 
 **2.5 SimClock unification.** Goal: one scheduler with lanes; the scene clock becomes a facade over a stage lane.
 
