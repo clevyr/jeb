@@ -207,119 +207,11 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
 //   wait      s: seconds to move on, firing each wake in order; beat: seconds between store re-writes (records re-stamped).
 //   jump      to: set the clock to a local time (no wakes fire).
 //   print     tag: a step line now.
-//   section   name: looks | days | moon | parse (dir) | audit (file, for the areas); the driver itself is JebSim/Dev/SimDay.swift,
-//             these sections need the app and stay here
+//   section   name: looks | days | moon | parse (dir) | audit (file, for the areas); the driver itself is JebSim/Dev/SimDay.swift
+//             and the pure sections are JebSim/Dev/SimSections.swift; only the audit needs the app (the art) and stays here
 //
 // A start place (JEB_PLACE, JEB_PLACE_SINCE) is read once at launch from the environment: the runner sets it from the
 // script's sidecar <name>.env file.
-
-/// One value as one line, in a fixed order (dictionaries and sets sorted), whatever the type.
-func simDescribe(_ v: Any) -> String {
-    let m = Mirror(reflecting: v)
-    switch m.displayStyle {
-    case .optional:
-        return m.children.first.map { simDescribe($0.value) } ?? "nil"
-    case .collection:
-        return "[" + m.children.map { simDescribe($0.value) }.joined(separator: ",") + "]"
-    case .set:
-        return "{" + m.children.map { simDescribe($0.value) }.sorted().joined(separator: ",") + "}"
-    case .dictionary:
-        let pairs = m.children.map { c -> (String, String) in
-            let kv = Array(Mirror(reflecting: c.value).children)
-            return (simDescribe(kv[0].value), simDescribe(kv[1].value))
-        }
-        return "{" + pairs.sorted { $0.0 < $1.0 }.map { "\($0.0):\($0.1)" }.joined(separator: ",") + "}"
-    case .struct, .class, .tuple:
-        let parts = m.children.map { c in c.label.map { "\($0)=\(simDescribe(c.value))" } ?? simDescribe(c.value) }
-        return (m.displayStyle == .tuple ? "" : "\(m.subjectType)") + "(" + parts.joined(separator: ",") + ")"
-    default:
-        if v is String { return String(reflecting: v) }
-        return String(describing: v)
-    }
-}
-
-/// looksOf across every unlock, a week in four months, every half hour; a line only where the looks change.
-private func simLooks() {
-    let unlocks = ["creek", "washday", "deer", "woodpile", "garden", "birdhouse", "cardinal", "owl", "butterflies", "drift", "afterrain", "shootingstar",
-                   "mug", "midnightcoffee", "lunch", "napchair", "porchlight", "sundayhat", "postcard", "anniversary"]
-    var farm = Farm()
-    farm.unlocks = unlocks; farm.upgrades = ["chair"]; farm.since = "2024-08-14"; farm.pile = 3
-    for (variant, flags) in [("on", (true, true, 3)), ("off", (false, false, 0))] {
-        for (year, month) in [(2027, 1), (2026, 4), (2026, 8), (2026, 11)] {
-            print("looks \(variant) \(year)-\(month)")
-            var prev = ""
-            for day in 11...17 {
-                for slot in 0..<48 {
-                    guard let t = Calendar.current.date(from: DateComponents(year: year, month: month, day: day, hour: slot / 2, minute: slot % 2 * 30)) else { continue }
-                    farm.coffee = dateKeyOf(t)
-                    let list = looksOf(farm, now: t, rainbow: flags.0, wet: flags.1, star: flags.2).map { "\($0.id)\($0.n == 0 ? "" : ":\($0.n)")" }.joined(separator: ",")
-                    if list != prev {
-                        let wd = Calendar.current.component(.weekday, from: t)
-                        print("  \(simStamp(t, calendar: .current).dropLast(3)) wd\(wd) \(list.isEmpty ? "-" : list)")
-                        prev = list
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Day flags, holiday windows and the festival tint at their edge dates.
-private func simDays() {
-    var dates = Set<String>()
-    func add(_ y: Int, _ m: Int, _ d: Int) {
-        guard let t = Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: 12)) else { return }
-        dates.insert(simStamp(t, calendar: .current))
-    }
-    for (m, d) in [(10, 24), (10, 25), (10, 26), (11, 25), (11, 26), (11, 27), (12, 19), (12, 20), (12, 26), (12, 27), (2, 1), (2, 2), (2, 3)] { add(2026, m, d) }
-    for year in [2026, 2027] {
-        for w in Holiday.windows(startYear: year) {
-            for day in [w.start, w.coreFrom, w.coreTo, w.end] { for off in [-1, 0, 1] where off == 0 || day == w.start || day == w.end {
-                guard let base = Calendar.current.date(from: DateComponents(year: day.y, month: day.m, day: day.d, hour: 12)),
-                      let t = Calendar.current.date(byAdding: .day, value: off, to: base) else { continue }
-                dates.insert(simStamp(t, calendar: .current))
-            } }
-        }
-    }
-    var farm = Farm()
-    farm.festival = (d: "2026-10-21", tint: "gold")
-    for stamp in dates.sorted() {
-        guard let t = simLocal(stamp, calendar: .current) else { continue }
-        let f = DayFlags(t)
-        print("\(stamp.prefix(10)) pumpkin=\(f.isPumpkin) thanks=\(f.isThanksgiving) xmas=\(f.isChristmas) groundhog=\(f.isGroundhog) holidays=\(Holiday.active(on: t, calendar: .current).joined(separator: ","))")
-    }
-    for d in 20...22 {
-        if let t = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: d, hour: 9)) { print("festival 2026-10-\(d) tint=\(farm.festivalTint(now: t))") }
-    }
-}
-
-/// The moon's frame for 30 days, and which hours are night.
-private func simMoon() {
-    var frames: [String] = []
-    for d in 0..<30 {
-        guard let t = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 1 + d, hour: 12)) else { continue }
-        frames.append("\(moonPhase(t))")
-    }
-    print("moon 2026-12-01..30 \(frames.joined(separator: ""))")
-    print("night " + (0..<24).map { isNightHour($0) ? "N" : "d" }.joined())
-}
-
-/// Farm, LiveRecord and Area as parsed from every fixture store.
-private func simParse(_ dir: String) {
-    let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".store.json") }.sorted()
-    for n in names {
-        guard let data = FileManager.default.contents(atPath: dir + "/" + n), let parts = storeSlices(data) else { print("\(n): unreadable"); continue }
-        print("fixture \(n)")
-        if let b = parts.farm, let o = (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] { print("  \(simDescribe(Farm(o)))") }
-        for t in parts.live.keys.sorted() {
-            let rec = (try? JSONSerialization.jsonObject(with: parts.live[t]!)).flatMap { $0 as? [String: Any] }.flatMap(LiveRecord.init)
-            print("  live:\(t) \(rec.map(simDescribe) ?? "nil")")
-        }
-        if let b = parts.areas, let o = (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] {
-            for (k, a) in readAreas(o).sorted(by: { $0.key < $1.key }) { print("  area:\(k) \(simDescribe(a))") }
-        }
-    }
-}
 
 private var simArt: Art?
 
@@ -331,13 +223,17 @@ private func readFixture(_ path: String) -> SimDay.Fixture? {
     return (live, areas)
 }
 
-/// The sections that need the app (the farm's looks, calendar and moon rules still live here; the audit needs the art).
-private func simSection(_ name: String, _ o: [String: Any], root: String) {
+/// A fixture store parsed for the pure sections (JebSim/Dev/SimSections.swift), split the way the app reads the store.
+private func readStoreParts(_ path: String) -> SimStoreParts? {
+    guard let data = FileManager.default.contents(atPath: path), let parts = storeSlices(data) else { return nil }
+    func object(_ b: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] }
+    return (parts.farm.flatMap(object), parts.live.mapValues { (try? JSONSerialization.jsonObject(with: $0)) ?? NSNull() }, parts.areas.flatMap(object))
+}
+
+/// A section: the pure ones (looks, days, moon, parse) run in JebSim; the audit needs the art and stays here.
+private func simSection(_ name: String, _ o: [String: Any], root: String, sections: SimSections) {
+    if sections.run(name, o, root: root) { return }
     switch name {
-    case "looks": simLooks()
-    case "days": simDays()
-    case "moon": simMoon()
-    case "parse": simParse(root + "/" + (o["dir"] as? String ?? "src/fixtures"))
     case "audit":
         let areas = (o["file"] as? String).flatMap { readFixture(root + "/" + $0) }.map { readAreas($0.areas) } ?? [:]
         if let art = simArt { StorySystem.audit(art: art, areas: areas) } else { print("audit: no art") }
@@ -355,8 +251,9 @@ func runSimDay(script path: String, art: Art) -> Never {
     let root = env["JEB_SIMDAY_ROOT"] ?? "."
     let clock = ManualSimClock(now: start, calendar: cal)
     simClock = clock
+    let sections = SimSections(calendar: cal, out: { print($0) }, listDir: { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }, readStore: readStoreParts)
     let day = SimDay(clock: clock, story: makeStory(clock: clock), out: { print($0) },
-                     fixture: { readFixture(root + "/" + $0) }, section: { simSection($0, $1, root: root) })
+                     fixture: { readFixture(root + "/" + $0) }, section: { simSection($0, $1, root: root, sections: sections) })
     for op in (o["ops"] as? [Any] ?? []).compactMap({ $0 as? [String: Any] }) { day.op(op) }
     exit(0)
 }

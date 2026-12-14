@@ -66,7 +66,7 @@ final class Camp {
         let night = scene.isNight, now = scene.now
         let clock = bandClock(for: r, scene: scene, stable: &stable)
         let ck = "\(clock.frame0)|\(Int(clock.at * 10))|\(clock.period)|\(clock.frozen)"
-        let looks = looksOf(farm, now: now, rainbow: false, wet: false, star: 0)
+        let looks = looksOf(farm, now: now, calendar: Calendar.current, rainbow: false, wet: false, star: 0)
         let nap = looks.contains { $0.id == "nap" }, hat = looks.contains { $0.id == "sundayhat" }, chair = farm.upgrades.contains("chair")
         let fire = r.pose == "still"
 

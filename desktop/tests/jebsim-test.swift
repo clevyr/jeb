@@ -96,8 +96,9 @@ do {
 }
 
 
-// S1: every sim-day script (except sections.json, which needs the farm and calendar rules and the audit that stay in the
-// app until chunk 2.7) runs headless through the JebSim SimDay driver; its output equals the script's block of the golden.
+// S1: every sim-day script runs headless through the JebSim SimDay driver; its output equals the script's block of the golden.
+// sections.json runs its looks, days, moon and parse sections here too; its audit section needs the art and stays in the app,
+// so that script is compared up to the "-- audit" line.
 // A ManualSimClock on a gregorian calendar in America/Chicago, the script's .env sidecar as SimConfig, fixtures read here.
 struct Fit30: TextFit { func lines(_ s: String) -> [String] { bubbleLines(s, chars: 30) } }
 
@@ -115,7 +116,6 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
     let scripts = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
     check("S1 the simday scripts and the golden are there", !scripts.isEmpty && !blocks.isEmpty)
     for file in scripts {
-        guard file != "sections.json" else { print("NOTE  S1 sections.json skipped: it needs the looks, days and moon rules (chunk 2.7) and the app's audit"); continue }
         let path = dir + "/" + file
         guard let data = FileManager.default.contents(atPath: path), let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = o["name"] as? String, let start = (o["start"] as? String).flatMap({ simLocal($0, calendar: cal) }) else {
@@ -132,23 +132,88 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
         let clock = ManualSimClock(now: start, calendar: cal)
         let story = StorySystem(clock: clock, config: config, stateStore: InMemoryStoryStateStore(), textFit: Fit30())
         var lines = ["== \(name)"]
+        let sections = SimSections(calendar: cal, out: { lines.append($0) }, listDir: { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }, readStore: { path in
+            guard let d = FileManager.default.contents(atPath: path), let store = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
+            var live: [String: Any] = [:]
+            for (k, v) in store where k.hasPrefix("live:") { live[String(k.dropFirst(5))] = v }
+            return (store["farm"] as? [String: Any], live, store["areas"] as? [String: Any])
+        })
         let day = SimDay(clock: clock, story: story, out: { lines.append($0) }, fixture: { rel in
             guard let d = FileManager.default.contents(atPath: repo + "/desktop/" + rel), let store = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
             var live: [String: [String: Any]] = [:]
             for (k, v) in store where k.hasPrefix("live:") { if let r = v as? [String: Any] { live[String(k.dropFirst(5))] = r } }
             return (live, store["areas"] as? [String: Any] ?? [:])
-        }, section: { n, _ in lines.append("unknown section") })
+        }, section: { n, o in
+            if !sections.run(n, o, root: repo + "/desktop") { lines.append(n == "audit" ? "" : "unknown section") }
+        })
         for op in (o["ops"] as? [Any] ?? []).compactMap({ $0 as? [String: Any] }) { day.op(op) }
-        let got = lines.joined(separator: "\n") + "\n"
-        let ok = got == blocks[name]
+        var got = lines.joined(separator: "\n") + "\n"
+        var want = blocks[name]
+        if file == "sections.json" {
+            // Up to the audit line: the audit's output needs the art (the app's side of the same golden).
+            if let r = got.range(of: "-- audit\n") { got = String(got[..<r.upperBound]) }
+            if let w = want, let r = w.range(of: "-- audit\n") { want = String(w[..<r.upperBound]) }
+            print("NOTE  S1 sections.json is compared up to its audit section, which needs the art and runs in the app")
+        }
+        let ok = got == want
         check("S1 \(file) headless equals its golden block", ok)
-        if !ok, let want = blocks[name] {
+        if !ok, let want {
             let a = got.split(separator: "\n", omittingEmptySubsequences: false), b = want.split(separator: "\n", omittingEmptySubsequences: false)
             for i in 0..<min(a.count, b.count) where a[i] != b[i] { print("  first difference at line \(i + 1)\n  got:  \(a[i])\n  want: \(b[i])"); break }
         }
     }
 } else {
     check("S1 JEBSIM_REPO is set (the runner passes the repo root)", false)
+}
+
+// R1: the system registry. The built-ins run in registration order; a test economy system, backed by a tiny data table and
+// registered without touching the core, adds its output to the snapshot. Observes the snapshot and the registry's name list.
+do {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "America/Chicago")!
+    let noon = cal.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 12))!
+    var farm = Farm()
+    farm.unlocks = ["creek", "lunch"]; farm.festival = (d: "2026-12-25", tint: "gold")
+    let reg = SystemRegistry()
+    check("R1 the built-ins are registered, in order", reg.names == ["looks", "almanac", "festival", "holiday"])
+    let base = reg.run(farm: farm, now: noon, calendar: cal)
+    check("R1 the built-ins fill looks, day flags, festival tint and holidays",
+          base.looks.map(\.id) == ["creek", "lunch"] && base.day.isChristmas && base.festivalTint == "gold" && base.holidays.first == "christmas" && base.extras.isEmpty)
+    // The economy: one crop table, a rule that lists the crops a farm unlocks (a row whose "need" is below the unlock count).
+    let table = DataTable(name: "crops", rows: [.init("corn", ["need": 1]), .init("apples", ["need": 2]), .init("tobacco", ["need": 9])])
+    reg.register(TableSystem(name: "economy", table: table) { t, input in
+        t.rows.filter { ($0.values["need"] ?? 0) <= input.farm.unlocks.count }.map(\.id)
+    })
+    reg.register(TableSystem(name: "late", table: DataTable(name: "none", rows: [])) { _, input in ["looks=\(input.snapshot.looks.count)", "extras=\(input.snapshot.extras.keys.sorted().joined(separator: ","))"] })
+    let snap = reg.run(farm: farm, now: noon, calendar: cal)
+    check("R1 a registered system's output is in the snapshot, built-ins unchanged", snap.extras["economy"] == ["corn", "apples"] && snap.looks == base.looks && snap.day == base.day)
+    check("R1 systems run in registration order: a later one sees the earlier ones' output", snap.extras["late"] == ["looks=2", "extras=economy"] && reg.names == ["looks", "almanac", "festival", "holiday", "economy", "late"])
+    reg.register(TableSystem(name: "economy", table: DataTable(name: "crops", rows: [.init("tobacco", ["need": 0])])) { t, _ in t.rows.map(\.id) })
+    check("R1 registering a name again replaces it in place", reg.names.firstIndex(of: "economy") == 4 && reg.run(farm: farm, now: noon, calendar: cal).extras["economy"] == ["tobacco"])
+    // The meaning half rides along: the after-rain and the star reach the looks.
+    farm.unlocks = ["afterrain"]
+    var meaning = FarmSnapshot(); meaning.wet = true; meaning.rainbow = true
+    check("R1 the meaning half feeds the systems", reg.run(farm: farm, now: noon, calendar: cal, meaning: meaning).looks.map(\.id) == ["puddles", "rainbow"])
+}
+
+// D1: daysBetween counts in the injected calendar's zone, never the machine's. A date key is a calendar day in `calendar`, so
+// the count is the same whatever the zone; a DST change inside the span does not turn a day into 0 or 2. Observes the count.
+do {
+    func zone(_ id: String) -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: id)!; return c }
+    for id in ["Pacific/Kiritimati", "America/Chicago", "UTC", "Pacific/Pago_Pago"] {
+        let c = zone(id)
+        check("D1 daysBetween in \(id): a week, a day over the March DST change, a leap year, backwards, same day",
+              daysBetween("2026-03-01", "2026-03-08", calendar: c) == 7 && daysBetween("2026-03-07", "2026-03-08", calendar: c) == 1
+              && daysBetween("2027-12-31", "2028-03-01", calendar: c) == 61 && daysBetween("2026-12-25", "2026-12-20", calendar: c) == -5 && daysBetween("2026-12-25", "2026-12-25", calendar: c) == 0)
+    }
+    check("D1 daysBetween: a key that is not a date is Int.max", daysBetween("2026-13-01", "2026-12-01", calendar: zone("UTC")) == Int.max && daysBetween("x", "2026-12-01", calendar: zone("UTC")) == Int.max)
+    // The zone matters where it can: a calendar whose zone has a gap at midnight (Sao Paulo's old DST start) still counts calendar days.
+    check("D1 dropLooks live-ness follows the injected calendar's day", {
+        let farm = Farm(["surprises": [["kind": "decor", "day": "2026-12-25", "lasts": "today", "sprites": [["sprite": "cow", "zone": "yard"]]]]])
+        // 23:30 on the 24th in Chicago is already the 25th (and 17:30) in Kiritimati (UTC+14, 20 hours ahead of Chicago).
+        let t = zone("America/Chicago").date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 23, minute: 30))!
+        return farm.dropLooks(now: t, calendar: zone("America/Chicago")).isEmpty && farm.dropLooks(now: t, calendar: zone("Pacific/Kiritimati")).count == 1
+    }())
 }
 
 // S2: the thread state round trip. The app's StoryStateFile writes exactly {"d":..,"id":..,"step":N}\n, mode 0600, and a fresh

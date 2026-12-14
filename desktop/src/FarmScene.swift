@@ -27,13 +27,6 @@ import JebSim
 
 let applyLog = env["JEB_APPLY_LOG"] == "1"
 
-/// The moon's frame (0-7, new to waning) on `date`: its age in the synodic month, in eighths.
-func moonPhase(_ date: Date) -> Int {
-    let days = date.timeIntervalSince1970 / 86_400 + 2440587.5 - 2451550.1
-    let phase = (days.truncatingRemainder(dividingBy: 29.530588853) / 29.530588853 + 1).truncatingRemainder(dividingBy: 1)
-    return Int((phase * 8).rounded()) % 8
-}
-
 /// The fixed moment for a fixture render (JEB_NOW, ms since the epoch), if set. The system clock holds it (SimClock.swift).
 let fixedNow: Date? = env["JEB_NOW"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
 func nowDate() -> Date { simClock.now }
@@ -413,18 +406,13 @@ final class FarmScene {
     /// other one, and, from the lead's record (the session he acts out), its truck, happenings and visitors, with the one Jeb and Blue.
     private func updateHome(_ v: StoryView, shown: [String: LiveRecord], now: Date) {
         guard let homestead else { return }
-        var m = FarmMoment()
-        let ordered = shown.sorted { ($0.value.at, $0.key) < ($1.value.at, $1.key) }
+        let snap = FarmSnapshot.meaning(view: v, shown: shown, isNight: isNight)
+        var m = FarmMoment(snap)
         let acting = v.acting.flatMap { shown[$0] }
-        m.lanterns = shown.count - (acting == nil ? 0 : 1)
-        m.liveSquares = ordered.map { $0.value.live }
-        for (_, r) in ordered {
-            let ck = FrameClock(frame0: r.frame, at: worldTime(ofWallMs: r.at), period: r.framePeriod, frozen: r.still)
-            if r.stitch && m.stitch == nil { m.stitch = ck }
-            if r.rainbow { m.rainbow = true }
-            if r.wet { m.wet = true }
-            if r.star > m.star { m.star = r.star; m.starClock = ck }
-        }
+        // The frame clocks the snapshot's meaning names a session for.
+        func clock(of r: LiveRecord) -> FrameClock { FrameClock(frame0: r.frame, at: worldTime(ofWallMs: r.at), period: r.framePeriod, frozen: r.still) }
+        m.stitch = snap.stitchToken.flatMap { shown[$0] }.map(clock)
+        m.starClock = snap.starToken.flatMap { shown[$0] }.map(clock)
         if let r = acting, let token = v.acting {
             if actingToken != token { actingStable = nil; actingToken = token }
             let ck = bandClock(for: r, scene: self, stable: &actingStable)
@@ -433,11 +421,9 @@ final class FarmScene {
             if let e = r.event { m.events.append((e, ck, r.at)) }
             if let t = r.truck { m.trucks.append((t, ck, r.at, token)) }
             if r.fx.contains("puff") { m.puff = ck }
-            if r.act == "chase" && r.pose == "none" && r.mood != "working" && r.truck == nil && !isNight { m.chasing = true }
         } else {
             actingStable = nil; actingToken = nil
         }
-        m.storyLine = v.line
         homeActing = acting != nil
         homestead.update(farm: farm, moment: m, home: homeClock)
         // His line is up for 8 s: look again when it goes.

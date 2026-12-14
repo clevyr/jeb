@@ -142,3 +142,11 @@ public enum Holiday {
         return (checks, failures, maxActive)
     }
 }
+
+/// The holiday system: fills the snapshot's `holidays` with the pure answer for the calendar. (The app's own answer, with the
+/// environment override, is Holiday.current in HolidayNow.swift.)
+public struct HolidaySystem: SimSystem {
+    public let name = "holiday", fills = ["holidays"], tables: [String] = []
+    public init() {}
+    public func run(_ i: SystemInput, into s: inout FarmSnapshot) { s.holidays = Holiday.active(on: i.now, calendar: i.calendar) }
+}
