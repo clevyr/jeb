@@ -1,14 +1,14 @@
 # Engine: simulation and Stages
 
-Status: Draft, written in chunk 2.0 of the simulation split (PR 2). It describes the shape the split is building toward. Each section says what exists today and what the split changes; chunk 2.10 updates this document to what was built. The plan, chunk by chunk, is in `docs/design/story-engine.md` section 6.
+Status: Built. Written in chunk 2.0 of the simulation split (PR 2) as the target shape, and updated in chunk 2.10 to what was built. Chunk numbers say where each piece arrived. The plan, chunk by chunk, is in `docs/design/story-engine.md` section 6.
 
-Date: 2026-12-11.
+Date: 2026-12-11, updated 2026-12-14.
 
-Terms are defined in [glossary.md](glossary.md). Paths are relative to the repository root. Files marked **(new)** do not exist yet.
+Terms are defined in [glossary.md](glossary.md). Paths are relative to the repository root. Files marked **(new, PR 3)** do not exist yet.
 
 ## 1. Why there is an engine
 
-The desktop app decides what happens on the farm and the road (the story, the lead, looks, holidays) and draws it. Today both halves live in the same files: story rules call AppKit text wrapping, the scene owns the clock, and the environment is read wherever it is needed. The split separates them:
+The desktop app decides what happens on the farm and the road (the story, the lead, looks, holidays) and draws it. Before the split both halves lived in the same files: story rules called AppKit text wrapping, the scene owned the clock, and the environment was read wherever it was needed. The split separates them:
 
 - **JebSim** decides what happens. It is deterministic and has no pixels.
 - **Stages** draw what JebSim says. They own pixels, frame timing and text-fit policy.
@@ -17,7 +17,7 @@ The split changes no behaviour. Every chunk is checked against a byte-identical 
 
 ## 2. The JebSim boundary
 
-JebSim is a separate Swift module in `desktop/src/JebSim/` **(new, chunk 2.3)**, built as a static library plus a `.swiftmodule` and linked into the app. Because it is a real module, the compiler enforces the boundary: JebSim code cannot reach app code, and app code reaches JebSim only through `public` declarations.
+JebSim is a separate Swift module in `desktop/src/JebSim/` (chunk 2.3), built as a static library plus a `.swiftmodule` and linked into the app. Because it is a real module, the compiler enforces the boundary: JebSim code cannot reach app code, and app code reaches JebSim only through `public` declarations.
 
 JebSim may import Foundation and nothing else: no AppKit, QuartzCore, Metal or SQLite.
 
@@ -26,13 +26,13 @@ What belongs in JebSim:
 - Rules: story and trips, lead selection, unlocks and looks, almanac (day flags, night hour, moon phase), holidays, festival, and the filler pool.
 - Data tables: threads, waysides, coda, reasons, goodbyes and place names.
 - Snapshot and event types that Stages read.
-- The SimClock protocol and the manual clock.
+- The SimClock protocol, the manual clock and the system clock. `SystemSimClock` owns a RunLoop timer, so it sits in `JebSim/Core/SimClock.swift` between `sim-lint:system-clock-begin` and `sim-lint:system-clock-end` comments, the one region the lint lets use `Date()`, `Timer` and `RunLoop`. The app installs it; nothing else in JebSim calls it.
+- The system registry and its data tables (section 12), and the pure sim-day driver and sections shared by Bench and the JebSim test (`JebSim/Dev`).
 
 What stays in the app:
 
 - Everything that draws: `FarmScene.swift`, `Homestead.swift`, `Strip.swift`, `Cast.swift` (the sprite side), `Art.swift`, banners and the Broadcast Window.
-- Everything that touches the system: reading the store, `story.json` on disk, `world.db`, timers, the environment, the menu and windows.
-- The system clock (`SystemSimClock`), because it owns a RunLoop timer.
+- Everything that touches the system: reading the store, `story.json` on disk (`StoryStateFile.swift`), `world.db`, the environment (`AppConfig.swift`), the local calendar (`FarmCalendar.swift`, `HolidayNow.swift`), the menu and windows.
 
 When a JebSim rule needs something from the outside (a time, a file, a measurement), the app passes it in through a protocol or a config value. JebSim never reaches out for it.
 
@@ -50,17 +50,17 @@ Inside JebSim:
 6. **No dependence on dictionary or set order.** Swift randomizes hash order per process. Iterate sorted keys, or use arrays.
 7. **Seeded randomness only.** Seeds are FNV-1a 64 of a stable string, fed to SplitMix64. Render-only randomness (a Stage's sparkle) stays in the Stage and never feeds back.
 
-A lint in the JebSim test runner enforces rules 1 to 5 by grep (test F2, chunk 2.3). Rule 6 is checked by running the sim-day golden twice with different hashing seeds (test P2, chunk 2.1).
+A lint in the JebSim test runner enforces rules 1 to 5 by grep (test F2, chunk 2.3), skipping only the system clock's marked region. Rule 6 is checked by running the sim-day golden twice with different hashing seeds (test P2, chunk 2.1).
 
 ## 4. SimClock
 
-One injected time source and deadline scheduler. It replaces three schedulers that exist today:
+One injected time source and deadline scheduler (`JebSim/Core/SimClock.swift`, chunks 2.1 to 2.5). It replaced three schedulers:
 
-| Today | Where | Becomes |
+| Before | Where it was | Now |
 |---|---|---|
-| Story's one-shot timer at the next deadline | `Story.reschedule` in `desktop/src/Story.swift` | A keyed wake on the `sim` lane |
-| `SceneClock` (scene-time callbacks, frozen while paused) | `desktop/src/FarmScene.swift` | A facade over a `stage:<sceneId>` lane |
-| The 60-second app tick | `App.every(60)` in `desktop/src/main.swift` | A recurring wake on the `sim` lane, same phase |
+| Story's one-shot timer at the next deadline | `Story.reschedule` in `desktop/src/Story.swift` | A keyed wake on the `sim` lane, set by `StorySystem` |
+| `SceneClock` (scene-time callbacks, frozen while paused) | `desktop/src/FarmScene.swift` | Still `SceneClock` in `FarmScene.swift`, now a facade over a `stage:<n>` lane |
+| The 60-second app tick | `App.every(60)` in `desktop/src/main.swift` | `simClock.recurring(every: 60, lane: .sim, phase: 60)` in `main.swift`, same phase |
 
 Two small app timers (hand-off and relayout) stay outside the sim as app housekeeping.
 
@@ -69,14 +69,14 @@ Two small app timers (hand-off and relayout) stay outside the sim as app houseke
 - `sim`: never paused. The story keeps advancing while the scene is hidden or paused.
 - `stage:<id>`: pausable. While paused, remaining time is frozen; on resume a wake fires after the time it still had left.
 
-**API.** `now`, `calendar`, `schedule(at:lane:key:_:) -> Token`, `cancel`, `pause(lane)`, `resume(lane)`, `recurring(every:lane:phase:)`. Scheduling with a key that already has a wake replaces it.
+**API.** `now`, `calendar`, `schedule(at:lane:key:_:) -> SimToken`, `schedule(after:lane:key:_:)` (in the lane's own time), `recurring(every:lane:phase:_:)`, `cancel(_:)`, `cancel(key:lane:)`, `cancel(lane:)`, `pause(_:)`, `resume(_:)`. Scheduling with a key that already has a wake replaces it.
 
 **Implementations.**
 
-- `SystemSimClock` (app): one RunLoop timer for the earliest wake across lanes, with per-lane tolerance (sim 0.05 s, stage 0.03 s, matching today).
+- `SystemSimClock` (JebSim, in the lint-exempt region; installed by the app): one RunLoop timer for the earliest wake across lanes, with per-lane tolerance (sim 0.05 s, stage 0.03 s, matching today).
 - `ManualSimClock` (JebSim): `advance(to:)` fires every due wake in `(at, seq)` order. Used by tests, the sim-day golden and replay.
 
-`JEB_NOW` and `JEB_HOUR` keep their meaning: they fix the system clock's time and hour for fixture renders.
+`JEB_NOW` and `JEB_HOUR` keep their meaning: they fix the system clock's time and hour for fixture renders. `AppConfig` parses them once; under `JEB_NOW` the system clock drops only one-shot sim wakes. `JEB_SIMDAY` swaps in a manual clock.
 
 ## 5. Flow: player to Stage
 
@@ -99,9 +99,9 @@ store file, areas, farm view          (app reads them)
 ```
 
 - **PlayerEvent** cases in PR 2: `live` (session records), `areas`, `farm` (the mod's farm view) and `minute` (the app tick). PR 3 adds anonymous signals from the world store.
-- **Sim** **(new, chunk 2.8)**: `Sim(clock:config:stateStore:textFit:)`, `ingest(_:)`, `snapshot() -> SimSnapshot`, `onEvent(_:)`.
-- **SimSnapshot** is immutable. Every reader pulls the same snapshot, so the scene, the Broadcast Window and the stats line cannot disagree.
-- **SimEvent** tells subscribers that something changed, so they can pull a new snapshot instead of polling.
+- **Sim** (`JebSim/Sim.swift`, chunk 2.8): `Sim(clock:config:stateStore:textFit:registry:)` (the registry defaults to the built-in systems), `ingest(_:)`, `tick()`, `snapshot(isNight:) -> SimSnapshot`, `onEvent(_:)` (any number of subscribers). `main.swift` owns the one Sim (`makeSim()` in `Story.swift`); a scene gets a `SnapshotProvider` and passes its own night flag, which it rebuilds only at the minute tick.
+- **SimSnapshot** is immutable: `now`, `story` (a `StoryView`), `farm` (a `FarmSnapshot` with the registered systems filled), `areas`, `records`, `debug`, `holidays`. Every reader pulls the same snapshot, so the scene, the Broadcast Window and the stats line cannot disagree. Frame-clock fields (stitches, stars, the lead's clock, trucks) stay in the scene, because they follow each scene's own frame clock.
+- **SimEvent** tells subscribers that something changed, so they can pull a new snapshot instead of polling. PR 2 has one case, `storyChanged`.
 - **TextFit**: the sim asks the active Stage whether a line fits. It never measures pixels. RoadStage answers with today's 30-character bubble wrap.
 
 The sim emits progress, phase and meaning (who is on stage, what they are doing, which line they say). The Stage turns that into layers, sprites and frames.
@@ -135,8 +135,8 @@ There is one world per Mac (`world.db`, its API and its backups), with no sync b
 
 | Seam | What it is | What it observes |
 |---|---|---|
-| Sim-day golden (SD) **(new, 2.1)** | Bench mode `JEB_SIMDAY=<script.json>`: a manual clock, scripted store snapshots, advance to each next wake. Runner `desktop/tests/run-simday-test.sh`, golden `desktop/tests/simday-golden.txt`. Fixed time zone and locale. | Stdout bytes |
-| JebSim unit harness (JT) **(new, 2.3)** | `desktop/tests/run-jebsim-test.sh`: plain `swiftc`, no XCTest, PASS/FAIL lines, linked against the prebuilt library. From 2.6 it also runs the SD scripts headless against the same golden. | PASS/FAIL lines and bytes |
+| Sim-day golden (SD), chunk 2.1 | Bench mode `JEB_SIMDAY=<script.json>`: a manual clock, scripted store snapshots, advance to each next wake. Runner `desktop/tests/run-simday-test.sh`, golden `desktop/tests/simday-golden.txt`. Fixed time zone and locale. | Stdout bytes |
+| JebSim unit harness (JT), chunk 2.3 | `desktop/tests/run-jebsim-test.sh`: plain `swiftc`, no XCTest, PASS/FAIL lines, linked against the prebuilt library. From 2.6 it also runs the SD scripts headless against the same golden. | PASS/FAIL lines and bytes |
 | Existing gates | `check.sh --render`, `jebgates day all`, `jebgates smoke`, full `check.sh` goldens | As today |
 
 `jebgates day` runs on the real clock and is tolerance-based, so it cannot catch small drift. The SD golden is the real pin.
@@ -156,21 +156,32 @@ Baseline: 2026-12-11, chunk 2.1 build (`JebDesktop.dev`), Apple silicon, one scr
 
 One-idle and three-busy were re-measured on 2026-12-14 with the screen unlocked, after runs on 2026-12-11 paused when the screen locked. One-idle combines one valid run from 2026-12-11 with five from 2026-12-14. A run that paused for any reason, including a store upgrade on first launch, is left out.
 
+Re-measured in chunk 2.10: 2026-12-14, the chunk 2.9 build (`cb4cb64`, `JebDesktop.dev`), same machine and method. Three runs (two one-idle, one three-busy) logged no stats line, because the desktop was covered for the whole run; they have no wake count and are left out.
+
+| Run | Runs | CPU | Wakes per minute | Resident memory | Layers animated |
+|---|---|---|---|---|---|
+| several | 6 | 0.22% (0.10 to 0.45) | 2.5 (0.0 to 6.2) | 49 to 59 MB (footprint 23 to 25 MB) | 68 to 73 |
+| one-idle | 4 | 0.05% (0.05 to 0.05) | 1.2 (1.2 to 1.2) | 43 to 50 MB (footprint 16 MB) | 18 to 20 |
+| three-busy | 2 | 0.11% (0.07 to 0.15) | 7.5 (6.2 to 8.8) | 50 MB (footprint 17 MB) | 19 |
+
+No regression: every median is at or below the baseline's. The one high run (several, 0.45%) came while WindowServer was at 20%, with the Mac in use. Wakes per minute count the scene clock only while the scene is in view, so `several` (in view 7 to 48 s of 48) varies with how much of the desktop showed.
+
 Method: `desktop/src/perf.sh` runs `dev/m.sh` in alternation, a run without the app (`none`) then a run with it, 40 seconds each after an 8-second settle: six pairs against the real store (`several`), six against a scratch store with one idle session (`one-idle`), three against one with three busy sessions (`three-busy`), the scratch stores driven by `jebgates fake`. `BIN=./JebDesktop.dev` measures a development build. Each line gives the app's CPU, WindowServer's CPU, resident memory and footprint, wakes per minute (the first screen's scene-clock fires plus the story's wakes, from the stats line the app logs on exit), and the layer count. The screen must stay awake and unlocked for the whole run: `JEB_NO_PAUSE` turns off only the occlusion pause, and `m.sh` marks a run in which the app paused as `INVALID`. Results go to `desktop/src/meas/p3.txt` (not tracked).
 
 ## 11. File map
 
-Target layout after PR 2. Chunk numbers say where each piece arrives.
+The layout PR 2 built. Chunk numbers say where each piece arrived.
 
 ```
 desktop/src/
   JebSim/                       Foundation only, static library + .swiftmodule
     build.sh                    builds the library (per architecture when universal)   2.3
-    Sim.swift                   facade: ingest, snapshot, events                        2.8
-    Sim.swift                   Sim facade, PlayerEvent, SimEvent, SimSnapshot            2.8
+    Sim.swift                   Sim facade, PlayerEvent, SimEvent, SimSnapshot          2.8
     Core/
-      SimClock.swift            protocol, ManualSimClock                                2.1 -> 2.3
+      SimClock.swift            protocol, lanes, ManualSimClock, SystemSimClock         2.1 -> 2.5
       TextFit.swift             protocol; Stages implement it                           2.6
+      SystemRegistry.swift      the registered farm systems, run in order               2.7
+      DateKey.swift             'YYYY-MM-DD' of a moment in a given calendar            2.6
     Config/
       SimConfig.swift           everything JebSim needs from the environment            2.6, 2.9
     Story/
@@ -181,21 +192,28 @@ desktop/src/
       StoryStateStore.swift     persistence protocol + in-memory store                  2.6
     Data/
       StoryFiller.swift         threads, waysides, coda, reasons, goodbyes, places      2.6
+      DataTable.swift           plain-data tables registered systems read               2.7
     Farm/
       Unlocks.swift  Almanac.swift  Festival.swift  FarmSnapshot.swift                 2.7
     Calendar/
       Holiday.swift             holiday rules and the holiday system                    2.4, 2.7
-    Models/                     LiveRecord, Farm, Area, hashOf, bubbleLines             2.4
+    Models/
+      LiveRecord.swift  Farm.swift  Area.swift  Helpers.swift (hashOf, bubbleLines)    2.4
     Dev/
       SimDay.swift              pure sim-day driver shared by Bench and JT              2.6
-  AppConfig.swift               parses JEB_* once into AppConfig and SimConfig          2.9
+      SimSections.swift         the pure sections (looks, days, moon, parse)            2.7
+  AppConfig.swift               parses the JEB_* story, place, time, hour, story-path
+                                and holiday variables once into AppConfig and SimConfig 2.9
+  Story.swift                   makeSim(), the state file choice, the bubble wrap, audit 2.6, 2.8
   StoryStateFile.swift          story.json on disk (0600, atomic rename)                2.6
-  SystemSimClock (app side)     RunLoop timer behind the SimClock protocol              2.5
-  FarmScene.swift, Homestead.swift, Strip.swift, Cast.swift, Art.swift ...   RoadStage
-  main.swift                    wires store -> Sim -> windows, Broadcast, Probe
+  FarmCalendar.swift            hands the farm rules the local calendar                 2.4
+  HolidayNow.swift              Holiday.current: the JEB_HOLIDAY override, real clock   2.4, 2.9
+  FarmScene.swift (SceneClock), Homestead.swift, Strip.swift, Cast.swift, Art.swift ...   RoadStage
+  Bench.swift                   bench mode; JEB_SIMDAY drives a Sim on a manual clock    2.8
+  main.swift                    the one Sim; wires store -> Sim -> windows, Broadcast, Probe, logStats
 ```
 
-Exact folder names may change as the chunks land; chunk 2.10 brings this map up to date.
+The holidays in `SimSnapshot` are the plain calendar answer. The app's badges, costumes and banners still read `Holiday.current`, which adds the `JEB_HOLIDAY` override and the empty list under `JEB_BENCH`; moving them onto the snapshot would change output, so it is left for a later change.
 
 ## 12. Economy extension point
 
