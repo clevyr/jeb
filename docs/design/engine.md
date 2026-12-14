@@ -145,14 +145,18 @@ There is one world per Mac (`world.db`, its API and its backups), with no sync b
 
 Filled in by chunk 2.2 (baseline) and re-measured in chunk 2.10. A regression is a fail when CPU or wakes per minute rise more than 10% over the baseline, beyond measured noise.
 
-| Run | CPU | Wakes per minute | Resident memory | Layers / animated |
-|---|---|---|---|---|
-| none | | | | |
-| several | | | | |
-| one-idle | | | | |
-| three-busy | | | | |
+Baseline: 2026-12-11, chunk 2.1 build (`JebDesktop.dev`), Apple silicon, one screen. CPU is the app's share of one core over the run; the median is given with the range in brackets.
 
-Method: _to be written in 2.2_ (`desktop/src/perf.sh`, `dev/m.sh`).
+| Run | Runs | CPU | Wakes per minute | Resident memory | Layers animated |
+|---|---|---|---|---|---|
+| none | 12 | - (WindowServer 0 to 10%) | - | - | - |
+| several | 6 | 0.26% (0.18 to 0.40) | 5.6 (1.2 to 7.5) | 45 to 61 MB (footprint 23 to 27 MB) | 68 to 71 |
+| one-idle | 6 | 0.05% (0.02 to 0.07) | 1.2 (1.2 to 1.2) | 45 to 54 MB (footprint 16 MB) | 18 to 20 |
+| three-busy | 3 | 0.17% (0.15 to 0.20) | 8.8 (3.8 to 11.2) | 50 MB (footprint 16 to 17 MB) | 19 to 22 |
+
+One-idle and three-busy were re-measured on 2026-12-14 with the screen unlocked, after runs on 2026-12-11 paused when the screen locked. One-idle combines one valid run from 2026-12-11 with five from 2026-12-14. A run that paused for any reason, including a store upgrade on first launch, is left out.
+
+Method: `desktop/src/perf.sh` runs `dev/m.sh` in alternation, a run without the app (`none`) then a run with it, 40 seconds each after an 8-second settle: six pairs against the real store (`several`), six against a scratch store with one idle session (`one-idle`), three against one with three busy sessions (`three-busy`), the scratch stores driven by `jebgates fake`. `BIN=./JebDesktop.dev` measures a development build. Each line gives the app's CPU, WindowServer's CPU, resident memory and footprint, wakes per minute (the first screen's scene-clock fires plus the story's wakes, from the stats line the app logs on exit), and the layer count. The screen must stay awake and unlocked for the whole run: `JEB_NO_PAUSE` turns off only the occlusion pause, and `m.sh` marks a run in which the app paused as `INVALID`. Results go to `desktop/src/meas/p3.txt` (not tracked).
 
 ## 11. File map
 

@@ -667,12 +667,14 @@ final class App {
         let shown = shownSeconds + (shownSince.map { Date().timeIntervalSince($0) } ?? 0)
         shownSeconds = 0
         if shownSince != nil { shownSince = Date() }
+        let storyFired = (simClock as? SystemSimClock)?.fired ?? 0, storyWakes = storyFired - statsStoryWakes
+        statsStoryWakes = storyFired
         for (i, w) in windows.enumerated() {
             let wakes = w.scene.wakes - (statsWakes[ObjectIdentifier(w.scene)] ?? 0)
             statsWakes[ObjectIdentifier(w.scene)] = w.scene.wakes
             let cast = w.scene.castCount
-            log(String(format: "screen %d: place %@, queue %d, %d sessions, %d store reads, %d scene updates, %d scene wakes, %d layers animated; paused %.0f s, in view %.0f s, of %.0f s; cast %d Jeb, %d Blue (%d/%d in the tree), %d place roots",
-                       i, w.scene.placeKind, w.scene.queueLength, w.scene.sessionCount, source.reads, w.scene.updates, wakes, w.scene.animatedLayers, paused, shown, Date().timeIntervalSince(statsSince),
+            log(String(format: "screen %d: place %@, queue %d, %d sessions, %d store reads, %d scene updates, %d scene wakes, %d story wakes, %d layers animated; paused %.0f s, in view %.0f s, of %.0f s; cast %d Jeb, %d Blue (%d/%d in the tree), %d place roots",
+                       i, w.scene.placeKind, w.scene.queueLength, w.scene.sessionCount, source.reads, w.scene.updates, wakes, storyWakes, w.scene.animatedLayers, paused, shown, Date().timeIntervalSince(statsSince),
                        cast.jeb, cast.blue, cast.jebAll, cast.blueAll, w.scene.placeCount.roots))
         }
         pausedSeconds = 0
@@ -680,6 +682,7 @@ final class App {
         statsSince = Date()
     }
     private var statsWakes: [ObjectIdentifier: Int] = [:]
+    private var statsStoryWakes = 0
 }
 
 // MARK: - main

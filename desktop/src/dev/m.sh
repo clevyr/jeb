@@ -29,7 +29,11 @@ if [ -n "$pid" ]; then
   kill -USR1 $pid; wait $pid 2>/dev/null
   app=$(echo "$(secs "$b") $(secs "$a")" | awk -v d=$DUR '{printf "%.2f", 100*($1-$2)/d}')
   inview=$(grep -o "[0-9]* layers animated; paused [0-9]* s, in view [0-9]* s, of [0-9]* s" meas/$name.log | head -1)
-  printf "%-20s app %5s%%  WS %6s%%  RSS %3d MB  fp %-6s  %s | %s | idle %ss\n" "$name" "$app" "$dws" $((rss/1024)) "$fp" "$inview" "$(cat meas/$name.vis)" "$(idle)"
+  # wakes a minute: the first screen's scene-clock fires plus the story's wakes, over the line's own period
+  wpm=$(grep -o "[0-9]* scene wakes, [0-9]* story wakes, .* of [0-9]* s" meas/$name.log | head -1 | awk '{s=$(NF-1); if (s > 0) printf "%.1f", 60*($1+$4)/s; else print "-"}')
+  # a run that paused (screen locked, asleep, idle, upgrading data) measured a stopped app: mark it so it is not read as a result
+  label=$name; paused=$(grep -o "paused ([a-z ]*)" meas/$name.log | head -1); [ -n "$paused" ] && label="$name [INVALID: $paused]"
+  printf "%-20s app %5s%%  WS %6s%%  RSS %3d MB  fp %-6s  wakes/min %-5s  %s | %s | idle %ss\n" "$label" "$app" "$dws" $((rss/1024)) "$fp" "${wpm:--}" "$inview" "$(cat meas/$name.vis)" "$(idle)"
 else
   printf "%-20s app     -   WS %6s%%  %s | idle %ss\n" "$name" "$dws" "$(cat meas/$name.vis)" "$(idle)"
 fi

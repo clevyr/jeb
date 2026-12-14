@@ -17,6 +17,8 @@ protocol SimClock: AnyObject {
 final class SystemSimClock: SimClock {
     private let fixed: Date?
     private var timers: [String: Timer] = [:]
+    /// Wakes fired so far (measuring only: logStats prints the count per period).
+    private(set) var fired = 0
 
     init(fixed: Date?) { self.fixed = fixed }
 
@@ -25,7 +27,7 @@ final class SystemSimClock: SimClock {
     func schedule(at: Date, key: String, _ fire: @escaping () -> Void) {
         cancel(key: key)
         guard fixed == nil else { return }
-        let t = Timer(timeInterval: max(0.05, at.timeIntervalSince(now) + 0.05), repeats: false) { _ in fire() }
+        let t = Timer(timeInterval: max(0.05, at.timeIntervalSince(now) + 0.05), repeats: false) { [weak self] _ in self?.fired += 1; fire() }
         t.tolerance = 0.05
         RunLoop.main.add(t, forMode: .common)
         timers[key] = t
