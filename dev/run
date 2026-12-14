@@ -339,7 +339,7 @@ cmd_install_sandbox() {
   cp "$BIN" "$stage/JebDesktop" || die "cannot stage the app"
   # the same commands as gateTools in dev/release/Steps.swift, for this Mac's architecture only
   sb_step "Built the gate helpers" sh -c 'cd "$1/desktop/src" && sh JebSim/build.sh &&
-    swiftc -O tools/detect-src/main.swift Art.swift PixelArt.swift HolidayNow.swift -I .build/jebsim/native -L .build/jebsim/native -lJebSim -o "$2/detect" &&
+    swiftc -O tools/detect-src/main.swift Art.swift PixelArt.swift HolidayNow.swift AppConfig.swift -I .build/jebsim/native -L .build/jebsim/native -lJebSim -o "$2/detect" &&
     swiftc -O tools/png2raw.swift -o "$2/png2raw"' _ "$REPO" "$stage"
   sb_step "Built jebctl" sh -c 'cd "$1/desktop/cli" && JEB_OUT="$2/jebctl" JEB_VERSION="$3" sh build.sh &&
     codesign --force --sign - "$2/jebctl"' _ "$REPO" "$stage" "$tag"

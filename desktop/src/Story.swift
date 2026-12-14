@@ -1,20 +1,16 @@
-// The app's side of the story (the rules live in JebSim/Story): the settings read from the environment once, the state file
+// The app's side of the story (the rules live in JebSim/Story): the settings (from AppConfig.swift), the state file
 // choice, the bubble's 30-character wrap the story fits its lines to, the camp's look for an area, and the audit.
 
 import Foundation
 import JebSim
 
-/// The sim's settings from the environment: story scale, where the story starts, a fixed hour.
-func simConfigFromEnvironment(_ env: [String: String]) -> SimConfig {
-    SimConfig(storyScale: Double(env["JEB_STORY_SCALE"] ?? "") ?? 1, placeSeed: env["JEB_PLACE"], placeSince: Double(env["JEB_PLACE_SINCE"] ?? ""),
-              fixedHour: env["JEB_HOUR"].flatMap(Double.init))
-}
-let appSimConfig = simConfigFromEnvironment(env)
+/// The sim's settings, parsed once in AppConfig.swift.
+let appSimConfig = appConfig.sim
 
 /// Where the thread state lives: JEB_STORY_PATH, else the Jeb home's story.json, and nowhere under JEB_BENCH.
 func makeStoryStateStore() -> StoryStateStore {
-    if let p = env["JEB_STORY_PATH"] { return StoryStateFile(path: p, homeDir: jebHome) }
-    return env["JEB_BENCH"] == nil ? StoryStateFile(path: jebHome + "/story.json", homeDir: jebHome) : NullStoryStateStore()
+    if let p = appConfig.storyPath { return StoryStateFile(path: p, homeDir: jebHome) }
+    return appConfig.bench ? NullStoryStateStore() : StoryStateFile(path: jebHome + "/story.json", homeDir: jebHome)
 }
 
 /// The one sim: the installed clock, the environment's settings, the state file, the bubble's wrap.

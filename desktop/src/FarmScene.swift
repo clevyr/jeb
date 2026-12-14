@@ -27,8 +27,7 @@ import JebSim
 
 let applyLog = env["JEB_APPLY_LOG"] == "1"
 
-/// The fixed moment for a fixture render (JEB_NOW, ms since the epoch), if set. The system clock holds it (SimClock.swift).
-let fixedNow: Date? = env["JEB_NOW"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
+/// The sim clock's now; JEB_NOW (AppConfig.fixedNow) fixes it in the system clock (SimClock.swift).
 func nowDate() -> Date { simClock.now }
 
 /// Where a scene pulls the sim's snapshot from, given the night flag it was drawn with.
@@ -38,7 +37,7 @@ typealias SnapshotProvider = (_ isNight: Bool) -> SimSnapshot
 var simClock: SimClock = SystemSimClock(fixed: nil)
 
 func hourNow() -> Double {
-    if let fixed = ProcessInfo.processInfo.environment["JEB_HOUR"].flatMap(Double.init) { return fixed }
+    if let fixed = appConfig.fixedHour { return fixed }
     let c = Calendar.current.dateComponents([.hour, .minute], from: nowDate())
     return Double(c.hour ?? 12) + Double(c.minute ?? 0) / 60
 }

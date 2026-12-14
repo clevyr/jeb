@@ -116,7 +116,7 @@ enum Greeting {
     static func due(now: Date, hour: Int, calendar: Calendar, greeted: [String: Int], env: [String: String]) -> (holiday: String, season: Int)? {
         let test = env["JEB_GREET_TEST"] == "1"
         guard hours.contains(hour), test || env["JEB_BENCH"] == nil else { return nil }
-        let active = test ? Holiday.current(env: env, now: now, calendar: calendar) : Holiday.active(on: now, calendar: calendar)
+        let active = test ? Holiday.current(config: AppConfig.from(env), now: now, calendar: calendar) : Holiday.active(on: now, calendar: calendar)
         for h in active {
             let season = Holiday.season(h, on: now, calendar: calendar)
             if greeted[h] != season { return (h, season) }

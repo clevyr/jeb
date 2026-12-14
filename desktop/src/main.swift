@@ -22,7 +22,10 @@
 // write (a kqueue watch), the art when its file changes, and the app itself when
 // its binary is rebuilt.
 //
-// Files: main.swift (entry point, windows, the one Sim, pausing, reloads, stats),
+// The story, place, time, hour and story-path variables (JEB_STORY*, JEB_PLACE, JEB_PLACE_SINCE, JEB_NOW, JEB_HOUR, JEB_STORY_SCALE,
+// JEB_STORY_PATH, JEB_HOLIDAY) are parsed once in AppConfig.swift.
+//
+// Files: AppConfig.swift (those settings), main.swift (entry point, windows, the one Sim, pausing, reloads, stats),
 // Store.swift, Farm.swift, Live.swift, JebSim/Story (which place, the trips and their
 // lines), FarmScene.swift (the valley), Valley.swift, Strip.swift, Homestead.swift,
 // Camp.swift, Road.swift, Cast.swift, Broadcast.swift (the Broadcast Window), Holiday.swift, Art.swift, PixelArt.swift, StatusMenu.swift, UpdateStatus.swift, JebLines.swift, BannerArt.swift and Banner.swift (Jeb's own notification banner), UpdateNotifier.swift, IconExport.swift, EmojiExport.swift,
@@ -50,7 +53,7 @@ import QuartzCore
 import JebSim
 
 let env = ProcessInfo.processInfo.environment
-simClock = SystemSimClock(fixed: fixedNow) // the sim's time and wakes (SimClock.swift); JEB_SIMDAY swaps in a manual one
+simClock = SystemSimClock(fixed: appConfig.fixedNow) // the sim's time and wakes (SimClock.swift); JEB_SIMDAY swaps in a manual one
 let noPause = env["JEB_NO_PAUSE"] == "1"
 // The mod: JEB_MOD, else the bundle's own JebMod (tools/bundle.sh writes it, so a hand-over started
 // without launchd's environment finds it too), else mod/ beside desktop/ for a build in desktop/src.
@@ -816,7 +819,7 @@ guard artSource.refresh(), let art = artSource.art else {
 }
 if let script = env["JEB_SIMDAY"] { runSimDay(script: script, art: art) } // a scripted day on a manual clock, see Bench.swift
 if let seconds = env["JEB_BENCH"].flatMap(Double.init) { // measuring only: no window, see Bench.swift
-    if env["JEB_STORY_AUDIT"] == "1" { let source = StoreSource(); _ = source.refresh(); StorySystem.audit(art: art, areas: source.areas); exit(0) }
+    if appConfig.storyAudit { let source = StoreSource(); _ = source.refresh(); StorySystem.audit(art: art, areas: source.areas); exit(0) }
     if env["JEB_HEARTBEAT_TEST"] == "1" { // the install hooks only (Heartbeat.swift): no window, five seconds
         startedByLaunchd()
         let beat = Heartbeat(); beat.waiting = { env["JEB_HEARTBEAT_WAITING"] == "1" }; beat.start()

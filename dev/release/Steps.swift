@@ -11,7 +11,7 @@ func appZipName(_ tag: String) -> String { "JebDesktop-\(tag)-macos.zip" }
 /// `sim` is the folder holding libJebSim.a and JebSim.swiftmodule for the architecture being built (desktop/src/JebSim/build.sh
 /// puts them in desktop/src/.build/jebsim/<native|arm64|x86_64>; the release build runs first), which detect links.
 func gateTools(sim: String) -> [(String, [String])] { [
-    ("detect", ["swiftc", "-O", "tools/detect-src/main.swift", "Art.swift", "PixelArt.swift", "HolidayNow.swift", "-I", sim, "-L", sim, "-lJebSim", "-o", "tools/detect"]),
+    ("detect", ["swiftc", "-O", "tools/detect-src/main.swift", "Art.swift", "PixelArt.swift", "HolidayNow.swift", "AppConfig.swift", "-I", sim, "-L", sim, "-lJebSim", "-o", "tools/detect"]),
     ("png2raw", ["swiftc", "-O", "tools/png2raw.swift", "-o", "tools/png2raw"]),
 ] }
 

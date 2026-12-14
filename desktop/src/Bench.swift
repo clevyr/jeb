@@ -212,7 +212,7 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
 //   section   name: looks | days | moon | parse (dir) | audit (file, for the areas); the driver itself is JebSim/Dev/SimDay.swift
 //             and the pure sections are JebSim/Dev/SimSections.swift; only the audit needs the app (the art) and stays here
 //
-// A start place (JEB_PLACE, JEB_PLACE_SINCE) is read once at launch from the environment: the runner sets it from the
+// A start place (JEB_PLACE, JEB_PLACE_SINCE) is read once at launch from the environment (AppConfig.swift): the runner sets it from the
 // script's sidecar <name>.env file.
 
 private var simArt: Art?
