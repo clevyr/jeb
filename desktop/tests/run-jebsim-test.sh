@@ -43,8 +43,11 @@ else
 fi
 
 cp "$here/jebsim-test.swift" "$tmp/main.swift"
-if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
-  "$tmp/jebsim-test" > "$tmp/out.txt" || rc=1
+# S2 compiles the app's story state file alongside the test (it must not reference app globals). S1 runs the sim-day scripts
+# against the golden (JEBSIM_REPO), under the golden's own time zone and locale.
+mkdir -p "$tmp/work"
+if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" "$root/desktop/src/StoryStateFile.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
+  env TZ=America/Chicago LC_ALL=C LANG=C JEBSIM_REPO="$root" JEBSIM_TMP="$tmp/work" "$tmp/jebsim-test" > "$tmp/out.txt" || rc=1
   cat "$tmp/out.txt"
   ! grep -q "^FAIL" "$tmp/out.txt" || rc=1
 else

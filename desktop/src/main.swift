@@ -23,7 +23,7 @@
 // its binary is rebuilt.
 //
 // Files: main.swift (entry point, windows, the one Story, pausing, reloads, stats),
-// Store.swift, Farm.swift, Live.swift, Story.swift (which place, the trips and their
+// Store.swift, Farm.swift, Live.swift, JebSim/Story (which place, the trips and their
 // lines), FarmScene.swift (the valley), Valley.swift, Strip.swift, Homestead.swift,
 // Camp.swift, Road.swift, Cast.swift, Broadcast.swift (the Broadcast Window), Holiday.swift, Art.swift, PixelArt.swift, StatusMenu.swift, UpdateStatus.swift, JebLines.swift, BannerArt.swift and Banner.swift (Jeb's own notification banner), UpdateNotifier.swift, IconExport.swift, EmojiExport.swift,
 // Heartbeat.swift (install hooks), ConnectorWire.swift, Sanitize.swift and ConnectorHost.swift (the connector host; Foundation only), Probe.swift, Bench.swift (also Save Screenshot's renderer; JEB_SHOT_DIR its folder).   Build: ./build.sh   Dev run: dev/run start
@@ -125,7 +125,7 @@ final class DesktopWindow {
     var scene: FarmScene
     var stale = false // the store changed since this scene last heard (its Space is not showing)
 
-    init(screen: NSScreen, art: Art, farm: Farm, live: [String: LiveRecord], story: Story) {
+    init(screen: NSScreen, art: Art, farm: Farm, live: [String: LiveRecord], story: StorySystem) {
         self.screen = screen
         let layout = Layout(screen: screen)
         let sky = skyColours(hour: hourNow()).low
@@ -240,8 +240,8 @@ final class App {
     private(set) var art: Art
     let artSource: ArtSource
     private let source = StoreSource()
-    /// The one story every window and screen draws from (Story.swift).
-    let story = Story()
+    /// The one story every window and screen draws from (JebSim/Story).
+    let story = makeStory()
     private var watcher: StoreWatcher?
     private var latencyLog = env["JEB_LATENCY_LOG"] == "1"
     private(set) var windows: [DesktopWindow] = []
@@ -812,7 +812,7 @@ guard artSource.refresh(), let art = artSource.art else {
 }
 if let script = env["JEB_SIMDAY"] { runSimDay(script: script, art: art) } // a scripted day on a manual clock, see Bench.swift
 if let seconds = env["JEB_BENCH"].flatMap(Double.init) { // measuring only: no window, see Bench.swift
-    if env["JEB_STORY_AUDIT"] == "1" { let source = StoreSource(); _ = source.refresh(); Story.audit(art: art, areas: source.areas); exit(0) }
+    if env["JEB_STORY_AUDIT"] == "1" { let source = StoreSource(); _ = source.refresh(); StorySystem.audit(art: art, areas: source.areas); exit(0) }
     if env["JEB_HEARTBEAT_TEST"] == "1" { // the install hooks only (Heartbeat.swift): no window, five seconds
         startedByLaunchd()
         let beat = Heartbeat(); beat.waiting = { env["JEB_HEARTBEAT_WAITING"] == "1" }; beat.start()

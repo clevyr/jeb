@@ -10,7 +10,7 @@
 //     camp: the camp of the session Jeb is visiting (Camp.swift)
 //     road: the walk between two places (Road.swift)
 //   the one Jeb and Blue (Cast.swift), at whichever place is on show
-//   which place, and the story's lines, come from the App's one Story (Story.swift)
+//   which place, and the story's lines, come from the App's one StorySystem (JebSim/Story)
 //
 // Nothing runs per frame in the app. What stands still is layer contents painted
 // once and repainted only when its inputs change (the farm, a live record, the
@@ -26,7 +26,6 @@ import QuartzCore
 import JebSim
 
 let applyLog = env["JEB_APPLY_LOG"] == "1"
-func isNightHour(_ hour: Int) -> Bool { hour >= 21 || hour < 6 }
 
 /// The moon's frame (0-7, new to waning) on `date`: its age in the synodic month, in eighths.
 func moonPhase(_ date: Date) -> Int {
@@ -143,7 +142,7 @@ final class FarmScene {
 
     private let sky = CALayer(), sunOrMoon = CALayer()
     private var skyKey: (UInt32, UInt32)?
-    let story: Story
+    let story: StorySystem
     /// The one place in the tree: its root, its land, and whichever of the three it is.
     private var placeRoot: CALayer?
     private var land: CALayer?
@@ -167,7 +166,7 @@ final class FarmScene {
     private var homeExtras: [CALayer] = []
     private var act = 0
 
-    init(art: Art, layout: Layout, farm: Farm, live: [String: LiveRecord], story: Story, in host: CALayer) {
+    init(art: Art, layout: Layout, farm: Farm, live: [String: LiveRecord], story: StorySystem, in host: CALayer) {
         self.art = art
         self.layout = layout
         self.farm = farm

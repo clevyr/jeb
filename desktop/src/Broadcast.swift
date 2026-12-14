@@ -70,7 +70,7 @@ final class BroadcastWindow: NSObject, NSWindowDelegate {
         return Layout(frame: r, visible: r, backing: 2)
     }
 
-    init(art: Art, farm: Farm, live: [String: LiveRecord], story: Story, activate: Bool, follows: Bool = true) {
+    init(art: Art, farm: Farm, live: [String: LiveRecord], story: StorySystem, activate: Bool, follows: Bool = true) {
         self.follows = follows
         let sky = skyColours(hour: hourNow()).low
         let skyColour = NSColor(srgbRed: CGFloat(sky & 255) / 255, green: CGFloat(sky >> 8 & 255) / 255, blue: CGFloat(sky >> 16 & 255) / 255, alpha: 1)
