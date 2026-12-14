@@ -3,6 +3,7 @@
 // scratch harness can compile it with Holiday.swift and UpdateStatus.swift. See UpdateNotifier.swift for the use.
 
 import Foundation
+import JebSim
 
 enum UpdateNews: Equatable { case upToDate(String?), updated(String), failed(String), rolledBack(String), error(String) }
 

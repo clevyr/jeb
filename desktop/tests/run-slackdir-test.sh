@@ -7,9 +7,11 @@ root=$(cd "$here/../.." && pwd)
 [ "${1:-}" = "" ] || { echo "usage: sh desktop/tests/run-slackdir-test.sh" >&2; exit 2; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/jeb-slackdir.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-printf 'import Foundation\nlet env = ProcessInfo.processInfo.environment\nfunc hashOf(_ s: String) -> UInt32 { 0 }\n' > "$tmp/env.swift"   # stands in for what the app's main.swift and Art.swift define
+printf 'import Foundation\nlet env = ProcessInfo.processInfo.environment\n' > "$tmp/env.swift"   # stands in for what the app's main.swift defines
 cp "$here/slackdir-test.swift" "$tmp/main.swift"     # top-level code must be main.swift when more than one file compiles
-swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$root/desktop/src/MigrationGate.swift" "$root/desktop/src/Scope.swift" "$root/desktop/src/ScopeFile.swift" "$root/desktop/src/SlackDir.swift" "$root/desktop/src/SlackWhitelist.swift" "$root/desktop/src/SlackPickerModel.swift" "$root/desktop/src/Store.swift" "$root/desktop/src/Farm.swift" "$root/desktop/src/Live.swift" "$root/desktop/src/Area.swift" "$tmp/env.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/slackdir-test"
+. "$here/jebsim-lib.sh"
+jebsim_build   # Farm, Live, Area, Holiday and hashOf live in the JebSim module
+swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$root/desktop/src/MigrationGate.swift" "$root/desktop/src/Scope.swift" "$root/desktop/src/ScopeFile.swift" "$root/desktop/src/SlackDir.swift" "$root/desktop/src/SlackWhitelist.swift" "$root/desktop/src/SlackPickerModel.swift" "$root/desktop/src/Store.swift" "$tmp/env.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/slackdir-test"
 mkdir -p "$tmp/home"
 rc=0
 export TZ=UTC

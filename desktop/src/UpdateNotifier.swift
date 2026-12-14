@@ -12,6 +12,7 @@
 // JEB_GREET_TEST=1 lets a forced JEB_HOLIDAY greet and a bench or test run record it (testing only).
 
 import Foundation
+import JebSim
 
 /// Must match the notification name jebctl posts when an update finishes.
 private let finishedName = "com.jeb.desktop.update-finished"

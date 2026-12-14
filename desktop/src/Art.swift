@@ -4,6 +4,7 @@
 // hand-painted layers.
 
 import AppKit
+import JebSim
 
 /// A colour as a 32-bit word whose bytes are R, G, B, A in memory order.
 func word(_ r: Int, _ g: Int, _ b: Int, _ a: Int = 255) -> UInt32 {

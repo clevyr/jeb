@@ -8,6 +8,7 @@
 
 import AppKit
 import CoreText
+import JebSim
 
 /// The card's geometry in grid units (1u = 2 pt = one art pixel).
 struct BannerLayout {

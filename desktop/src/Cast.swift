@@ -7,6 +7,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 let POSE_SPRITES = ["read": "jeb-book", "draft": "jeb-book", "edit": "jeb-hold", "write": "jeb-hold", "mcp": "jeb-hold", "web": "jeb-wave",
                     "agent": "jeb-wave", "sweep": "jeb-broom", "think": "jeb-think", "still": "jeb-stir", "hoe": "jeb-hoe"]

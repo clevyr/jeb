@@ -6,33 +6,33 @@
 
 import Foundation
 
-let cropNames = ["tobacco", "corn", "apples"]
-let cropLabels = ["tobacco": "TOBACCO", "corn": "CORN", "apples": "APPLES"]
+public let cropNames = ["tobacco", "corn", "apples"]
+public let cropLabels = ["tobacco": "TOBACCO", "corn": "CORN", "apples": "APPLES"]
 
 /// A creative drop's sprite placement: a built-in sprite name or a custom picture's id.
-struct DropSprite: Equatable {
-    let sprite: String, zone: String, frames: Int
-    static let zones: Set<String> = ["yard", "sky", "porch", "field", "road"]
-    init?(_ raw: Any?) {
+public struct DropSprite: Equatable {
+    public let sprite: String, zone: String, frames: Int
+    public static let zones: Set<String> = ["yard", "sky", "porch", "field", "road"]
+    public init?(_ raw: Any?) {
         guard let d = raw as? [String: Any], let s = d["sprite"] as? String, isArtId(s, max: 20),
               let z = d["zone"] as? String, Self.zones.contains(z) else { return nil }
         let f = (d["frames"] as? NSNumber)?.intValue ?? 1
         guard f == 1 || f == 2 else { return nil }
         sprite = s; zone = z; frames = f
     }
-    init(sprite: String, zone: String, frames: Int) { self.sprite = sprite; self.zone = zone; self.frames = frames }
+    public init(sprite: String, zone: String, frames: Int) { self.sprite = sprite; self.zone = zone; self.frames = frames }
 }
 
 /// A custom picture: `rows` holds h * frames strings of w legend characters (see surprise.ts).
-struct DropArt: Equatable {
-    let id: String, w: Int, h: Int, frames: Int
-    let rows: [String]
-    static let legend: [Character: String] = [
+public struct DropArt: Equatable {
+    public let id: String, w: Int, h: Int, frames: Int
+    public let rows: [String]
+    public static let legend: [Character: String] = [
         "k": "ink", "w": "white", "g": "grey", "s": "stone", "r": "red", "d": "red_dark", "y": "yellow", "a": "amber",
         "b": "drop", "e": "water", "n": "green", "N": "green_dark", "l": "leaf", "p": "pine", "o": "wood", "O": "wood_dark",
         "t": "dirt", "i": "pink", "u": "purple", "f": "skin", "m": "denim", "c": "corn", "h": "hair_dark", "q": "copper",
     ]
-    init?(_ raw: Any?) {
+    public init?(_ raw: Any?) {
         guard let d = raw as? [String: Any], let id = d["id"] as? String, isArtId(id, max: 20),
               let w = (d["w"] as? NSNumber)?.intValue, let h = (d["h"] as? NSNumber)?.intValue,
               (3...24).contains(w), (3...24).contains(h) else { return nil }
@@ -44,56 +44,44 @@ struct DropArt: Equatable {
 }
 
 /// Lowercase letters, digits and dashes only.
-func isArtId(_ s: String, max: Int) -> Bool {
+public func isArtId(_ s: String, max: Int) -> Bool {
     (1...max).contains(s.utf8.count) && s.utf8.allSatisfy { ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x7A) || $0 == 0x2D }
 }
 
 /// 'YYYY-MM-DD' or ''.
-func isDateKey(_ s: String) -> Bool {
+public func isDateKey(_ s: String) -> Bool {
     s.utf8.count == 10 && s.enumerated().allSatisfy { i, c in i == 4 || i == 7 ? c == "-" : c.isASCII && c.isNumber }
 }
 
-func dateKeyOf(_ date: Date) -> String {
-    let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
-    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+public struct Decor: Equatable { public let day: String; public let sprites: [DropSprite]; public let window: (from: Int, to: Int)?; public let lasts: String
+    public static func == (a: Decor, b: Decor) -> Bool { a.day == b.day && a.sprites == b.sprites && a.window?.from == b.window?.from && a.window?.to == b.window?.to && a.lasts == b.lasts }
 }
 
-/// Whole days from one date key to another (local calendar).
-func daysBetween(_ from: String, _ to: String) -> Int {
-    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = .current
-    guard let a = f.date(from: from), let b = f.date(from: to) else { return Int.max }
-    return Calendar.current.dateComponents([.day], from: a, to: b).day ?? Int.max
-}
+public struct Farm: Equatable {
+    public var crops: [String: [Int]] = [:]
+    public var upgrades: Set<String> = []
+    public var built: Set<String> = []
+    public var barn: [String: Int] = [:]   // tobacco counts every bale ever cut, as the band does
+    public var jars = 0, cash = 0
+    public var materials: [String: Int] = [:]
+    public var appleButter = 0, twists = 0, whiskey = 0
+    public var aged: [Double] = []          // ms each aging jar is ready
+    public var quilt: [String] = []         // the last ten squares' colour codes
+    public var unlocks: [String] = []
+    public var pile = 1, coffee = "", since = ""
+    public var decor: [Decor] = []
+    public var structures: [[DropSprite]] = []
+    public var art: [DropArt] = []
+    public var festival = (d: "", tint: "")
 
-struct Decor: Equatable { let day: String; let sprites: [DropSprite]; let window: (from: Int, to: Int)?; let lasts: String
-    static func == (a: Decor, b: Decor) -> Bool { a.day == b.day && a.sprites == b.sprites && a.window?.from == b.window?.from && a.window?.to == b.window?.to && a.lasts == b.lasts }
-}
+    public static let materialOrder = ["lumber", "stone", "straw", "iron", "sugar", "copper"]
+    public static let upgradeIds: Set<String> = ["mailbox", "chair", "hen", "pup", "coat", "still2"]
+    public static let squareCodes: Set<String> = ["B", "R", "G", "P", "Y", "N"]
+    public static let tints: [String: (Int, Int, Int)] = ["gold": (255, 200, 80), "rose": (240, 130, 150), "mint": (130, 220, 170), "sky": (120, 180, 240), "dusk": (170, 130, 220)]
+    public static let stockCap = 100
 
-struct Farm: Equatable {
-    var crops: [String: [Int]] = [:]
-    var upgrades: Set<String> = []
-    var built: Set<String> = []
-    var barn: [String: Int] = [:]   // tobacco counts every bale ever cut, as the band does
-    var jars = 0, cash = 0
-    var materials: [String: Int] = [:]
-    var appleButter = 0, twists = 0, whiskey = 0
-    var aged: [Double] = []          // ms each aging jar is ready
-    var quilt: [String] = []         // the last ten squares' colour codes
-    var unlocks: [String] = []
-    var pile = 1, coffee = "", since = ""
-    var decor: [Decor] = []
-    var structures: [[DropSprite]] = []
-    var art: [DropArt] = []
-    var festival = (d: "", tint: "")
-
-    static let materialOrder = ["lumber", "stone", "straw", "iron", "sugar", "copper"]
-    static let upgradeIds: Set<String> = ["mailbox", "chair", "hen", "pup", "coat", "still2"]
-    static let squareCodes: Set<String> = ["B", "R", "G", "P", "Y", "N"]
-    static let tints: [String: (Int, Int, Int)] = ["gold": (255, 200, 80), "rose": (240, 130, 150), "mint": (130, 220, 170), "sky": (120, 180, 240), "dusk": (170, 130, 220)]
-    static let stockCap = 100
-
-    init() {}
-    init(_ farm: [String: Any]) {
+    public init() {}
+    public init(_ farm: [String: Any]) {
         let dict = { (key: String) in farm[key] as? [String: Any] ?? [:] }
         let int = { (d: [String: Any], key: String) in max(0, min(1_000_000_000, (d[key] as? NSNumber)?.intValue ?? 0)) }
         let ids = { (key: String, max: Int) in ((farm[key] as? [Any]) ?? []).compactMap { $0 as? String }.filter { isArtId($0.lowercased(), max: 24) }.prefix(max) }
@@ -150,46 +138,26 @@ struct Farm: Equatable {
         }
     }
 
-    func stage(_ crop: String, _ i: Int) -> Int {
+    public func stage(_ crop: String, _ i: Int) -> Int {
         guard let stages = crops[crop], stages.indices.contains(i) else { return 0 }
         return max(0, min(3, stages[i]))
     }
 
     /// The five biggest piles (ties by order), kept in order (crafting.ts stackColumns).
-    static func columns(of stock: [(String, Int)]) -> [(id: String, count: Int)] {
+    public static func columns(of stock: [(String, Int)]) -> [(id: String, count: Int)] {
         let stocked = stock.enumerated().filter { $0.element.1 > 0 }
         let top = Set(stocked.sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }.prefix(5).map(\.offset))
         return stocked.filter { top.contains($0.offset) }.map { (id: $0.element.0, count: $0.element.1) }
     }
 
     /// The stack as the clock leaves it: aged jars that are ready count as whiskey.
-    func columns(now: Date) -> [(id: String, count: Int)] {
+    public func columns(now: Date) -> [(id: String, count: Int)] {
         let ready = aged.filter { $0 <= now.timeIntervalSince1970 * 1000 }.count
         let stock = Self.materialOrder.map { ($0, materials[$0] ?? 0) } + [("appleButter", appleButter), ("twists", twists), ("whiskey", whiskey + ready)]
         return Self.columns(of: stock)
     }
 
-    /// The creative sprites on show now (drops.ts dropLooks): structures, then live decor in its hours; at most 8.
-    func dropLooks(now: Date) -> [(sprite: DropSprite, art: DropArt?)] {
-        let today = dateKeyOf(now), hour = Calendar.current.component(.hour, from: now)
-        var out: [(sprite: DropSprite, art: DropArt?)] = []
-        func add(_ s: DropSprite) {
-            let custom = art.first { $0.id == s.sprite }
-            guard dropSpriteNames[s.sprite] != nil || custom != nil, out.count < 8 else { return }
-            out.append((s, custom))
-        }
-        structures.forEach { $0.forEach(add) }
-        for item in decor {
-            let age = daysBetween(item.day, today)
-            let live = item.lasts == "week" ? age >= 0 && age < 7 : age == 0
-            if live && (item.window.map { hour >= $0.from && hour < $0.to } ?? true) { item.sprites.forEach(add) }
-        }
-        return out
-    }
-
-    func festivalTint(now: Date) -> String { festival.d != "" && festival.d == dateKeyOf(now) ? festival.tint : "" }
-
-    static func == (a: Farm, b: Farm) -> Bool {
+    public static func == (a: Farm, b: Farm) -> Bool {
         a.crops == b.crops && a.upgrades == b.upgrades && a.built == b.built && a.barn == b.barn && a.jars == b.jars && a.cash == b.cash
             && a.materials == b.materials && a.appleButter == b.appleButter && a.twists == b.twists && a.whiskey == b.whiskey && a.aged == b.aged
             && a.quilt == b.quilt && a.unlocks == b.unlocks && a.pile == b.pile && a.coffee == b.coffee && a.since == b.since
@@ -198,7 +166,7 @@ struct Farm: Equatable {
 }
 
 /// The creative drops' built-in allowlist (surprise.ts DROP_SPRITES): id -> art name.
-let dropSpriteNames: [String: String] = [
+public let dropSpriteNames: [String: String] = [
     "cow": "cow", "hen": "hen", "pup": "pup", "turkey": "turkey", "groundhog": "groundhog", "deer": "deer", "cardinal": "cardinal",
     "bluebird": "bluebird", "owl": "owl", "butterfly": "butterfly", "firefly": "firefly", "mug": "mug", "lunch": "lunch",
     "postcard": "postcard", "cake": "cake", "rainbow": "rainbow", "puddle": "puddle", "star": "star-streak", "bell": "prop-bell",

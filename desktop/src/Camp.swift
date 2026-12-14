@@ -13,6 +13,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 struct CampLayout {
     let width: Int
@@ -268,5 +269,50 @@ final class Camp {
 
     private func cowLayers(_ r: LiveRecord, clock: FrameClock) -> [CALayer] {
         cowSpots(r).compactMap { spot in strip.flipbook(clock: clock, count: 2, z: 10) { f in ("cow", f, spot.x + ((spot.w - 22) >> 1), BOTTOM - 15) } }
+    }
+}
+
+// MARK: - The look
+
+/// What a camp is drawn as when its record names an area that is read: the area and its key.
+struct AreaTheme: Equatable {
+    let key: String
+    let area: Area
+    /// What a repaint keys on.
+    var tag: String { "\(key)|\(area.terrain)|\(area.palette)|\(area.weather)|\(area.mood)|\(area.motif)" }
+
+    /// The existing colour each palette leans toward (art.colour names).
+    static let paletteColour = ["moss": "leaf", "amber": "amber", "slate": "stone", "rose": "pink", "ember": "red", "frost": "snowcap", "dusk": "purple", "clay": "dirt"]
+    /// The existing colour a terrain speckles the hillside with, and how far the hill's crest lifts.
+    static let terrainColour = ["holler": "pine", "ridge": "stone", "creek": "water", "orchard": "foliage_red", "meadow": "yellow", "quarry": "grey",
+                                "woods": "green_dark", "bottomland": "leaf", "bald": "dirt_light", "mill": "wood"]
+    static let terrainRise = ["holler": 1, "ridge": 1, "creek": -1, "orchard": 0, "meadow": -1, "quarry": 1, "woods": 1, "bottomland": -1, "bald": 0, "mill": 0]
+    /// The existing colour a mood warms or cools the land toward, and how much.
+    static let moodMix: [String: (String, Double)] = ["dawn": ("pink", 0.10), "noon": ("white", 0.05), "gold": ("amber", 0.14), "dusk": ("purple", 0.14), "night": ("ink", 0.22)]
+
+    /// Where each existing sprite stands: in the sky, the yard, or on the field.
+    static let skySprites: Set<String> = ["cardinal", "bluebird", "butterfly", "firefly", "cloud", "rainbow", "star", "parachute", "owl", "bell"]
+    static let yardSprites: Set<String> = ["cow", "hen", "pup", "turkey", "groundhog", "deer", "puddle", "tractor"]
+    func zone(of sprite: String) -> String {
+        if Self.skySprites.contains(sprite) { return "sky" }
+        if Self.yardSprites.contains(sprite) { return "yard" }
+        return ["field", "porch", "yard"][Int(hashOf("\(key)\(sprite)") % 3)]
+    }
+    /// The motif's own sprite, one more in the area's sky when the area has room for another distinct sprite.
+    static let motifSprite = ["bird": "bluebird", "fire": "lantern", "water": "puddle", "light": "firefly", "song": "note", "wind": "cloud"]
+
+    /// The sprites this area stands in its camp: its props where their kind stands, its beats' props at their zones, the motif.
+    var drops: [DropSprite] {
+        var out: [DropSprite] = []
+        var names = Set<String>()
+        func add(_ s: String, _ zone: String) {
+            guard out.count < Area.spriteCap, names.contains(s) || names.count < Area.spriteCap else { return }
+            names.insert(s)
+            out.append(DropSprite(sprite: s, zone: zone, frames: 1))
+        }
+        for p in area.props { add(p, zone(of: p)) }
+        for b in area.beats { if let p = b.prop { add(p, b.zone) } }
+        if let m = Self.motifSprite[area.motif], names.count < Area.spriteCap { add(m, "sky") }
+        return out
     }
 }

@@ -1,22 +1,23 @@
 // Holiday windows for the desktop's banner, greetings and sprite variants (Art.swift looks up `<base>--<holiday>` first while a
 // holiday with costume art is active; a variant keeps its base's width and frame count and may be up to 8 rows taller, drawn
 // from the feet up). More than one holiday can be active at once, so a day answers a list, its main days first. Pure and
-// Foundation only (tools/detect is compiled from this file alone).
+// Foundation only (the app's Holiday.current, which reads the environment and the clock, is in HolidayNow.swift).
 // Dates are local-time calendar days, inclusive. The mod's TypeScript band never uses this.
 
 import Foundation
 
-enum Holiday {
+public enum Holiday {
     /// Every holiday, in the order they sort when active together (after the ones on their main day).
-    static let names = ["christmas", "newyear", "easter", "valentines", "stpatricks", "july4", "halloween", "thanksgiving"]
+    public static let names = ["christmas", "newyear", "easter", "valentines", "stpatricks", "july4", "halloween", "thanksgiving"]
 
-    struct Day: Comparable, Hashable {
-        let y: Int, m: Int, d: Int
-        static func < (a: Day, b: Day) -> Bool { (a.y, a.m, a.d) < (b.y, b.m, b.d) }
+    public struct Day: Comparable, Hashable {
+        public let y: Int, m: Int, d: Int
+        public init(y: Int, m: Int, d: Int) { self.y = y; self.m = m; self.d = d }
+        public static func < (a: Day, b: Day) -> Bool { (a.y, a.m, a.d) < (b.y, b.m, b.d) }
     }
 
     /// One holiday's window (inclusive) and its main days, for the window that starts in `start.y`.
-    struct Window { let name: String, start: Day, end: Day, coreFrom: Day, coreTo: Day }
+    public struct Window { public let name: String, start: Day, end: Day, coreFrom: Day, coreTo: Day }
 
     // MARK: civil days through noon UTC
 
@@ -33,7 +34,7 @@ enum Holiday {
     private static func add(_ d: Day, _ n: Int) -> Day { day(utc.date(byAdding: .day, value: n, to: noon(d)) ?? noon(d)) }
 
     /// Western Easter Sunday (anonymous Gregorian algorithm).
-    static func easter(year y: Int) -> (month: Int, day: Int) {
+    public static func easter(year y: Int) -> (month: Int, day: Int) {
         let a = y % 19, b = y / 100, c = y % 100
         let d = b / 4, e = b % 4, f = (b + 8) / 25, g = (b - f + 1) / 3
         let h = (19 * a + b - d - g + 15) % 30
@@ -45,13 +46,13 @@ enum Holiday {
     }
 
     /// The 4th Thursday of November.
-    static func thanksgiving(year y: Int) -> Int {
+    public static func thanksgiving(year y: Int) -> Int {
         let weekday = utc.component(.weekday, from: noon(Day(y: y, m: 11, d: 1)))     // Sunday = 1 ... Thursday = 5
         return 1 + (5 - weekday + 7) % 7 + 21
     }
 
     /// Every window that starts in year `y`.
-    static func windows(startYear y: Int) -> [Window] {
+    public static func windows(startYear y: Int) -> [Window] {
         var out: [Window] = []
         func put(_ name: String, _ s: Day, _ e: Day, core: ClosedRange<Day>? = nil) {
             let c = core ?? s...e
@@ -86,35 +87,23 @@ enum Holiday {
     }
 
     /// The holidays whose windows hold `date` (local time in `calendar`): those on their main day first, then by `names`.
-    static func active(on date: Date, calendar: Calendar) -> [String] {
+    public static func active(on date: Date, calendar: Calendar) -> [String] {
         guard let today = localDay(date, calendar) else { return [] }
         func rank(_ w: Window) -> (Int, Int) { (w.coreFrom <= today && today <= w.coreTo ? 0 : 1, names.firstIndex(of: w.name) ?? names.count) }
         return holding(today).sorted { rank($0) < rank($1) }.map { $0.name }
     }
 
     /// The year a holiday's window started in (New Year's spans two years, so January counts for the year before).
-    static func season(_ name: String, on date: Date, calendar: Calendar) -> Int {
+    public static func season(_ name: String, on date: Date, calendar: Calendar) -> Int {
         guard let today = localDay(date, calendar) else { return 0 }
         return holding(today).first { $0.name == name }?.start.y ?? today.y
-    }
-
-    /// JEB_HOLIDAY: `none` is off, a comma list of known names is forced (also under JEB_BENCH, to preview). Otherwise none under
-    /// JEB_BENCH (parity, day and smoke stay deterministic whatever the date), else the real current date.
-    static func current(env: [String: String] = ProcessInfo.processInfo.environment, now: Date = Date(), calendar: Calendar = .current) -> [String] {
-        if let forced = env["JEB_HOLIDAY"] {
-            if forced == "none" { return [] }
-            let list = forced.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { names.contains($0) }
-            if !list.isEmpty { return list }
-        }
-        if env["JEB_BENCH"] != nil { return [] }
-        return active(on: now, calendar: calendar)
     }
 
     // MARK: the check (run by bannerCheck)
 
     /// Pinned dates, clashes, time-zone independence and a sweep of every day 2026-2040. Returns how many checks
     /// ran, the failures, and the most holidays active at once.
-    static func check() -> (checks: Int, failures: [String], maxActive: Int) {
+    public static func check() -> (checks: Int, failures: [String], maxActive: Int) {
         var checks = 0, failures: [String] = []
         func expect(_ ok: Bool, _ what: @autoclosure () -> String) { checks += 1; if !ok { failures.append(what()) } }
         let utcCal = utc

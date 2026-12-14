@@ -21,6 +21,7 @@
 // "icon" writes the icon over light and dark backgrounds to JEB_MENU_TEST_DIR.
 
 import AppKit
+import JebSim
 
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let app: App

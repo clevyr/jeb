@@ -14,6 +14,7 @@
 // mtime poll (every 2 s, in main.swift) stays as a fallback.
 
 import Foundation
+import JebSim
 
 /// The store file: JEB_STORE_PATH; else the plugin's own (jeb@jeb) when it exists, else the older jeb@inline one while that is all
 /// there is, else jeb@jeb's (the mod creates it on its first run under Claude Code's plugin system).

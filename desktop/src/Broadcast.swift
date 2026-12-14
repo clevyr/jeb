@@ -33,6 +33,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 final class BroadcastWindow: NSObject, NSWindowDelegate {
     static let size = CGSize(width: 1280, height: 720) // the scene's size in points, at 2x

@@ -11,6 +11,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 /// pixel-scene.ts layoutOf for a farm `width` pixels wide.
 struct BandLayout: Equatable {

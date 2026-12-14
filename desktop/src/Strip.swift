@@ -14,6 +14,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 let bandHeight = 48
 let GROUND = 39, FOOT = 40, ROAD_TOP = 41, BOTTOM = 48
@@ -194,38 +195,6 @@ final class Strip {
 
 // MARK: - The speech bubble (pixel-scene.ts bubbleLines / bubbleBox / drawBubble)
 
-/// The words wrapped to at most two lines of `chars`; a word too long is cut with two dots.
-func bubbleLines(_ line: String, chars: Int) -> [String] {
-    var queue = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map(String.init)
-    let cut = { (word: String) in String(word.prefix(max(0, chars - 2))) + ".." }
-    var lines = [""]
-    while !queue.isEmpty {
-        let word = queue.removeFirst()
-        let current = lines[lines.count - 1]
-        if lines.count == 1 && current.isEmpty && word.count > chars {
-            lines[0] = String(word.prefix(chars))
-            queue.insert(String(word.dropFirst(chars)), at: 0)
-            lines.append("")
-            continue
-        }
-        let next = current.isEmpty ? word : "\(current) \(word)"
-        if next.count <= chars {
-            lines[lines.count - 1] = next
-        } else if lines.count < 2 {
-            lines.append(word.count > chars ? cut(word) : word)
-            if word.count > chars { break }
-        } else if current.isEmpty {
-            lines[1] = cut(word)
-            break
-        } else {
-            let kept = current.count + 2 <= chars ? current : String(current.prefix(chars - 2))
-            lines[1] = kept.trimmingCharacters(in: .whitespaces) + ".."
-            break
-        }
-    }
-    return lines.filter { !$0.isEmpty }
-}
-
 struct BubbleBox { let x: Int, y: Int, w: Int, h: Int; let lines: [String] }
 
 /// The bubble left of Jeb's head: its right edge at jebX - 1, at most 30 characters
@@ -268,13 +237,6 @@ extension Art {
 
 /// A small whole-number hash for scattered things (pixel-scene.ts scatter).
 func scatter(_ a: Int, _ b: Int) -> Int { abs((a &* 7919 &+ b &* 104729 &+ a &* b &* 31) % 9973) }
-
-/// The band's string hash (pixel-scene.ts hashOf).
-func hashOf(_ s: String) -> UInt32 {
-    var h: UInt32 = 0
-    for u in s.utf16 { h = h &* 31 &+ UInt32(u) }
-    return h
-}
 
 /// Blue's chase offset (0..6 and back) over twelve frames.
 func chaseOffset(_ frame: Int) -> Int { let s = ((frame % 12) + 12) % 12; return s <= 6 ? s : 12 - s }
