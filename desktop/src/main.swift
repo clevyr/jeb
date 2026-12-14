@@ -49,6 +49,7 @@ import AppKit
 import QuartzCore
 
 let env = ProcessInfo.processInfo.environment
+simClock = SystemSimClock(fixed: fixedNow) // the sim's time and wakes (SimClock.swift); JEB_SIMDAY swaps in a manual one
 let noPause = env["JEB_NO_PAUSE"] == "1"
 // The mod: JEB_MOD, else the bundle's own JebMod (tools/bundle.sh writes it, so a hand-over started
 // without launchd's environment finds it too), else mod/ beside desktop/ for a build in desktop/src.
@@ -805,6 +806,7 @@ guard artSource.refresh(), let art = artSource.art else {
     log("no usable art at \(artPath)")
     waitForArt()
 }
+if let script = env["JEB_SIMDAY"] { runSimDay(script: script, art: art) } // a scripted day on a manual clock, see Bench.swift
 if let seconds = env["JEB_BENCH"].flatMap(Double.init) { // measuring only: no window, see Bench.swift
     if env["JEB_STORY_AUDIT"] == "1" { let source = StoreSource(); _ = source.refresh(); Story.audit(art: art, areas: source.areas); exit(0) }
     if env["JEB_HEARTBEAT_TEST"] == "1" { // the install hooks only (Heartbeat.swift): no window, five seconds

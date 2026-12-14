@@ -139,7 +139,6 @@ final class Story {
     private var areas = Areas()                    // the areas read from the store (see noteAreas)
     private var thread: (day: String, id: String, step: Int)?
     private let path: String?
-    private var timer: Timer?
     private var started = false
     private var lastSignature = ""
     private let seed = env["JEB_PLACE"]
@@ -409,14 +408,12 @@ final class Story {
 
     // MARK: Timer: one wake at the next deadline
 
+    private let wakeKey = "story"
+
     private func reschedule(_ now: Date) {
-        timer?.invalidate()
-        timer = nil
-        guard fixedNow == nil, let at = nextWake(now) else { return }
-        let t = Timer(timeInterval: max(0.05, at.timeIntervalSince(now) + 0.05), repeats: false) { [weak self] _ in self?.tick() }
-        t.tolerance = 0.05
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        simClock.cancel(key: wakeKey)
+        guard let at = nextWake(now) else { return }
+        simClock.schedule(at: at, key: wakeKey) { [weak self] in self?.tick() }
     }
 
     private func nextWake(_ now: Date) -> Date? {

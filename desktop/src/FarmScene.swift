@@ -34,9 +34,9 @@ func moonPhase(_ date: Date) -> Int {
     return Int((phase * 8).rounded()) % 8
 }
 
-/// The clock: the real one, or a fixed moment for a fixture render (JEB_NOW, ms since the epoch).
+/// The fixed moment for a fixture render (JEB_NOW, ms since the epoch), if set. The system clock holds it (SimClock.swift).
 let fixedNow: Date? = env["JEB_NOW"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
-func nowDate() -> Date { fixedNow ?? Date() }
+func nowDate() -> Date { simClock.now }
 
 func hourNow() -> Double {
     if let fixed = ProcessInfo.processInfo.environment["JEB_HOUR"].flatMap(Double.init) { return fixed }

@@ -1,0 +1,114 @@
+{
+ "name": "priorities",
+ "start": "2026-10-21 06:00:00",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "four idle",
+   "records": {
+    "s1": {
+     "pose": "none"
+    },
+    "s2": {
+     "pose": "none"
+    },
+    "s3": {
+     "pose": "none"
+    },
+    "s4": {
+     "pose": "none"
+    }
+   },
+   "areas": {
+    "a1b2c3d4": {
+     "v": 1,
+     "made": "offline",
+     "day": "2026-10-21",
+     "seen": "2026-10-21",
+     "name": "New Hollow",
+     "terrain": "creek",
+     "palette": "moss",
+     "weather": "fog",
+     "mood": "gold",
+     "motif": "bird",
+     "props": [
+      "lantern",
+      "birdhouse",
+      "puddle"
+     ],
+     "lore": [
+      "Plain test lore one.",
+      "Plain test lore two."
+     ],
+     "beats": [
+      {
+       "line": "Test beat one.",
+       "prop": "lantern",
+       "zone": "yard"
+      },
+      {
+       "line": "Test beat two.",
+       "prop": null,
+       "zone": "porch"
+      },
+      {
+       "line": "Test beat three.",
+       "prop": "cloud",
+       "zone": "sky"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "s1",
+   "set": {
+    "truck": {
+     "t": 3,
+     "load": "box"
+    }
+   },
+   "tag": "low: ship"
+  },
+  {
+   "op": "patch",
+   "token": "s4",
+   "set": {
+    "hands": [
+     {
+      "plot": "corn",
+      "look": 1
+     }
+    ]
+   },
+   "tag": "low: hands"
+  },
+  {
+   "op": "patch",
+   "token": "s2",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 60,
+     "v": 0
+    }
+   },
+   "tag": "medium: event"
+  },
+  {
+   "op": "patch",
+   "token": "s3",
+   "set": {
+    "area": "a1b2c3d4"
+   },
+   "tag": "high: new area"
+  },
+  {
+   "op": "wait",
+   "s": 2400,
+   "beat": 60
+  }
+ ]
+}

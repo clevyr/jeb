@@ -1,0 +1,23 @@
+{
+ "name": "place-camp",
+ "start": "2026-10-21 12:00:00",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "live",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    },
+    "bb22": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 60
+  }
+ ]
+}
