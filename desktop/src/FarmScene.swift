@@ -91,46 +91,31 @@ struct Layout: Equatable {
 let animKinds = Set((env["JEB_ANIMS"] ?? "clouds,smoke,leaves,stars,band").split(separator: ",").map(String.init))
 func animOn(_ kind: String) -> Bool { animKinds.contains(kind) }
 
-/// Scene-time callbacks on one main-thread timer, read from the scene's own layer
-/// clock, so a pause holds them exactly where they were.
+/// Scene-time callbacks: a facade over one `stage:<n>` lane of the sim clock (SimClock.swift). The lane's time is the
+/// scene's own: pausing it freezes every remaining time, so a pause holds the callbacks exactly where they were.
 final class SceneClock {
-    private var events: [(at: CFTimeInterval, seq: Int, key: String?, block: () -> Void)] = []
-    private var timer: Timer?
-    private var seq = 0
-    private let now: () -> CFTimeInterval
-    var running = true { didSet { reschedule() } }
-    private(set) var fired = 0
+    private static var made = 0
+    private let clock: SimClock
+    private let lane: SimLane
+    var running = true {
+        didSet {
+            guard running != oldValue else { return }
+            if running { clock.resume(lane) } else { clock.pause(lane) }
+        }
+    }
+    var fired: Int { clock.fired(in: lane) }
 
-    init(now: @escaping () -> CFTimeInterval) { self.now = now }
+    init() {
+        Self.made += 1
+        clock = simClock
+        lane = .stage(String(Self.made))
+    }
 
     func after(_ seconds: Double, key: String? = nil, _ block: @escaping () -> Void) {
-        if let key { events.removeAll { $0.key == key } }
-        seq += 1
-        events.append((now() + seconds, seq, key, block))
-        reschedule()
+        clock.schedule(after: seconds, lane: lane, key: key, block)
     }
 
-    func stop() { timer?.invalidate(); timer = nil; events = [] }
-
-    private func reschedule() {
-        timer?.invalidate()
-        timer = nil
-        guard running, let next = events.map(\.at).min() else { return }
-        let t = Timer(timeInterval: max(0.001, next - now()), repeats: false) { [weak self] _ in self?.fire() }
-        t.tolerance = 0.03
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
-    }
-
-    private func fire() {
-        fired += 1
-        let t = now() + 0.002
-        let due = events.filter { $0.at <= t }.sorted { ($0.at, $0.seq) < ($1.at, $1.seq) }
-        let ids = Set(due.map(\.seq))
-        events.removeAll { ids.contains($0.seq) }
-        for e in due { e.block() }
-        reschedule()
-    }
+    func stop() { clock.cancel(lane: lane) }
 }
 
 /// Changes to layers without Core Animation's implicit fades and slides.
@@ -150,7 +135,7 @@ final class FarmScene {
     private(set) var live: [String: LiveRecord]
 
     let world = CALayer()
-    private lazy var clock = SceneClock { [unowned self] in self.worldNow }
+    private let clock = SceneClock()
     private(set) var running = true
     private let tick = 1 / calmHz // the calm step clock: every calm change on a tick (a tenth of a second, adaptive)
     private let calmRange = CAFrameRateRange(minimum: Float(min(10, calmFps)), maximum: Float(calmFps), preferred: Float(calmFps))
@@ -201,6 +186,7 @@ final class FarmScene {
             if env["JEB_BENCH_FREEZE"] == "1" {
                 world.timeOffset = world.convertTime(CACurrentMediaTime(), from: nil)
                 world.speed = 0
+                clock.running = false // the scene's lane stands still with the world clock
             }
             homeClock = FrameClock(frame0: 0, at: worldNow, period: 6 * tickSeconds, frozen: false)
             build()

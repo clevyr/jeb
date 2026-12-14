@@ -376,7 +376,7 @@ final class App {
         every(3) { [self] in windows.forEach { $0.relayoutIfNeeded(art: art) } }
         // The sky and the clock's things on the farm once a minute; a new scene when
         // night falls or ends. Paused or not: the layers show it either way.
-        every(60) { [self] in
+        simClock.recurring(every: 60, lane: .sim, phase: 60) { [self] in // a sim-lane wake, first fire a minute after start
             let night = isNightHour(Int(hourNow()))
             let holidayChanged = art.refreshHoliday() // a holiday began or ended: new scenes and menu-bar head
             if holidayChanged { onArt?(art) }
