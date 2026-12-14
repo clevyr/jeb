@@ -99,8 +99,6 @@ final class Homestead {
     private var farmRev = 0
     private var lastFarm: Farm?
     unowned let scene: FarmScene
-    /// The farm's rule systems (looks, almanac, festival, holiday), run in order on each update.
-    static let systems = SystemRegistry()
     private lazy var cast = JebBlue(strip: strip, art: art, scene: scene, jebX: band.jebX, blueX: band.blueX)
     var layer: CALayer { strip.layer }
 
@@ -122,7 +120,7 @@ final class Homestead {
         let columns = farm.columns(now: now)
         band = BandLayout(width: width, columns: columns.count, farm: farm)
         let night = scene.isNight
-        let filled = Homestead.systems.run(farm: farm, now: now, calendar: Calendar.current, meaning: m.snapshot)
+        let filled = m.snapshot // the sim's registered systems (looks, almanac, festival, holiday) have run in it
         let day = filled.day, looks = filled.looks, tint = filled.festivalTint
         let tarp = m.events.contains { $0.event.id == "revenuer" && Double($0.event.t) / Double($0.event.dur) < 0.85 }
         let placed = farm.dropLooks(now: now)

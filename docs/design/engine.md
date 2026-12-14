@@ -167,6 +167,7 @@ desktop/src/
   JebSim/                       Foundation only, static library + .swiftmodule
     build.sh                    builds the library (per architecture when universal)   2.3
     Sim.swift                   facade: ingest, snapshot, events                        2.8
+    Sim.swift                   Sim facade, PlayerEvent, SimEvent, SimSnapshot            2.8
     Core/
       SimClock.swift            protocol, ManualSimClock                                2.1 -> 2.3
       TextFit.swift             protocol; Stages implement it                           2.6

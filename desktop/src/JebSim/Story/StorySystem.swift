@@ -163,6 +163,12 @@ public final class StorySystem {
 
     public var queueCount: Int { calls.count }
     public func record(of token: String) -> LiveRecord? { live[token] ?? last[token] }
+    /// The records of the last ingest.
+    public var liveRecords: [String: LiveRecord] { live }
+    /// Every record `record(of:)` answers for: the live ones, else each session's last.
+    public var records: [String: LiveRecord] { last.merging(live) { _, current in current } }
+    /// Whether it is night by the config's fixed hour, else the clock's own.
+    public var isNight: Bool { night() }
     public var tripCountToday: Int { thread?.step ?? 0 }
     /// Measuring only: the state for a fixture's or a scripted day's check.
     public var debug: String {

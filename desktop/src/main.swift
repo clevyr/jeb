@@ -22,7 +22,7 @@
 // write (a kqueue watch), the art when its file changes, and the app itself when
 // its binary is rebuilt.
 //
-// Files: main.swift (entry point, windows, the one Story, pausing, reloads, stats),
+// Files: main.swift (entry point, windows, the one Sim, pausing, reloads, stats),
 // Store.swift, Farm.swift, Live.swift, JebSim/Story (which place, the trips and their
 // lines), FarmScene.swift (the valley), Valley.swift, Strip.swift, Homestead.swift,
 // Camp.swift, Road.swift, Cast.swift, Broadcast.swift (the Broadcast Window), Holiday.swift, Art.swift, PixelArt.swift, StatusMenu.swift, UpdateStatus.swift, JebLines.swift, BannerArt.swift and Banner.swift (Jeb's own notification banner), UpdateNotifier.swift, IconExport.swift, EmojiExport.swift,
@@ -125,7 +125,7 @@ final class DesktopWindow {
     var scene: FarmScene
     var stale = false // the store changed since this scene last heard (its Space is not showing)
 
-    init(screen: NSScreen, art: Art, farm: Farm, live: [String: LiveRecord], story: StorySystem) {
+    init(screen: NSScreen, art: Art, farm: Farm, live: [String: LiveRecord], snapshot: @escaping SnapshotProvider) {
         self.screen = screen
         let layout = Layout(screen: screen)
         let sky = skyColours(hour: hourNow()).low
@@ -157,7 +157,7 @@ final class DesktopWindow {
         host.layer = root
         host.wantsLayer = true
         window.contentView = host
-        scene = FarmScene(art: art, layout: layout, farm: farm, live: live, story: story, in: root)
+        scene = FarmScene(art: art, layout: layout, farm: farm, live: live, snapshot: snapshot, in: root)
         fit(layout)
         log("screen \(Int(screen.frame.width))x\(Int(screen.frame.height))pt @\(Int(screen.backingScaleFactor))x \(screen.maximumFramesPerSecond) Hz: scene \(layout.width)x\(layout.height) at \(layout.scale)x, insets bottom \(layout.bottom) left \(layout.left) right \(layout.right) top \(layout.top)")
         window.orderFrontRegardless()
@@ -183,7 +183,7 @@ final class DesktopWindow {
         // One transaction: the new world goes in over the old and the old comes out
         // in the same frame.
         CATransaction.begin()
-        scene = FarmScene(art: art, layout: layout ?? old.layout, farm: old.farm, live: old.live, story: old.story, in: root)
+        scene = FarmScene(art: art, layout: layout ?? old.layout, farm: old.farm, live: old.live, snapshot: old.snapshot, in: root)
         if !old.running { scene.setRunning(false) }
         old.tearDown()
         quiet { old.world.removeFromSuperlayer() }
@@ -240,8 +240,9 @@ final class App {
     private(set) var art: Art
     let artSource: ArtSource
     private let source = StoreSource()
-    /// The one story every window and screen draws from (JebSim/Story).
-    let story = makeStory()
+    /// The one sim every window and screen draws from (JebSim/Sim.swift): the store feeds it, the scenes pull its snapshot.
+    let sim = makeSim()
+    var snapshotProvider: SnapshotProvider { { [sim] isNight in sim.snapshot(isNight: isNight) } }
     private var watcher: StoreWatcher?
     private var latencyLog = env["JEB_LATENCY_LOG"] == "1"
     private(set) var windows: [DesktopWindow] = []
@@ -301,13 +302,14 @@ final class App {
         try? FileManager.default.removeItem(atPath: jebHome + "/slackdir-request.json")   // a request file an earlier version left behind
         cleanSlackLaunch(home: jebHome)   // a slackLoad / slackCollect signal and a key file an earlier run left behind: nothing is loading yet
         _ = source.refresh()
-        story.noteAreas(source.areas)
+        sim.ingest(.areas(source.areas))
+        sim.ingest(.farm(source.farm))
         heartbeat.waiting = { [weak self] in !(self?.tookOver ?? true) }
         heartbeat.state = { [weak self] in (self?.isRunning ?? true, self?.pauseReason, self?.windows.map { $0.scene.sessionCount }.max() ?? 0) }
         heartbeat.migrating = { [weak self] in self?.migrating ?? false }
         heartbeat.start()
-        story.ingest(live: source.live)
-        story.onChange = { [weak self] in self?.storyChanged() }
+        sim.ingest(.live(source.live))
+        sim.onEvent { [weak self] _ in self?.storyChanged() }
         watcher = StoreWatcher(path: storePath) { [weak self] in self?.storeChanged(by: "watch") }
         watcher?.start()
         // Started while the screen is locked: the notifications only report changes.
@@ -386,7 +388,7 @@ final class App {
                 windows.forEach { $0.replaceScene(art: art) }
                 broadcast?.replaceScene(art: art)
             } else {
-                story.ingest(live: source.live) // the clock's own decisions (night, a record gone stale)
+                sim.ingest(.minute) // the clock's own decisions (night, a record gone stale)
                 windows.forEach { $0.scene.minute() }
                 broadcast?.scene.minute()
             }
@@ -413,9 +415,10 @@ final class App {
         let t0 = Date()
         let changed = source.refresh()
         guard changed.farm || changed.live || changed.areas else { return }
-        if changed.areas { story.noteAreas(source.areas) }
+        if changed.areas { sim.ingest(.areas(source.areas)) }
+        if changed.farm { sim.ingest(.farm(source.farm)) }
         if changed.live { slackController?.sessionsChanged() }   // a Claude Code session came or went: "Load Slack names" may ask for a load
-        story.ingest(live: source.live)
+        sim.ingest(.live(source.live))
         // The windows on the Spaces showing now get it at once; the others (each Space has its
         // own window and scene) catch up within a few seconds, or as soon as their Space shows.
         for w in windows {
@@ -485,7 +488,7 @@ final class App {
         }
         for screen in NSScreen.screens where !windows.contains(where: { $0.screen == screen && $0.window.isOnActiveSpace }) {
             guard !activeSpaceIsFullScreen(screen) else { probeLog("per-space: active Space is full screen; no window"); continue }
-            let w = DesktopWindow(screen: screen, art: art, farm: source.farm, live: source.live, story: story)
+            let w = DesktopWindow(screen: screen, art: art, farm: source.farm, live: source.live, snapshot: snapshotProvider)
             windows.append(w)
             takeOver()
             log("per-space: new window \(w.window.windowNumber) for this Space (\(windows.count) in all)")
@@ -500,7 +503,7 @@ final class App {
 
     func openBroadcast(activate: Bool = true) {
         guard broadcast == nil else { return }
-        let b = BroadcastWindow(art: art, farm: source.farm, live: source.live, story: story, activate: activate, follows: broadcastFollow)
+        let b = BroadcastWindow(art: art, farm: source.farm, live: source.live, snapshot: snapshotProvider, activate: activate, follows: broadcastFollow)
         b.onClose = { [weak self, weak b] in
             guard let self, let b, broadcast === b else { return }
             closeBroadcast()
@@ -542,7 +545,7 @@ final class App {
         let farm = source.farm, live = source.live
         let old = windows
         // Per-Space mode started on a full-screen Space: the first desktop Space visited gets the windows.
-        windows = spacesMode == "per" && activeSpaceIsFullScreen() ? [] : NSScreen.screens.map { DesktopWindow(screen: $0, art: art, farm: farm, live: live, story: story) }
+        windows = spacesMode == "per" && activeSpaceIsFullScreen() ? [] : NSScreen.screens.map { DesktopWindow(screen: $0, art: art, farm: farm, live: live, snapshot: snapshotProvider) }
         // After the new ones are up: the old go, with their scenes and drawables.
         old.forEach { $0.tearDown() }
         lastChange = Date()
@@ -565,7 +568,7 @@ final class App {
         let run = !manualPause && !forced && !asleep && !locked && !idle && !covered && !migrating
         pauseReason = run ? nil : forced ? "forced" : migrating ? "upgrading data" : manualPause ? "by you" : asleep ? "asleep" : locked ? "locked" : idle ? "idle" : "covered"
         guard run != isRunning else { return }
-        if run { story.tick() } // it moved on while the scenes stood still: they resume from where it is now
+        if run { sim.tick() } // it moved on while the scenes stood still: they resume from where it is now
         isRunning = run
         windows.forEach { $0.setRunning(run) }
         broadcast?.setRunning(run)
@@ -658,7 +661,7 @@ final class App {
     /// The live records now read from the store (the menu looks for a session with the creative drops off).
     var liveRecords: [LiveRecord] { Array(source.live.values) }
     /// Save Screenshot and SIGUSR2: the paths of the PNGs saved (Bench.swift).
-    func screenshots() throws -> [String] { try saveScreenshots(art: art, farm: source.farm, live: source.live, story: story) }
+    func screenshots() throws -> [String] { try saveScreenshots(art: art, farm: source.farm, live: source.live, snapshot: snapshotProvider) }
 
     /// A new frame rate: new scenes, whose animations ask for it.
     func applyRateToViews() { windows.forEach { $0.replaceScene(art: art) }; broadcast?.replaceScene(art: art) }
@@ -670,12 +673,13 @@ final class App {
         if shownSince != nil { shownSince = Date() }
         let storyFired = (simClock as? SystemSimClock)?.fired ?? 0, storyWakes = storyFired - statsStoryWakes
         statsStoryWakes = storyFired
+        let story = sim.snapshot().story
         for (i, w) in windows.enumerated() {
             let wakes = w.scene.wakes - (statsWakes[ObjectIdentifier(w.scene)] ?? 0)
             statsWakes[ObjectIdentifier(w.scene)] = w.scene.wakes
             let cast = w.scene.castCount
             log(String(format: "screen %d: place %@, queue %d, %d sessions, %d store reads, %d scene updates, %d scene wakes, %d story wakes, %d layers animated; paused %.0f s, in view %.0f s, of %.0f s; cast %d Jeb, %d Blue (%d/%d in the tree), %d place roots",
-                       i, w.scene.placeKind, w.scene.queueLength, w.scene.sessionCount, source.reads, w.scene.updates, wakes, storyWakes, w.scene.animatedLayers, paused, shown, Date().timeIntervalSince(statsSince),
+                       i, story.kindName, story.queue, w.scene.sessionCount, source.reads, w.scene.updates, wakes, storyWakes, w.scene.animatedLayers, paused, shown, Date().timeIntervalSince(statsSince),
                        cast.jeb, cast.blue, cast.jebAll, cast.blueAll, w.scene.placeCount.roots))
         }
         pausedSeconds = 0

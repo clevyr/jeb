@@ -130,7 +130,7 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
         }
         let config = SimConfig(placeSeed: env["JEB_PLACE"], placeSince: env["JEB_PLACE_SINCE"].flatMap(Double.init))
         let clock = ManualSimClock(now: start, calendar: cal)
-        let story = StorySystem(clock: clock, config: config, stateStore: InMemoryStoryStateStore(), textFit: Fit30())
+        let sim = Sim(clock: clock, config: config, stateStore: InMemoryStoryStateStore(), textFit: Fit30())
         var lines = ["== \(name)"]
         let sections = SimSections(calendar: cal, out: { lines.append($0) }, listDir: { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }, readStore: { path in
             guard let d = FileManager.default.contents(atPath: path), let store = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
@@ -138,7 +138,7 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
             for (k, v) in store where k.hasPrefix("live:") { live[String(k.dropFirst(5))] = v }
             return (store["farm"] as? [String: Any], live, store["areas"] as? [String: Any])
         })
-        let day = SimDay(clock: clock, story: story, out: { lines.append($0) }, fixture: { rel in
+        let day = SimDay(clock: clock, sim: sim, out: { lines.append($0) }, fixture: { rel in
             guard let d = FileManager.default.contents(atPath: repo + "/desktop/" + rel), let store = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
             var live: [String: [String: Any]] = [:]
             for (k, v) in store where k.hasPrefix("live:") { if let r = v as? [String: Any] { live[String(k.dropFirst(5))] = r } }
@@ -251,6 +251,31 @@ do {
     let m1 = trip(mem, clock: ManualSimClock(now: t1, calendar: cal))
     let m2 = StorySystem(clock: ManualSimClock(now: t1, calendar: cal), config: SimConfig(), stateStore: mem, textFit: Fit30())
     check("S2 the in-memory store keeps the same bytes and restores the step", mem.data == StoryState.encode(day: dayKey, id: StoryState.decode(mem.data ?? Data())?.id ?? "", step: 1) && stepOf(m1) == "step=1" && stepOf(m2) == "step=1")
+}
+
+// N5: the Sim facade. (a) Two onEvent subscribers each pull snapshot() after an event and get equal snapshots (the debug
+// strings). (b) With every stage lane paused, advancing the manual clock still moves the story: the sim lane is never paused.
+// Observes the snapshot's debug string and the events.
+do {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "America/Chicago")!
+    let clock = ManualSimClock(now: Date(timeIntervalSince1970: 1_780_000_000), calendar: cal)
+    let sim = Sim(clock: clock, config: SimConfig(), stateStore: InMemoryStoryStateStore(), textFit: Fit30())
+    var seenA: [String] = [], seenB: [String] = [], events = 0
+    sim.onEvent { _ in events += 1; seenA.append(sim.snapshot().debug) }
+    sim.onEvent { _ in seenB.append(sim.snapshot().debug) }
+    for id in ["a", "b", "c"] { clock.pause(.stage(id)) }
+    func record() -> LiveRecord { LiveRecord(["v": 1, "at": clock.now.timeIntervalSince1970 * 1000, "frame": 0, "event": ["id": "storm"]])! }
+    sim.ingest(.live(["aa11": record()]))
+    let before = sim.snapshot().debug
+    for _ in 0..<40 { clock.advance(to: clock.now.addingTimeInterval(30)) } // the clock alone: no ingest after the first
+    let after = sim.snapshot().debug
+    check("N5 the story moves on the manual clock with every stage lane paused (debug changed, events fired)", before != after && events > 0)
+    check("N5 two subscribers pulling after each event get equal snapshots", !seenA.isEmpty && seenA == seenB && seenA.count == events && seenA.last == after)
+    check("N5 the snapshot carries the story view, the farm meaning and the holidays", sim.snapshot().story.kindName == after.components(separatedBy: " ")[0].replacingOccurrences(of: "place=", with: "").components(separatedBy: ":")[0]
+          && sim.snapshot().farm.looks.isEmpty && sim.snapshot().holidays == sim.snapshot().farm.holidays)
+    sim.ingest(.farm(Farm(["unlocks": ["creek"]])))
+    check("N5 a farm event reaches the registered systems", sim.snapshot().farm.looks.map(\.id) == ["creek"])
 }
 
 exit(failed ? 1 : 0)

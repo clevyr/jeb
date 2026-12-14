@@ -69,7 +69,7 @@ let screenshotDir = env["JEB_SHOT_DIR"] ?? NSHomeDirectory() + "/Pictures/Jeb"
 /// Save Screenshot and the jebctl trigger: what each screen draws now, rendered offscreen (never a screen capture:
 /// no other app's windows, no permission) as jeb-<YYYYMMDD-HHMMSS>[-<n>].png, one per screen. The scene is built
 /// the way replaceScene builds one (same art, farm, sessions and story, at the screen's layout) and held still.
-func saveScreenshots(art: Art, farm: Farm, live: [String: LiveRecord], story: StorySystem) throws -> [String] {
+func saveScreenshots(art: Art, farm: Farm, live: [String: LiveRecord], snapshot: @escaping SnapshotProvider) throws -> [String] {
     try FileManager.default.createDirectory(atPath: screenshotDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd-HHmmss"
@@ -79,7 +79,7 @@ func saveScreenshots(art: Art, farm: Farm, live: [String: LiveRecord], story: St
     for (i, screen) in screens.enumerated() {
         let s = screen.backingScaleFactor, layout = Layout(screen: screen)
         guard let shooter = Shooter(width: Int(screen.frame.width * s), height: Int(screen.frame.height * s)) else { throw ShotError("no Metal device") }
-        let scene = FarmScene(art: art, layout: layout, farm: farm, live: live, story: story, in: shooter.root)
+        let scene = FarmScene(art: art, layout: layout, farm: farm, live: live, snapshot: snapshot, in: shooter.root)
         defer { scene.tearDown() }
         scene.setRunning(false)
         quiet { scene.world.transform = CATransform3DMakeScale(CGFloat(layout.scale), CGFloat(layout.scale), 1) }
@@ -99,10 +99,11 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
     let pxW = unit ? layout.width : Int(screen.frame.width * s), pxH = unit ? layout.height : Int(screen.frame.height * s)
     guard let shooter = Shooter(width: pxW, height: pxH) else { log("bench: no Metal device or texture"); exit(1) }
     let renderer = shooter.renderer, root = shooter.root
-    let story = makeStory()
-    story.noteAreas(areas)
-    story.ingest(live: live)
-    let scene = FarmScene(art: art, layout: layout, farm: farm, live: live, story: story, in: root)
+    let sim = makeSim()
+    sim.ingest(.areas(areas))
+    sim.ingest(.farm(farm))
+    sim.ingest(.live(live))
+    let scene = FarmScene(art: art, layout: layout, farm: farm, live: live, snapshot: { sim.snapshot(isNight: $0) }, in: root)
     quiet {
         let k = unit ? 1 : CGFloat(layout.scale)
         scene.world.transform = CATransform3DMakeScale(k, k, 1)
@@ -122,7 +123,7 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
         guard env["JEB_BENCH_STORY"] == "1" else { return }
         let c = scene.castCount, p = scene.placeCount
         print(String(format: "step t=%.2f %@ cast=%d/%d tree=%d/%d roots=%d farm=%d camp=%d road=%d sessions=%d %@", CACurrentMediaTime() - t0, tag, c.jeb, c.blue, c.jebAll, c.blueAll,
-                     p.roots, p.farm, p.camp, p.road, scene.sessionCount, story.debug))
+                     p.roots, p.farm, p.camp, p.road, scene.sessionCount, sim.snapshot().debug))
         fflush(stdout)
     }
     step("start")
@@ -133,14 +134,15 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
         watcher = StoreWatcher(path: storePath) {
             let c = source.refresh()
             if c.farm || c.live || c.areas {
-                if c.areas { story.noteAreas(source.areas) }
-                story.ingest(live: source.live)
+                if c.areas { sim.ingest(.areas(source.areas)) }
+                if c.farm { sim.ingest(.farm(source.farm)) }
+                sim.ingest(.live(source.live))
                 scene.apply(farm: source.farm, live: source.live)
                 step("store")
             }
         }
         watcher?.start()
-        story.onChange = { scene.apply(farm: source.farm, live: source.live); step("story") }
+        sim.onEvent { _ in scene.apply(farm: source.farm, live: source.live); step("story") }
     }
     // Pictures every JEB_BENCH_SHOT_EVERY seconds into JEB_BENCH_SHOTS (a folder), for a look at the dynamics.
     let shotDir = env["JEB_BENCH_SHOTS"], shotEvery = Double(env["JEB_BENCH_SHOT_EVERY"] ?? "") ?? 2
@@ -196,8 +198,8 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
 // MARK: Sim day (JEB_SIMDAY=<script.json>, with JEB_BENCH set so nothing is written and no holiday is forced)
 //
 // A scripted day on a manual clock: no window, no scene, no timers, nothing from the wall clock. The script is a JSON
-// object { "name", "start": "yyyy-MM-dd HH:mm:ss" (local time), "ops": [...] }. It drives the real StorySystem (ingest, noteAreas,
-// tick) and prints one deterministic line per step, plus the pure-rule sections below. desktop/tests/run-simday-test.sh runs
+// object { "name", "start": "yyyy-MM-dd HH:mm:ss" (local time), "ops": [...] }. It drives the real Sim (the player stream,
+// the clock's wakes) and prints one deterministic line per step, plus the pure-rule sections below. desktop/tests/run-simday-test.sh runs
 // every script under a fixed TZ and diffs the bytes against desktop/tests/simday-golden.txt.
 //
 //   live      records: {token: {store fields}} replaces the live set (a token left out is a session that ended). "_ago": seconds
@@ -252,7 +254,7 @@ func runSimDay(script path: String, art: Art) -> Never {
     let clock = ManualSimClock(now: start, calendar: cal)
     simClock = clock
     let sections = SimSections(calendar: cal, out: { print($0) }, listDir: { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }, readStore: readStoreParts)
-    let day = SimDay(clock: clock, story: makeStory(clock: clock), out: { print($0) },
+    let day = SimDay(clock: clock, sim: makeSim(clock: clock), out: { print($0) },
                      fixture: { readFixture(root + "/" + $0) }, section: { simSection($0, $1, root: root, sections: sections) })
     for op in (o["ops"] as? [Any] ?? []).compactMap({ $0 as? [String: Any] }) { day.op(op) }
     exit(0)

@@ -10,7 +10,7 @@
 //     camp: the camp of the session Jeb is visiting (Camp.swift)
 //     road: the walk between two places (Road.swift)
 //   the one Jeb and Blue (Cast.swift), at whichever place is on show
-//   which place, and the story's lines, come from the App's one StorySystem (JebSim/Story)
+//   which place, and the story's lines, come from the App's one Sim's snapshot (JebSim/Sim.swift)
 //
 // Nothing runs per frame in the app. What stands still is layer contents painted
 // once and repainted only when its inputs change (the farm, a live record, the
@@ -30,6 +30,9 @@ let applyLog = env["JEB_APPLY_LOG"] == "1"
 /// The fixed moment for a fixture render (JEB_NOW, ms since the epoch), if set. The system clock holds it (SimClock.swift).
 let fixedNow: Date? = env["JEB_NOW"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
 func nowDate() -> Date { simClock.now }
+
+/// Where a scene pulls the sim's snapshot from, given the night flag it was drawn with.
+typealias SnapshotProvider = (_ isNight: Bool) -> SimSnapshot
 
 /// The installed clock (the system one until a script or test swaps it).
 var simClock: SimClock = SystemSimClock(fixed: nil)
@@ -135,7 +138,9 @@ final class FarmScene {
 
     private let sky = CALayer(), sunOrMoon = CALayer()
     private var skyKey: (UInt32, UInt32)?
-    let story: StorySystem
+    /// What the sim says is true now, for the night flag this scene was drawn with (the Sim's snapshot).
+    let snapshot: SnapshotProvider
+    private var snap: SimSnapshot!
     /// The one place in the tree: its root, its land, and whichever of the three it is.
     private var placeRoot: CALayer?
     private var land: CALayer?
@@ -159,12 +164,12 @@ final class FarmScene {
     private var homeExtras: [CALayer] = []
     private var act = 0
 
-    init(art: Art, layout: Layout, farm: Farm, live: [String: LiveRecord], story: StorySystem, in host: CALayer) {
+    init(art: Art, layout: Layout, farm: Farm, live: [String: LiveRecord], snapshot: @escaping SnapshotProvider, in host: CALayer) {
         self.art = art
         self.layout = layout
         self.farm = farm
         self.live = live
-        self.story = story
+        self.snapshot = snapshot
         valley = Valley(layout: layout)
         isNight = isNightHour(Int(hourNow()))
         quiet {
@@ -306,7 +311,8 @@ final class FarmScene {
         let shown = live.filter { $0.value.isCurrent(now: now) && !$0.value.hidden }
 
         sessionCount = shown.count
-        let view = story.view(now: now)
+        snap = snapshot(isNight)
+        let view = snap.story
         placeKind = view.kindName
         queueLength = view.queue
         showPlace(view, arriving: arriving && !reanchor)
@@ -356,7 +362,7 @@ final class FarmScene {
         placeRoot = root
         land = ground
         landKey = ""
-        let theme = v.kind == .camp ? v.token.flatMap { story.theme(forArea: (live[$0] ?? story.record(of: $0))?.area) } : nil
+        let theme = v.kind == .camp ? v.token.flatMap { snap.theme(forArea: (live[$0] ?? snap.record(of: $0))?.area) } : nil
         paintLandNow(variant: v.kind == .home ? 0 : v.kind == .road ? 1 : 2 + Int(hashOf(v.token ?? "") % 4), theme: theme)
         let strip: CALayer
         switch v.kind {
@@ -406,7 +412,7 @@ final class FarmScene {
     /// other one, and, from the lead's record (the session he acts out), its truck, happenings and visitors, with the one Jeb and Blue.
     private func updateHome(_ v: StoryView, shown: [String: LiveRecord], now: Date) {
         guard let homestead else { return }
-        let snap = FarmSnapshot.meaning(view: v, shown: shown, isNight: isNight)
+        let snap = self.snap.farm // the meaning half and the registered systems, from the sim
         var m = FarmMoment(snap)
         let acting = v.acting.flatMap { shown[$0] }
         // The frame clocks the snapshot's meaning names a session for.
@@ -433,9 +439,9 @@ final class FarmScene {
     /// The camp of the session he is visiting; once it has ended, its last record, waving him off.
     private func updateCamp(_ v: StoryView, shown: [String: LiveRecord], now: Date) {
         guard let camp, let token = v.token else { return }
-        var r = shown[token] ?? story.record(of: token) ?? LiveRecord(["v": 1, "at": now.timeIntervalSince1970 * 1000, "frame": 0])!
+        var r = shown[token] ?? snap.record(of: token) ?? LiveRecord(["v": 1, "at": now.timeIntervalSince1970 * 1000, "frame": 0])!
         if v.goodbye || shown[token] == nil { r = goodbyeRecord(r) }
-        let theme = story.theme(forArea: r.area)
+        let theme = snap.theme(forArea: r.area)
         paintLandNow(variant: landVariant, theme: theme) // the area may have been read since he arrived
         camp.update(farm: farm, record: r, line: v.line, theme: theme)
         if v.line == nil, r.isTalking(now: now) { refresh(after: max(0.05, (r.saidAt + 8000 - now.timeIntervalSince1970 * 1000) / 1000)) }

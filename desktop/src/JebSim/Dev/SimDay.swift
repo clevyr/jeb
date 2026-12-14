@@ -1,5 +1,5 @@
-// The sim-day driver (measuring and tests only): a scripted day on a manual clock. It drives the real StorySystem
-// (ingest, noteAreas, tick) from a script's ops and writes one deterministic line per step to a sink. All I/O comes in
+// The sim-day driver (measuring and tests only): a scripted day on a manual clock. It drives the real Sim
+// (the player stream, the clock's wakes) from a script's ops and writes one deterministic line per step to a sink. All I/O comes in
 // as closures (the sink, the fixture reader, the section handler), so the app's Bench mode and the JebSim test run the
 // same code. The script is a JSON object { "name", "start": "yyyy-MM-dd HH:mm:ss" (local time), "ops": [...] }.
 //
@@ -31,7 +31,7 @@ public final class SimDay {
     public typealias Fixture = (live: [String: [String: Any]], areas: [String: Any])
 
     public let clock: ManualSimClock
-    public let story: StorySystem
+    public let sim: Sim
     let start: Date
     let out: (String) -> Void
     let fixture: (String) -> Fixture?
@@ -42,19 +42,19 @@ public final class SimDay {
 
     /// `out` takes one line; `fixture` reads a fixture store by the script's file name; `section` runs a named section
     /// after its "-- name" line (it prints through the same sink).
-    public init(clock: ManualSimClock, story: StorySystem, out: @escaping (String) -> Void,
+    public init(clock: ManualSimClock, sim: Sim, out: @escaping (String) -> Void,
                 fixture: @escaping (String) -> Fixture?, section: @escaping (String, [String: Any]) -> Void) {
         self.clock = clock
-        self.story = story
+        self.sim = sim
         start = clock.now
         self.out = out
         self.fixture = fixture
         self.section = section
-        story.onChange = { [unowned self] in changed = true }
+        sim.onEvent { [unowned self] _ in changed = true }
     }
 
     func step(_ tag: String) {
-        let d = story.debug
+        let d = sim.snapshot().debug
         lastDebug = d
         out("\(simStamp(clock.now, calendar: clock.calendar)) +\(String(format: "%.3f", clock.now.timeIntervalSince(start))) \(tag)\(changed ? " *" : "") \(d)")
         changed = false
@@ -75,7 +75,7 @@ public final class SimDay {
         return result
     }
 
-    func ingest() { story.ingest(live: records()) }
+    func ingest() { sim.ingest(.live(records())) }
 
     func wait(_ seconds: Double, beat: Double?) {
         let target = clock.now.addingTimeInterval(seconds)
@@ -90,7 +90,7 @@ public final class SimDay {
                 clock.now = max(clock.now, t)
                 nextBeat = t.addingTimeInterval(beat ?? 1)
                 ingest()
-                if story.debug != lastDebug { step("beat") }
+                if sim.snapshot().debug != lastDebug { step("beat") }
             } else {
                 clock.now = max(clock.now, target)
                 break
@@ -102,7 +102,7 @@ public final class SimDay {
         switch o["op"] as? String ?? "" {
         case "live":
             raw = (o["records"] as? [String: Any] ?? [:]).compactMapValues { $0 as? [String: Any] }
-            if let a = o["areas"] as? [String: Any] { story.noteAreas(readAreas(a)) }
+            if let a = o["areas"] as? [String: Any] { sim.ingest(.areas(readAreas(a))) }
             ingest()
             step(o["tag"] as? String ?? "live")
         case "patch":
@@ -115,7 +115,7 @@ public final class SimDay {
         case "load":
             guard let f = fixture(o["file"] as? String ?? "") else { out("load: cannot read \(o["file"] ?? "")"); return }
             raw = f.live
-            story.noteAreas(readAreas(f.areas))
+            sim.ingest(.areas(readAreas(f.areas)))
             ingest()
             step(o["tag"] as? String ?? "load")
         case "wait":

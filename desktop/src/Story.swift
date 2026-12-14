@@ -17,12 +17,12 @@ func makeStoryStateStore() -> StoryStateStore {
     return env["JEB_BENCH"] == nil ? StoryStateFile(path: jebHome + "/story.json", homeDir: jebHome) : NullStoryStateStore()
 }
 
-/// The one story: the installed clock, the environment's settings, the state file, the bubble's wrap.
-func makeStory(clock: SimClock = simClock, stateStore: StoryStateStore = makeStoryStateStore()) -> StorySystem {
-    StorySystem(clock: clock, config: appSimConfig, stateStore: stateStore, textFit: BubbleTextFit())
+/// The one sim: the installed clock, the environment's settings, the state file, the bubble's wrap.
+func makeSim(clock: SimClock = simClock, stateStore: StoryStateStore = makeStoryStateStore()) -> Sim {
+    Sim(clock: clock, config: appSimConfig, stateStore: stateStore, textFit: BubbleTextFit())
 }
 
-extension StorySystem {
+extension SimSnapshot {
     /// The look of a camp whose record names this area key, when the area is read (else the camp is plain).
     func theme(forArea key: String?) -> AreaTheme? { key.flatMap { k in areas[k].map { AreaTheme(key: k, area: $0) } } }
 }
