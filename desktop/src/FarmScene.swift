@@ -23,6 +23,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 let applyLog = env["JEB_APPLY_LOG"] == "1"
 func isNightHour(_ hour: Int) -> Bool { hour >= 21 || hour < 6 }
@@ -37,6 +38,9 @@ func moonPhase(_ date: Date) -> Int {
 /// The fixed moment for a fixture render (JEB_NOW, ms since the epoch), if set. The system clock holds it (SimClock.swift).
 let fixedNow: Date? = env["JEB_NOW"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
 func nowDate() -> Date { simClock.now }
+
+/// The installed clock (the system one until a script or test swaps it).
+var simClock: SimClock = SystemSimClock(fixed: nil)
 
 func hourNow() -> Double {
     if let fixed = ProcessInfo.processInfo.environment["JEB_HOUR"].flatMap(Double.init) { return fixed }

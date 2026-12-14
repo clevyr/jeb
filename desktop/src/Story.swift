@@ -18,6 +18,7 @@
 // holds the day's thread id and step and nothing else.
 
 import Foundation
+import JebSim
 
 enum Place: Equatable {
     case home, camp(String)

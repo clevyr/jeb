@@ -47,6 +47,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 let env = ProcessInfo.processInfo.environment
 simClock = SystemSimClock(fixed: fixedNow) // the sim's time and wakes (SimClock.swift); JEB_SIMDAY swaps in a manual one

@@ -142,11 +142,11 @@ cmd_up() {
   fi
 }
 
-# The build stamp: a hash of build.sh, every Swift file it compiles, and the optimization choice.
+# The build stamp: a hash of build.sh, JebSim/build.sh, every Swift file they compile, and the optimization choice.
 # A matching stamp next to an existing binary means the build can be skipped.
 build_stamp() {
-  ( cd "$REPO/desktop/src" && eval "$(grep '^FILES=' build.sh)" && \
-    { cat build.sh $FILES; echo "opt=${JEB_DEV_OPT:-}"; } | shasum -a 256 | cut -c1-64 )
+  ( cd "$REPO/desktop/src" && eval "$(grep -E '^(APP|WORLD|FILES)=' build.sh)" && \
+    { cat build.sh JebSim/build.sh $FILES $(find JebSim -name '*.swift' | LC_ALL=C sort); echo "opt=${JEB_DEV_OPT:-}"; } | shasum -a 256 | cut -c1-64 )
 }
 build_current() {
   [ -x "$BIN" ] && [ -f "$H/build.stamp" ] && [ "$(cat "$H/build.stamp")" = "$(build_stamp)" ]

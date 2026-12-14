@@ -12,6 +12,7 @@
 import AppKit
 import Metal
 import QuartzCore
+import JebSim
 
 /// A layer tree rendered offscreen with CARenderer into a Metal texture, read back as a PNG.
 final class Shooter {
