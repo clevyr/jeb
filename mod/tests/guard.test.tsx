@@ -1786,5 +1786,5 @@ test('GD1 areas: the model is asked only by signals.ts: every call of a day is a
       expect(banned.test(text), `${name} matches ${String(banned)}`).toBe(false)
     }
   }
-  expect(Object.keys(signalsMod).sort()).toEqual(['MODEL_TIMEOUT_MS', 'askHaiku', 'askHaikuArea', 'promptInputOf'])
+  expect(Object.keys(signalsMod).sort()).toEqual(['DEFAULT_MODEL', 'MODEL_TIMEOUT_MS', 'askHaiku', 'askHaikuArea', 'askModel', 'promptInputOf'])
 })
