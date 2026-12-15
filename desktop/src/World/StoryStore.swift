@@ -91,6 +91,10 @@ struct StoryCurrentRow: Equatable {
     }
 }
 
+struct StoryBeatRow: Equatable {
+    var id: String, day: String, at: Int64, durS: Int, kind: String, who1: String?, who2: String?, cue: String?, line: String, short: String, author: String, state: String
+}
+
 struct StoryLinkRow: Equatable { var entityID: String, currentID: String, weight: Int }
 
 /// All the story SQL. Methods hop onto the store's queue through `WorldStore`; none may be called from a migration.
@@ -279,6 +283,40 @@ final class StoryStore {
     func setPlantState(_ id: String, _ state: String) throws {
         guard Self.plantStates.contains(state) else { throw StoryError(message: "bad plant state") }
         try store.execute("UPDATE plant SET state = ? WHERE id = ?", [.text(state), .text(id)])
+    }
+
+    // MARK: Beats
+
+    static let beatStates = ["planned", "shown", "dropped"]
+
+    /// A planned beat. Line and short are checked here first (charset, URL, length); the table's CHECKs are the last line. The beat's id is "b" and 12 hex digits.
+    func insertBeat(_ b: StoryBeatRow) throws {
+        guard StoryText.isID(b.id, prefix: "b") else { throw StoryError(message: "bad beat id") }
+        guard (1...140).contains(b.line.count), StoryText.isClean(b.line), (1...48).contains(b.short.count), StoryText.isClean(b.short) else { throw StoryError(message: "bad beat text") }
+        guard Self.beatStates.contains(b.state) else { throw StoryError(message: "bad beat state") }
+        try store.execute("""
+            INSERT INTO story_beat(id, day, at, dur_s, kind, who1, who2, cue, line, short, author, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [.text(b.id), .text(b.day), .int(b.at), .int(Int64(b.durS)), .text(b.kind), b.who1.map { .text($0) } ?? .null, b.who2.map { .text($0) } ?? .null,
+                  b.cue.map { .text($0) } ?? .null, .text(b.line), .text(b.short), .text(b.author), .text(b.state)])
+    }
+
+    func setBeatState(_ id: String, _ state: String) throws {
+        guard Self.beatStates.contains(state) else { throw StoryError(message: "bad beat state") }
+        try store.execute("UPDATE story_beat SET state = ? WHERE id = ?", [.text(state), .text(id)])
+    }
+
+    func beat(_ id: String) -> StoryBeatRow? { beats(where: "id = ?", [.text(id)]).first }
+
+    /// The beats planned for one local day ('YYYY-MM-DD'), by time then id.
+    func beats(day: String) -> [StoryBeatRow] { beats(where: "day = ?", [.text(day)]) }
+
+    private func beats(where clause: String, _ args: [SQLValue]) -> [StoryBeatRow] {
+        guard let rows = try? store.rows("SELECT id, day, at, dur_s, kind, who1, who2, cue, line, short, author, state FROM story_beat WHERE \(clause) ORDER BY at, id", args) else { return [] }
+        return rows.compactMap { r in
+            guard r.count == 12, let id = r[0], let day = r[1], let at = r[2].flatMap({ Int64($0) }), let dur = r[3].flatMap({ Int($0) }), let kind = r[4],
+                  let line = r[8], let short = r[9], let author = r[10], let state = r[11] else { return nil }
+            return StoryBeatRow(id: id, day: day, at: at, durS: dur, kind: kind, who1: r[5], who2: r[6], cue: r[7], line: line, short: short, author: author, state: state)
+        }
     }
 
     // MARK: The currents' saved form (migration 6)

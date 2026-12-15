@@ -1778,6 +1778,23 @@ do {
     check("CA7 nameTaken: a Slack row that was unpicked still counts", "\(canon.nameTaken(slackName.lowercased()))", "true")
     check("CA7 the generator never lands on a stored Slack name: the engine skips it", engine.entities().allSatisfy { $0.name.lowercased() != slackName.lowercased() } ? "clear" : "clash", "clear")
     g("CA7 canon rows", "entities=figure dormant anchor 2 days; place gone with gone_at; thing and tinker made\ncurrents=export equals load, dump same bytes after restore; shares stored per source; as_of, read_milli, link, currents_seq stored\ninterpretation=expires at+14d; current kept while a gist refers to it\nplants=hidden, sprouted by sweep, dropped when target gone; inspect hides them without spoilers\nnameTaken=slack name any case yes (also after unpick), live entity yes, gone entity no")
+
+    // CA8 beats: saved with their entities and cue, read back by day, a state change updates the row, a bad one is refused
+    let beatDay = "2026-05-28"
+    let beatAt = t + 3600
+    let who2 = engine.create(role: .place, kind: "spring", trait: "cool and clear", look: "hand-work", now: t)!
+    let beat = StoryBeat(id: "b0000000000a1", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: [ent.id, who2.id], cue: .arrive, line: "Jeb met the miller by the spring.", short: "Jeb meets the miller.", author: .local)
+    let early = StoryBeat(id: "b0000000000a0", day: beatDay, at: beatAt - 1200, duration: 90, kind: .moment, who: [], cue: .road, line: "A cart rattled past.", short: "A cart rattles past.", author: .local)
+    check("CA8 saveBeat takes a new beat and the row holds its day, time, kind, entities, cue and state", "\(canon.saveBeat(beat))|" + rowsText(w.store, "SELECT id, day, at, dur_s, kind, who1 = '\(ent.id)', who2 = '\(who2.id)', cue, line, short, author, state FROM story_beat WHERE id = 'b0000000000a1'"),
+          "true|b0000000000a1|\(beatDay)|\(Int(beatAt.timeIntervalSince1970))|90|meet|1|1|arrive|Jeb met the miller by the spring.|Jeb meets the miller.|local|planned")
+    _ = canon.saveBeat(early)
+    check("CA8 loadBeats(day:) reads the day's beats by time then id, with their entities and cue", canon.loadBeats(day: beatDay).map { "\($0.id):\($0.kind.rawValue):\($0.cue.rawValue):\($0.who.count):\($0.state.rawValue)" }.joined(separator: ","), "b0000000000a0:moment:road:0:planned,b0000000000a1:meet:arrive:2:planned")
+    check("CA8 loadBeats equals the beat saved", canon.loadBeats(day: beatDay).last == beat ? "equal" : "differs", "equal")
+    var shown = beat
+    shown.state = .shown
+    check("CA8 saving a known beat updates its state, the rest of the row is untouched", "\(canon.saveBeat(shown))|" + rowsText(w.store, "SELECT state, line, count(*) FROM story_beat WHERE id = 'b0000000000a1'"), "true|shown|Jeb met the miller by the spring.|1")
+    check("CA8 another day has none, and an unknown entity or a too long line is refused", "\(canon.loadBeats(day: "2026-05-29").count)|\(canon.saveBeat(StoryBeat(id: "b0000000000a2", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: ["e0000000000zz"], cue: .road, line: "x", short: "x", author: .local)))|\(canon.saveBeat(StoryBeat(id: "b0000000000a3", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: [], cue: .road, line: String(repeating: "a", count: 141), short: "x", author: .local)))|\(count(w.store, "story_beat"))", "0|false|false|2")
+    g("CA8 beat rows", "saved=new beat inserted with who1 and who2 as entity ids, cue as text, state planned; read back equal, by day, ordered by time then id\nstate=a known beat only changes state\nrefused=unknown entity (foreign key), line over 140")
     w.close()
 }
 

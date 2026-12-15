@@ -74,6 +74,13 @@ public struct Trip {
     public var lineTo: Date { leaveEnd.addingTimeInterval(roadSeconds * 0.667) }
 }
 
+/// Where a trip gets a planned beat from (the local director's, through the canon). Nil from `beatSource` leaves the filler as it is.
+public protocol StoryBeatSource: AnyObject {
+    /// The earliest planned beat for `cue` that is due by `at` on its local day, as its id and bubble line. It is marked shown as it is
+    /// taken, so it is not offered again. Nil when none is due.
+    func takeBeat(cue: Cue, at: Date) -> (id: String, short: String)?
+}
+
 public enum StoryKind { case home, camp, road }
 public enum StoryPhase { case stay, leave, road, arrive }
 
@@ -82,6 +89,8 @@ private struct Track { var event = false, hands = false, truck = false, weather 
 
 public final class StorySystem {
     public var onChange: (() -> Void)?
+    /// When set, a trip's road line and arrival line come from a due planned beat; with none due the filler runs unchanged.
+    public weak var beatSource: StoryBeatSource?
     public private(set) var place = Place.home
     private var arrivedAt: Date
     public private(set) var calls: [Call] = []
@@ -464,15 +473,18 @@ public final class StorySystem {
         let toArea = areaOf(to)?.area
         let slots = Slots(place: name(of: to), from: name(of: from), carry: def.carry, tod: todWord(), season: seasonWord(month),
                           weather: weatherWord(seed: seed, month: month), dog: "Blue", reason: pick(REASONS[reason]!, seed))
-        let wayside = seed % 3 == 0 ? Acts.wayside(seed: seed, night: night()) : nil
+        // A planned beat for the road replaces the road line and the wayside; one for the arrival replaces the arrival line (the area's beat too).
+        let roadBeat = beatSource?.takeBeat(cue: .road, at: now)
+        let arriveBeat = beatSource?.takeBeat(cue: .arrive, at: now)
+        let wayside = roadBeat == nil && seed % 3 == 0 ? Acts.wayside(seed: seed, night: night()) : nil
         let leave = reason == .ended ? expand(pick(GOODBYES, seed), slots) : expand(step.leave, slots)
-        var road = wayside.map { expand(pick($0.lines, seed >> 3), slots) } ?? expand(step.road, slots)
-        var arrive = expand(step.arrive, slots)
+        var road = roadBeat?.short ?? wayside.map { expand(pick($0.lines, seed >> 3), slots) } ?? expand(step.road, slots)
+        var arrive = arriveBeat?.short ?? expand(step.arrive, slots)
         var fromArea = false
         // A camp with a read area: the arrival is one of its beats, and the road (when no one is met on it) sometimes its lore.
         if reason != .ended, let a = toArea {
-            if let l = fitLine(a.beats.map(\.line), seed >> 7) { arrive = l; fromArea = true }
-            if wayside == nil, (seed >> 11) % 2 == 0, let l = fitLine(a.lore, seed >> 9) { road = l }
+            if arriveBeat == nil, let l = fitLine(a.beats.map(\.line), seed >> 7) { arrive = l; fromArea = true }
+            if wayside == nil, roadBeat == nil, (seed >> 11) % 2 == 0, let l = fitLine(a.lore, seed >> 9) { road = l }
         }
         return Trip(id: tripCount, from: from, to: to, start: now, reason: reason, leave: leave, road: road, arrive: arrive, wayside: wayside?.act, leaveSeconds: config.leaveSeconds, roadSeconds: config.roadSeconds, areaLines: fromArea)
     }

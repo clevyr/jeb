@@ -5,7 +5,8 @@
 //
 // An entity's `look` is kept in the table's `look` column as JSON, `{"bible_v":1,"grammar_v":1,"source":"<look>"}`, and read back
 // out of it. A saved current keeps its per-source shares in current_share; its stored strength is the shares' sum (at most 1000)
-// as of `as_of`. A current that dropped out of the sim is deleted unless a gist still refers to it.
+// as of `as_of`. A current that dropped out of the sim is deleted unless a gist still refers to it. A beat is kept in story_beat
+// (its two entity ids in who1 and who2, its cue as text); a saved beat only ever changes state.
 
 import Foundation
 import JebSim
@@ -76,6 +77,29 @@ final class WorldCanon: CanonStore {
             } else {
                 _ = try story.insertPlant(author: p.author.rawValue, kind: p.kind, target: p.targetEntity, payload: p.payload, dueFrom: p.dueFrom, dueTo: p.dueTo, id: p.id, now: p.madeAt)
                 if p.state != .hidden { try story.setPlantState(p.id, p.state.rawValue) }
+            }
+            return true
+        } catch { return false }
+    }
+
+    // MARK: Beats
+
+    func loadBeats(day: String) -> [StoryBeat] {
+        story.beats(day: day).compactMap { r in
+            guard let kind = BeatKind(rawValue: r.kind), let cue = r.cue.flatMap(Cue.init(rawValue:)), let author = CanonAuthor(rawValue: r.author), let state = BeatState(rawValue: r.state) else { return nil }
+            return StoryBeat(id: r.id, day: r.day, at: Self.date(r.at), duration: TimeInterval(r.durS), kind: kind, who: [r.who1, r.who2].compactMap { $0 }, cue: cue,
+                             line: r.line, short: r.short, author: author, state: state)
+        }
+    }
+
+    /// A new beat is inserted; a known one only changes state (the rest is fixed when it is planned).
+    func saveBeat(_ b: StoryBeat) -> Bool {
+        do {
+            if story.beat(b.id) == nil {
+                try story.insertBeat(StoryBeatRow(id: b.id, day: b.day, at: Int64(b.at.timeIntervalSince1970), durS: Int(b.duration), kind: b.kind.rawValue, who1: b.who.first,
+                                                  who2: b.who.count > 1 ? b.who[1] : nil, cue: b.cue.rawValue, line: b.line, short: b.short, author: b.author.rawValue, state: b.state.rawValue))
+            } else {
+                try story.setBeatState(b.id, b.state.rawValue)
             }
             return true
         } catch { return false }

@@ -42,6 +42,9 @@ public final class Sim {
     private var handlers: [(SimEvent) -> Void] = []
     private let currents: Currents
     private let canonStore: CanonStore
+    private let currentsSeed: UInt64
+    private let textFit: TextFit
+    private var beatSource: LocalBeatSource?
 
     /// The currents' seed when the caller gives none (the app passes the world's seed).
     public static let defaultCurrentsSeed: UInt64 = 0x4A45_4253
@@ -50,11 +53,41 @@ public final class Sim {
                 canonStore: CanonStore = InMemoryCanonStore()) {
         self.clock = clock
         self.canonStore = canonStore
+        self.currentsSeed = currentsSeed
+        self.textFit = textFit
         currents = Currents(seed: currentsSeed)
         if let saved = canonStore.loadCurrents() { currents.restore(saved) }
         self.registry = registry
         story = StorySystem(clock: clock, config: config, stateStore: stateStore, textFit: textFit)
         story.onChange = { [weak self] in self?.emit(.storyChanged) }
+        let source = LocalBeatSource { [weak self] cue, at in self?.takeBeat(cue: cue, at: at) }
+        beatSource = source
+        story.beatSource = source
+    }
+
+    /// The canon over the store, on the clock's calendar now (the canon keeps no state of its own).
+    private var canon: Canon { Canon(store: canonStore, seed: currentsSeed, theme: .appalachian, calendar: clock.calendar) }
+
+    private func takeBeat(cue: Cue, at: Date) -> (id: String, short: String)? {
+        StoryLocal.take(canon: canon, cue: cue, at: at).map { ($0.id, $0.short) }
+    }
+
+    /// Plans the local director's beats for a slot ("am" or "pm") at the clock's now, and saves the currents. Nothing in the app calls
+    /// this yet (chunk 3.7 wires the cadence).
+    public func planLocal(slot: String) { plan(slot: slot, at: clock.now) }
+
+    /// Replays the slots of the working days in (`from`, `to`], 11:00 "am" and 14:00 "pm" local, through the same code as `planLocal`.
+    /// Returns how many slots it planned.
+    @discardableResult
+    public func catchUp(from: Date, to: Date) -> Int {
+        let times = StoryLocal.slotTimes(from: from, to: to, calendar: clock.calendar)
+        for t in times { plan(slot: t.slot, at: t.at) }
+        return times.count
+    }
+
+    private func plan(slot: String, at: Date) {
+        StoryLocal.plan(slot: slot, now: at, currents: currents, canon: canon, fit: textFit)
+        canonStore.saveCurrents(currents.export())
     }
 
     /// Takes one thing the player's side did in; the story decides. Events fire to the subscribers, in the order they subscribed.
@@ -96,4 +129,11 @@ public final class Sim {
     public func onEvent(_ handler: @escaping (SimEvent) -> Void) { handlers.append(handler) }
 
     private func emit(_ e: SimEvent) { for h in handlers { h(e) } }
+}
+
+/// The story's beat source: asks the sim for a due beat and keeps nothing itself.
+private final class LocalBeatSource: StoryBeatSource {
+    private let take: (Cue, Date) -> (id: String, short: String)?
+    init(_ take: @escaping (Cue, Date) -> (id: String, short: String)?) { self.take = take }
+    func takeBeat(cue: Cue, at: Date) -> (id: String, short: String)? { take(cue, at) }
 }

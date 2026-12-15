@@ -2,9 +2,12 @@
 # The JebSim module checks. Builds the library (F1), lints every JebSim/**/*.swift for the fence (F2: Foundation only, no
 # ProcessInfo, env[, Date(), Calendar.current, FileManager, Timer or RunLoop outside the system clock region marked by
 # sim-lint comments in Core/SimClock.swift; a self-check proves the lint flags a violation), then compiles
-# jebsim-test.swift (with jebsim-currents-test.swift, jebsim-gate-test.swift and jebsim-canon-test.swift) against the prebuilt library. Prints PASS/FAIL lines; exits non-zero on any FAIL. Nothing is written
-# into the repo but the library's own build folder (desktop/src/.build/jebsim, ignored).
+# jebsim-test.swift (with jebsim-currents-test.swift, jebsim-gate-test.swift, jebsim-canon-test.swift and jebsim-local-test.swift) against the prebuilt library.
+# Prints PASS/FAIL lines; exits non-zero on any FAIL. Nothing is written into the repo but the library's own build folder
+# (desktop/src/.build/jebsim, ignored). --update also rewrites desktop/tests/story-golden.txt (the 7-day scripted player, L1): review the diff first.
 set -u
+update=0
+case "${1:-}" in --update) update=1;; "") ;; *) echo "usage: sh desktop/tests/run-jebsim-test.sh [--update]" >&2; exit 2;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 . "$here/jebsim-lib.sh"
@@ -46,8 +49,8 @@ cp "$here/jebsim-test.swift" "$tmp/main.swift"
 # S2 compiles the app's story state file alongside the test (it must not reference app globals). S1 runs the sim-day scripts
 # against the golden (JEBSIM_REPO), under the golden's own time zone and locale.
 mkdir -p "$tmp/work"
-if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" "$here/jebsim-currents-test.swift" "$here/jebsim-gate-test.swift" "$here/jebsim-canon-test.swift" "$root/desktop/src/StoryStateFile.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
-  env TZ=America/Chicago LC_ALL=C LANG=C JEBSIM_REPO="$root" JEBSIM_TMP="$tmp/work" "$tmp/jebsim-test" > "$tmp/out.txt" || rc=1
+if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" "$here/jebsim-currents-test.swift" "$here/jebsim-gate-test.swift" "$here/jebsim-canon-test.swift" "$here/jebsim-local-test.swift" "$root/desktop/src/StoryStateFile.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
+  env TZ=America/Chicago LC_ALL=C LANG=C JEBSIM_UPDATE_STORY="$update" JEBSIM_REPO="$root" JEBSIM_TMP="$tmp/work" "$tmp/jebsim-test" > "$tmp/out.txt" || rc=1
   cat "$tmp/out.txt"
   ! grep -q "^FAIL" "$tmp/out.txt" || rc=1
 else

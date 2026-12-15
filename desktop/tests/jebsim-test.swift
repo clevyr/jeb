@@ -114,6 +114,7 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
     }
     let dir = repo + "/desktop/tests/simday"
     let scripts = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
+    var s1Stores: [InMemoryCanonStore] = []
     check("S1 the simday scripts and the golden are there", !scripts.isEmpty && !blocks.isEmpty)
     for file in scripts {
         let path = dir + "/" + file
@@ -130,7 +131,9 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
         }
         let config = SimConfig(placeSeed: env["JEB_PLACE"], placeSince: env["JEB_PLACE_SINCE"].flatMap(Double.init))
         let clock = ManualSimClock(now: start, calendar: cal)
-        let sim = Sim(clock: clock, config: config, stateStore: InMemoryStoryStateStore(), textFit: Fit30())
+        let canonStore = InMemoryCanonStore()
+        s1Stores.append(canonStore)
+        let sim = Sim(clock: clock, config: config, stateStore: InMemoryStoryStateStore(), textFit: Fit30(), canonStore: canonStore)
         var lines = ["== \(name)"]
         let sections = SimSections(calendar: cal, out: { lines.append($0) }, listDir: { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }, readStore: { path in
             guard let d = FileManager.default.contents(atPath: path), let store = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
@@ -162,6 +165,8 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
             for i in 0..<min(a.count, b.count) where a[i] != b[i] { print("  first difference at line \(i + 1)\n  got:  \(a[i])\n  want: \(b[i])"); break }
         }
     }
+    // L5: planLocal is never called by these scripts, so the beat source finds nothing and no entity or beat is made.
+    check("L5 after the S1 scripts (planLocal never called) the canon stores hold 0 beats and 0 entities", !s1Stores.isEmpty && s1Stores.allSatisfy { $0.beatCount == 0 && $0.loadEntities().isEmpty })
 } else {
     check("S1 JEBSIM_REPO is set (the runner passes the repo root)", false)
 }
@@ -281,5 +286,6 @@ do {
 runCurrentsTests(check)
 runGateTests(check)
 runCanonTests(check)
+runLocalTests(check)
 
 exit(failed ? 1 : 0)

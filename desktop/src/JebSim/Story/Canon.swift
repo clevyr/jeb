@@ -16,6 +16,7 @@ public enum EntityState: String, CaseIterable { case new, here, dormant, leaving
 public enum EntityOrigin: String, CaseIterable { case director, local, addon, legacy }
 public enum CanonAuthor: String, CaseIterable { case haiku, local }
 public enum PlantState: String, CaseIterable { case hidden, sprouted, dropped }
+public enum BeatState: String, CaseIterable { case planned, shown, dropped }
 
 public struct CanonEntity: Equatable {
     public let id: String                 // "e" + 12 hex
@@ -69,6 +70,27 @@ public struct Plant: Equatable {
     }
 }
 
+/// A story beat the director planned: a line for the road or the arrival, held until a trip takes it. Kept in the store so a later
+/// run (or the app after a restart) still has it. `at` is the earliest it may show; it is only ever shown on the local day `day`.
+public struct StoryBeat: Equatable {
+    public let id: String                 // "b" + 12 hex
+    public let day: String                // the local day it was planned for, 'YYYY-MM-DD'
+    public let at: Date
+    public let duration: TimeInterval
+    public let kind: BeatKind
+    public let who: [String]              // entity ids, none to two
+    public let cue: Cue
+    public let line: String               // the full line, 140 characters or fewer
+    public let short: String              // the bubble line, 48 characters or fewer
+    public let author: CanonAuthor
+    public var state: BeatState
+    public init(id: String, day: String, at: Date, duration: TimeInterval, kind: BeatKind, who: [String], cue: Cue, line: String, short: String,
+                author: CanonAuthor, state: BeatState = .planned) {
+        self.id = id; self.day = day; self.at = at; self.duration = duration; self.kind = kind; self.who = who; self.cue = cue
+        self.line = line; self.short = short; self.author = author; self.state = state
+    }
+}
+
 public protocol CanonStore: AnyObject {
     func loadEntities() -> [CanonEntity]
     /// Adds the entity, or updates the lifecycle fields (state, anchor, days seen, seen, gone) of one with that id. False when it cannot be kept.
@@ -77,6 +99,10 @@ public protocol CanonStore: AnyObject {
     @discardableResult func saveInterpretation(_ i: Interpretation) -> Bool
     func loadPlants() -> [Plant]
     @discardableResult func savePlant(_ p: Plant) -> Bool
+    /// Adds the beat, or updates the state of one with that id. False when it cannot be kept.
+    @discardableResult func saveBeat(_ b: StoryBeat) -> Bool
+    /// The beats planned for one local day ('YYYY-MM-DD'), by time then id.
+    func loadBeats(day: String) -> [StoryBeat]
     func loadCurrents() -> CurrentsExport?
     func saveCurrents(_ c: CurrentsExport)
     /// A fresh id: the prefix plus 12 lowercase hex digits.
@@ -90,6 +116,7 @@ public final class InMemoryCanonStore: CanonStore {
     private var entities: [String: CanonEntity] = [:]
     private var interpretations: [String: Interpretation] = [:]
     private var plants: [String: Plant] = [:]
+    private var beats: [String: StoryBeat] = [:]
     private var currents: CurrentsExport?
     private var sequence: UInt64 = 0
     private let seed: UInt64
@@ -104,6 +131,10 @@ public final class InMemoryCanonStore: CanonStore {
     @discardableResult public func saveInterpretation(_ i: Interpretation) -> Bool { interpretations[i.id] = i; return true }
     public func loadPlants() -> [Plant] { plants.values.sorted { ($0.dueFrom, $0.id) < ($1.dueFrom, $1.id) } }
     @discardableResult public func savePlant(_ p: Plant) -> Bool { plants[p.id] = p; return true }
+    @discardableResult public func saveBeat(_ b: StoryBeat) -> Bool { beats[b.id] = b; return true }
+    public func loadBeats(day: String) -> [StoryBeat] { beats.values.filter { $0.day == day }.sorted { ($0.at, $0.id) < ($1.at, $1.id) } }
+    /// How many beats are held, any day (for tests).
+    public var beatCount: Int { beats.count }
     public func loadCurrents() -> CurrentsExport? { currents }
     public func saveCurrents(_ c: CurrentsExport) { currents = c }
 
@@ -152,9 +183,9 @@ public final class Canon {
     public static let maxPayloadBytes = 256
 
     private let store: CanonStore
-    private let seed: UInt64
-    private let theme: NameTheme
-    private let calendar: Calendar
+    let seed: UInt64
+    let theme: NameTheme
+    let calendar: Calendar
 
     public init(store: CanonStore, seed: UInt64, theme: NameTheme = .appalachian, calendar: Calendar) {
         self.store = store; self.seed = seed; self.theme = theme; self.calendar = calendar
@@ -261,6 +292,21 @@ public final class Canon {
         let p = Plant(id: store.mintID(prefix: "p"), author: author, madeAt: now, dueFrom: dueFrom, dueTo: dueTo, kind: kind, targetEntity: target, payload: payload)
         return store.savePlant(p) ? p : nil
     }
+
+    // MARK: Beats
+
+    /// The beats planned for a local day, by time then id.
+    public func beats(day: String) -> [StoryBeat] { store.loadBeats(day: day) }
+
+    /// Keeps a beat (or its new state). False when its text, who or day is out of shape, or the store refuses it.
+    @discardableResult
+    public func saveBeat(_ b: StoryBeat) -> Bool {
+        guard b.who.count <= 2, (1...140).contains(b.line.count), (1...48).contains(b.short.count), b.day.count == 10 else { return false }
+        return store.saveBeat(b)
+    }
+
+    /// A fresh beat id: "b" and 12 hex digits.
+    public func newBeatID() -> String { store.mintID(prefix: "b") }
 
     // MARK: Inspector
 

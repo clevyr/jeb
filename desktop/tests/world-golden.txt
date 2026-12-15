@@ -297,6 +297,10 @@ currents=export equals load, dump same bytes after restore; shares stored per so
 interpretation=expires at+14d; current kept while a gist refers to it
 plants=hidden, sprouted by sweep, dropped when target gone; inspect hides them without spoilers
 nameTaken=slack name any case yes (also after unpick), live entity yes, gone entity no
+== CA8 beat rows
+saved=new beat inserted with who1 and who2 as entity ids, cue as text, state planned; read back equal, by day, ordered by time then id
+state=a known beat only changes state
+refused=unknown entity (foreign key), line over 140
 == W-N1 new world
 result=done(epoch: 2)
 story tables=empty
