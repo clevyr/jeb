@@ -278,4 +278,7 @@ do {
     check("N5 a farm event reaches the registered systems", sim.snapshot().farm.looks.map(\.id) == ["creek"])
 }
 
+runCurrentsTests(check)
+runGateTests(check)
+
 exit(failed ? 1 : 0)

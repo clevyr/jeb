@@ -6,6 +6,7 @@
 import Foundation
 import SQLite3
 import Compression
+import JebSim
 
 var failures = 0
 func check(_ name: String, _ got: String?, _ want: String?) {
@@ -1732,6 +1733,31 @@ do {
     yes("W-N1 read-only world refused", { if case .notDone = w3.newWorld() { return true }; return false }())
     w3.close()
     g("W-N1 refused", "backup cannot be written=notDone, story kept, epoch 1\nread-only world=notDone")
+}
+
+// CU5 the story-signals adapter reads counts only: no Slack name, e1 or raw_fact text reaches a signal or the currents' bytes
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    let marker = "ZZMARK7"
+    try? w.store.execute("INSERT INTO slack_name(id, kind, name, saved_at, named_at) VALUES ('C0EXAMPLE05', 'channel', ?, 1000, 1500)", [.text("chan-" + marker)])
+    try? w.store.execute("INSERT INTO slack_name(id, kind, name, saved_at, named_at) VALUES ('U0EXAMPLE06', 'person', ?, 1000, 1500)", [.text(marker + " Person")])
+    for (day, kind, e1, n) in [("2026-06-17", "message", "C0EXAMPLE05", 4), ("2026-06-17", "message", marker + " Person", 2), ("2026-06-17", "mention", marker, 3), ("2026-06-10", "message", marker, 9)] {
+        try? w.store.execute("INSERT INTO raw_day(day, plugin, kind, e1, count, sum) VALUES (?, 'slack', ?, ?, ?, 0) ON CONFLICT(day, plugin, kind, e1) DO NOTHING", [.text(day), .text(kind), .text(e1), .int(Int64(n))])
+    }
+    try? w.store.execute("INSERT INTO raw_day(day, plugin, kind, e1, count, sum) VALUES ('2026-06-17', 'sim', 'inbox', '', 5, 0)")
+    try? w.store.execute("INSERT INTO raw_fact(plugin, kind, at, e1, e2, n) VALUES ('slack', 'message', 1780000000, ?, ?, 1)", [.text(marker), .text(marker)])
+    let signals = w.withStory { StorySignals.connectorSignals($0, sinceDay: "2026-06-17", now: fixedNow) }
+    check("CU5 one connector signal per slack kind since the day, counts only, the sim's rows skipped", signals.map { "\($0.kind.rawValue):\($0.source.rawValue):\($0.count)" }.joined(separator: ","), "connector:slack:3,connector:slack:6")
+    check("CU5 the signal text holds no marker", "\(signals)".contains(marker) ? "marker" : "clean", "clean")
+    let currents = Currents(seed: 5)
+    for s in signals { currents.feed(s) }
+    let dump = currents.dump(now: fixedNow)
+    yes("CU5 the dump is not empty", !dump.isEmpty && dump.contains("chatter"))
+    yes("CU5 the dump holds no marker, no name and no source id", !dump.contains(marker) && !dump.contains("C0EXAMPLE05") && !dump.contains("Person") && !dump.contains("message"))
+    g("CU5 story signals", "signals=\(signals.count) from slack raw_day counts only\ndump=\n\(dump)")
+    w.close()
 }
 
 // pure gates

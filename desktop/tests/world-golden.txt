@@ -295,6 +295,11 @@ second call=epoch 3
 == W-N1 refused
 backup cannot be written=notDone, story kept, epoch 1
 read-only world=notDone
+== CU5 story signals
+signals=2 from slack raw_day counts only
+dump=
+current c3b0ca389c35a chatter 1000 born=1780000000 fed=1780000000 faded=- read=0 [slack=1000]
+
 == gates
 shutdown: wait under 10 s, proceed at 10 s or idle
 menu: status line replaced, items off, actions refused

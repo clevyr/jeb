@@ -12,6 +12,7 @@ public enum PlayerEvent {
     case areas(Areas)                 // the areas read from the store
     case farm(Farm)                   // the farm read from the store
     case minute                       // the minute's look again, on the records already taken in (the story's decisions on the clock)
+    case signal(Signal)               // an anonymous fact from outside the sessions (the world's connector counts, the workday); pooled into the currents
 }
 
 /// What moved on its own.
@@ -39,9 +40,14 @@ public final class Sim {
     private let story: StorySystem
     private var farm = Farm()
     private var handlers: [(SimEvent) -> Void] = []
+    private let currents: Currents
 
-    public init(clock: SimClock, config: SimConfig, stateStore: StoryStateStore, textFit: TextFit, registry: SystemRegistry = SystemRegistry()) {
+    /// The currents' seed when the caller gives none (the app passes the world's seed).
+    public static let defaultCurrentsSeed: UInt64 = 0x4A45_4253
+
+    public init(clock: SimClock, config: SimConfig, stateStore: StoryStateStore, textFit: TextFit, registry: SystemRegistry = SystemRegistry(), currentsSeed: UInt64 = Sim.defaultCurrentsSeed) {
         self.clock = clock
+        currents = Currents(seed: currentsSeed)
         self.registry = registry
         story = StorySystem(clock: clock, config: config, stateStore: stateStore, textFit: textFit)
         story.onChange = { [weak self] in self?.emit(.storyChanged) }
@@ -50,12 +56,19 @@ public final class Sim {
     /// Takes one thing the player's side did in; the story decides. Events fire to the subscribers, in the order they subscribed.
     public func ingest(_ e: PlayerEvent) {
         switch e {
-        case .live(let records): story.ingest(live: records)
+        case .live(let records):
+            let before = story.liveRecords
+            story.ingest(live: records)
+            for sig in SessionSignals.derive(prev: before, next: records, now: clock.now, calendar: clock.calendar) { currents.feed(sig) }
+        case .signal(let sig): currents.feed(sig)
         case .areas(let areas): story.noteAreas(areas)
         case .farm(let f): farm = f
         case .minute: story.ingest(live: story.liveRecords)
         }
     }
+
+    /// The currents as canonical bytes at the clock's now (see `Currents.dump`). For tests and the dev inspector.
+    public func currentsDump() -> String { currents.dump(now: clock.now) }
 
     /// Decide again now (the scenes ran while the story stood still, or a deadline is due); `storyChanged` fires if what it shows changed.
     public func tick() { story.tick() }

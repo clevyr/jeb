@@ -89,6 +89,17 @@ final class StoryStore {
         }
     }
 
+    // MARK: Signals
+
+    /// Activity per plugin and kind from `raw_day` since `day` (inclusive, `YYYY-MM-DD`), as counts only. Reads no `e1`, name or text.
+    func rawDayCounts(sinceDay day: String) -> [(plugin: String, kind: String, count: Int)] {
+        guard let rows = try? store.rows("SELECT plugin, kind, sum(count) FROM raw_day WHERE day >= ? GROUP BY plugin, kind ORDER BY plugin, kind", [.text(day)]) else { return [] }
+        return rows.compactMap { r in
+            guard r.count == 3, let plugin = r[0], let kind = r[1], let n = r[2].flatMap({ Int($0) }), n > 0 else { return nil }
+            return (plugin, kind, n)
+        }
+    }
+
     // MARK: Meta
 
     func meta(_ key: String) -> String? { try? store.scalar("SELECT v FROM story_meta WHERE k = ?", [.text(key)]) }
