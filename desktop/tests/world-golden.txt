@@ -1,7 +1,7 @@
 == 1 fresh
-tables=chronicle_day,connector,connector_value,import_log,job_state,local_name,migration_log,observed_seq,raw_day,raw_fact,slack_name,townsfolk
-user_version=4
-migration_log=1@1780000000;2@1780000000;3@1780000000;4@1780000000
+tables=chronicle_day,connector,connector_value,current,entity,entity_archive,entity_current,import_log,interpretation,job_state,local_name,migration_log,observed_seq,plant,raw_day,raw_fact,slack_name,story_ask,story_beat,story_log,story_meta,story_thread,story_want
+user_version=5
+migration_log=1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000
 mode=600
 journal=wal
 == 6a reopen
@@ -21,9 +21,10 @@ after close=ready
 == 10 badHome
 relative=badHome
 old home=oldHome
-== 12 character once
-update character=character is written once
-last_seen update=ok
+== 12 name and trait once
+update name=name is written once
+update trait=trait is written once
+seen_at update=ok
 == 13 local name
 empty=rejected
 33=rejected
@@ -62,7 +63,7 @@ after half-done move=m.json|imported|1|1780000000|1;story.json|imported|1|178000
 result=done(world-20260528.db.lzma)
 mode=600
 dir mode=700
-backup user_version=4
+backup user_version=5
 backup row=f1
 == 17 keep 7
 after nine days=world-20260530.db.lzma,world-20260531.db.lzma,world-20260601.db.lzma,world-20260602.db.lzma,world-20260603.db.lzma,world-20260604.db.lzma,world-20260605.db.lzma
@@ -72,11 +73,11 @@ open=ready
 backup=world-20260530.db.lzma
 backup user_version=3
 backup row=f1
-live user_version=4
+live user_version=5
 failure logged=no
 == 17b failed backup
 open=ready
-live user_version=4
+live user_version=5
 failure logged=yes
 == 17b fresh home
 open=ready
@@ -95,7 +96,7 @@ log=Jeb's world was restored from the backup of 2026-05-28
 == 20 fresh
 recovery=fresh
 user_version=2
-townsfolk=0
+entity=0
 log=Jeb's world could not be restored, so it starts fresh
 == 21 one corrupt set
 after two corruptions=world.db.corrupt-20260528-212640
@@ -118,13 +119,13 @@ chronicle_day=2025-01-01|story.thread|pie|3;<now-400d>|sim.inbox||4
 thin again=unchanged
 later fold=3|15
 == 15a status ready
-{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":4,"skipped":[],"state":"ready","v":1}
+{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":5,"skipped":[],"state":"ready","v":1}
 == 15b status after backup
-{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":4,"skipped":[],"state":"ready","v":1}
+{"at":"2026-05-28T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":5,"skipped":[],"state":"ready","v":1}
 == 15c status tooNew
 {"at":"2026-05-28T20:26:40Z","check":"ok","found":99,"import":"notStarted","importedAt":null,"lastBackup":null,"parkedJobs":[],"recovery":"none","restoredFrom":null,"schema":99,"skipped":[],"state":"tooNew","v":1}
 == 15d status restored
-{"at":"2026-05-30T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"restored","restoredFrom":"2026-05-28","schema":4,"skipped":[],"state":"ready","v":1}
+{"at":"2026-05-30T20:26:40Z","check":"ok","found":null,"import":"done","importedAt":"2026-05-28T20:26:40Z","lastBackup":"2026-05-28","parkedJobs":[],"recovery":"restored","restoredFrom":"2026-05-28","schema":5,"skipped":[],"state":"ready","v":1}
 == 15e status busy
 no file
 == 25 record and jobs
@@ -139,19 +140,19 @@ none=true
 today=false
 +1d=true
 == W-M2 fresh
-user_version=4
+user_version=5
 tables=connector,connector_value,observed_seq
 text into INTEGER=rejected
 bad via=rejected
 bad source=rejected
 negative numbers=rejected
-== W-M2u v1 to v4
-version=4
+== W-M2u v1 to v5
+version=5
 raw_fact=sim|presence|1779999000|away|2
 job_state=sim|presence|3
-migration_log=1@1780000000;2@1790000000;3@1790000000;4@1790000000
-== WS2 v2 to v4
-version=4
+migration_log=1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000
+== WS2 v2 to v5
+version=5
 rows kept=1|jeb
 slack_name=0
 == WS3 sync
@@ -164,7 +165,7 @@ slack_name=0
 == WS4 checks
 bad kind, short or long id, empty or long name, text into INTEGER, duplicate id: all rejected
 == WS7 v3 to v4
-version=4
+version=5
 rows=C0EXAMPLE01|1500|1500 ; U0EXAMPLE01|2500|2500
 == WS8 stamp
 C0EXAMPLE01|general-renamed|6000|6000|nil ; U0EXAMPLE01|Sample Person Two|6000|8000|7000
@@ -217,6 +218,83 @@ user_version=1 log=1
 brief holder=ready
 == M-import
 fifo=skipped oversize=skipped
+== W-M5 v4 to v5
+version=5
+tables=chronicle_day,connector,connector_value,current,entity,entity_archive,entity_current,import_log,interpretation,job_state,local_name,migration_log,observed_seq,plant,raw_day,raw_fact,slack_name,story_ask,story_beat,story_log,story_meta,story_thread,story_want
+old tables gone=yes
+entities=3 (legacy, core, figure)
+13|legacy|core|figure|Orrin|miller|{"source":"stock","grammar_v":1,"bible_v":1}|Miller|here|0|0|100|150|nil
+13|legacy|core|figure|Wanda May|baker|{"source":"stock","grammar_v":1,"bible_v":1}|baker|dormant|0|0|200|250|nil
+13|legacy|core|figure|Ada|neighbor|{"source":"stock","grammar_v":1,"bible_v":1}|1234|here|0|0|600|650|nil
+skipped=3 (logged by id)
+meta=bible_v|1;grammar_v|1;theme|appalachian;world_epoch|1
+== W-M5b checks
+role=rejected
+origin=rejected
+state=rejected
+id shape=rejected
+id length=rejected
+name starts with a digit=rejected
+name too short=rejected
+name too long=rejected
+name with an at sign=rejected
+name with a digit=rejected
+kind uppercase=rejected
+kind empty=rejected
+kind 17 chars=rejected
+kind with a digit=rejected
+trait empty=rejected
+trait 49 chars=rejected
+current kind=rejected
+current strength over 1000=rejected
+text into INTEGER=rejected
+== W-E1 write once
+name update=name is written once
+trait update=trait is written once
+values kept=yes
+same value=allowed
+== W-E2 unique
+same name=refused
+other case=refused
+after gone=ok
+rows=Orrin|gone;orrin|new
+== W-E3 states
+new@1000/nil
+here@2000/nil
+dormant@3000/nil
+here@4000/nil
+leaving@5000/nil
+gone@6000/6000
+== W-E4 entity_current
+links=200@20,900@30
+heavy weight=refused
+cascades=both ways
+== W-E5 one open thread
+second open=refused
+after close=ok
+rows=closed;open
+== W-E6 interpretation and plant
+interpretation expires=at+14d
+gist 49=refused
+plant window 1d=ok 3d=ok <1d=refused >3d=refused
+payload 256=ok 257=refused
+not json=refused
+stored=hidden|3
+== W-E7 newer than 5
+outcome=tooNew(6)
+user_version=6
+tables=0
+writes=rejected
+== W-N1 new world
+result=done(epoch: 2)
+story tables=empty
+slack_name, raw_fact, chronicle_day, connector, job_state=kept
+seed=kept
+backup=world-20260528.db.lzma holding entity,interpretation rows=2,1
+second call=epoch 3
+== W-N1 refused
+backup cannot be written=notDone, story kept, epoch 1
+read-only world=notDone
 == gates
 shutdown: wait under 10 s, proceed at 10 s or idle
 menu: status line replaced, items off, actions refused

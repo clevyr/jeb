@@ -17,6 +17,8 @@ final class World: RawFactSink, JobStateStore {
     static let backupEveryDays = 1
 
     let store: WorldStore
+    /// The story tables' SQL (StoryStore.swift). Reach it through the entry points below, which run on the world queue.
+    let story: StoryStore
     private let queue = DispatchQueue(label: "jeb.world.api")
     private let now: () -> Date
     private var outcome: WorldOpenOutcome?
@@ -34,6 +36,7 @@ final class World: RawFactSink, JobStateStore {
     init(home: String, now: @escaping () -> Date = Date.init, migrations: [WorldMigration] = WorldSchema.migrations,
          sources: [ImportSource] = WorldImport.sources, log: @escaping (String) -> Void = WorldImport.defaultLog) {
         self.store = WorldStore(home: home, now: now, migrations: migrations, sources: sources, log: log)
+        self.story = StoryStore(store: store)
         self.now = now
         store.onMigrating = { [weak self] running, from, to in
             guard let self else { return }
@@ -201,6 +204,39 @@ final class World: RawFactSink, JobStateStore {
                 }
                 return true
             } catch { rejected += 1; return false }
+        }
+    }
+
+    // MARK: Story
+
+    /// Runs `body` on the world queue, behind any pending write, with the story store.
+    func withStory<T>(_ body: (StoryStore) throws -> T) rethrows -> T { try queue.sync { try body(story) } }
+
+    /// The live entities (not gone), oldest first.
+    func liveEntities() -> [StoryEntity] { queue.sync { story.liveEntities() } }
+
+    /// The world epoch: 1 for a world's first life, up by one for each New world. 0 when the store has no story meta (not writable or closed).
+    var worldEpoch: Int { queue.sync { story.worldEpoch } }
+
+    /// What New world did, for the menu's log and the test.
+    enum NewWorldResult: Equatable { case done(epoch: Int, backup: String), notDone(reason: String) }
+
+    /// Starts a new world: takes a backup first (and stops when it cannot), then in ONE transaction empties the story tables and bumps `world_epoch`.
+    /// Slack names, raw and chronicle facts, connectors and job state are kept; Jeb, Blue and the farm live in the mod store and are untouched.
+    @discardableResult
+    func newWorld() -> NewWorldResult {
+        queue.sync {
+            guard store.isWritable else { rejected += 1; return .notDone(reason: "the world is not writable") }
+            let file: String
+            switch store.backup() {
+            case .done(let name): file = name
+            case .failed(let reason): writeStatus(); return .notDone(reason: "backup failed: \(reason)")
+            }
+            writeStatus()
+            do {
+                try store.transaction { db in try StoryStore.clearWorld(db) }
+                return .done(epoch: story.worldEpoch, backup: file)
+            } catch { rejected += 1; return .notDone(reason: "could not clear the story") }
         }
     }
 

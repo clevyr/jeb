@@ -354,7 +354,7 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
   - W-B3c: a fresh home takes no backup. Observes the directory.
   - U1 to U3: goldens under `desktop/tests/golden/runtime/uninstall/` for keep (the kept note), `--delete-world` (a delete line per world file) and `--delete-world --purge` (purge lines only), all dry runs.
 
-**3.2 Migration 5 and the world story API.**
+**3.2 Migration 5 and the world story API.** Built.
 
 - Files: `desktop/src/World/WorldSchema.swift` (version 5, `migration5`, table names); `desktop/src/World/StoryStore.swift` (new; all story SQL lives here); `World.swift` thin entry points.
 - Migration 5 drops the unused `townsfolk` table, its trigger and `local_name` (any rows are copied into `entity` with origin legacy) and creates:
@@ -373,7 +373,7 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
   - `entity_archive`: archived summaries.
   - The text charset rule (printable ASCII without `@#` backtick `<>{}"\`, no URLs, no banned words) is enforced in Swift, not SQL.
 - `World.newWorld()` (chunk 3.2, last item): backs up, then in one transaction empties the story tables and bumps `story_meta.world_epoch`; keeps Slack names, facts, connectors and job state. Jeb, Blue and the farm live in the mod store and are untouched. A "New world..." item in `desktop/src/StatusMenu.swift` calls it. It sits last in 3.2 because the story tables and `story_meta` exist only after migration 5 (owner ruling 2026-12-15).
-- Tests (world-test, rows in `world-golden.txt`): W-M5 (4 to 5 on a fixture: table list, old tables gone, rows copied); W-M5b (CHECKs reject a bad role, name or kind: observes the error); W-E1 (name and trait write-once: the trigger aborts); W-E2 (unique ignoring case); W-E3 (state transitions); W-E4 (`entity_current` round trip); W-E5 (one open thread); W-E6 (interpretation and plant inserts); W-E7 (a database newer than version 4 is left alone); W-N1 (New world: observes database rows with the story tables empty and the others intact, the backup file and the epoch increment).
+- Tests (world-test, rows in `world-golden.txt`): W-M5 (4 to 5 on a fixture: table list, old tables gone, rows copied); W-M5b (CHECKs reject a bad role, name or kind: observes the error); W-E1 (name and trait write-once: the trigger aborts); W-E2 (unique ignoring case); W-E3 (state transitions); W-E4 (`entity_current` round trip); W-E5 (one open thread); W-E6 (interpretation and plant inserts); W-E7 (a database newer than version 5 is left alone); W-N1 (New world: observes database rows with the story tables empty and the others intact, the backup file and the epoch increment).
 
 **3.3 Signals and currents.**
 

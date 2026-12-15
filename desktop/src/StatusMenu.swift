@@ -166,6 +166,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(action("Reload art", #selector(reloadArt)))
         menu.addItem(action("Save Screenshot", #selector(saveScreenshot)))
+        menu.addItem(action("New world...", #selector(newWorld)))
         menu.addItem(action("Restart", #selector(restart)))
         menu.addItem(.separator())
         menu.addItem(action("Quit Jeb Desktop", #selector(quit)))
@@ -384,6 +385,24 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             log("menu: screenshot saved \(paths.count) file(s)")
             if let last = paths.last { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: last)]) }
         } catch { log("menu: screenshot failed: \(error)") }
+    }
+
+    /// New world...: asks first (Cancel is the default button), then World.newWorld() backs up and clears the story; Slack names and the farm stay.
+    @objc private func newWorld() {
+        guard gate.actionsAllowed else { return }
+        let alert = NSAlert()
+        alert.messageText = "Start a new world?"
+        alert.informativeText = "Jeb's townsfolk and story are cleared. Slack names and the farm are kept."
+        alert.addButton(withTitle: "Cancel")      // the first button is the default
+        alert.addButton(withTitle: "New World")
+        guard alert.runModal() == .alertSecondButtonReturn else { log("menu: new world cancelled"); return }
+        guard let world else { log("menu: new world not started (no world store)"); return }
+        let result = world.newWorld()
+        world.writeViewNow()
+        switch result {
+        case .done(let epoch, let backup): log("menu: new world, epoch \(epoch), backup \(backup)")
+        case .notDone(let reason): log("menu: new world not started: \(reason)")
+        }
     }
 
     @objc private func restart() {

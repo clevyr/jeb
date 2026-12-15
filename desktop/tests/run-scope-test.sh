@@ -8,7 +8,7 @@ root=$(cd "$here/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/jeb-scope.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cp "$here/scope-test.swift" "$tmp/main.swift"     # top-level code must be main.swift when more than one file compiles
-swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$root/desktop/src/MigrationGate.swift" "$root/desktop/src/Scope.swift" "$root/desktop/src/ScopeFile.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/scope-test"
+swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/StoryStore.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$root/desktop/src/MigrationGate.swift" "$root/desktop/src/Scope.swift" "$root/desktop/src/ScopeFile.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/scope-test"
 mkdir -p "$tmp/home"
 rc=0
 "$tmp/scope-test" "$tmp/home" > "$tmp/out.txt" || rc=1

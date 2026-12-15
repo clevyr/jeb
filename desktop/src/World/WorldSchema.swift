@@ -24,18 +24,21 @@ struct WorldMigration {
 
 enum WorldSchema {
     /// The schema number this build writes. A database with a larger `user_version` is left alone.
-    static let current = 4
+    static let current = 5
 
     static let migrations: [WorldMigration] = [
         WorldMigration(version: 1, apply: migration1),
         WorldMigration(version: 2, apply: migration2),
         WorldMigration(version: 3, apply: migration3),
         WorldMigration(version: 4, apply: migration4),
+        WorldMigration(version: 5, apply: migration5),
     ]
 
     static let tableNames = [
-        "raw_fact", "raw_day", "chronicle_day", "townsfolk", "local_name", "job_state", "migration_log", "import_log",
+        "raw_fact", "raw_day", "chronicle_day", "job_state", "migration_log", "import_log",
         "connector", "connector_value", "observed_seq", "slack_name",
+        "story_meta", "entity", "entity_current", "local_name", "current", "interpretation", "plant", "story_beat", "story_log",
+        "story_thread", "story_ask", "story_want", "entity_archive",
     ]
 
     /// Migration 1: the first schema. Hook point for chunk 2d S2: the one-time JSON import runs at the end of this
@@ -58,6 +61,35 @@ enum WorldSchema {
     /// Migration 4 (Slack Whitelist): when each saved name was last confirmed against Slack, so the People search can skip Slack for names that are fresh.
     static func migration4(_ db: WorldConnection, _ context: MigrationContext) throws {
         for sql in migration4Statements { try db.exec(sql) }
+    }
+
+    /// Migration 5 (story engine, chunk 3.2): the story tables. The unused `townsfolk` table, its trigger and the old `local_name` go; any legacy
+    /// rows are copied into `entity` first (origin legacy). A row whose name does not fit the entity name rule is skipped and logged by id only.
+    static func migration5(_ db: WorldConnection, _ context: MigrationContext) throws {
+        let legacy = try db.rows("""
+            SELECT t.id, t.character, t.first_seen, t.last_seen, t.dormant, l.name
+            FROM townsfolk t LEFT JOIN local_name l ON l.folk_id = t.id ORDER BY t.first_seen, t.id
+            """)
+        for sql in migration5DropStatements { try db.exec(sql) }
+        for sql in migration5Statements { try db.exec(sql) }
+        try StoryStore.seedMeta(db)
+        var taken = Set<String>()
+        for row in legacy {
+            let oldID = row[0] ?? "?"
+            guard let name = row[5], StoryText.isEntityName(name), !taken.contains(name.lowercased()) else {
+                context.log("migration 5 skipped legacy townsfolk \(oldID): no usable name")
+                continue
+            }
+            taken.insert(name.lowercased())
+            let character = row[1] ?? ""
+            let kind = StoryText.legacyKind(character)
+            let trait = StoryText.legacyTrait(character, fallback: kind)
+            try db.exec("""
+                INSERT INTO entity(id, origin, plugin, role, name, kind, look, trait, state, anchor, days_seen, made_at, seen_at, gone_at)
+                VALUES (?, 'legacy', 'core', 'figure', ?, ?, ?, ?, ?, 0, 0, ?, ?, NULL)
+                """, [.text(StoryStore.newID("e")), .text(name), .text(kind), .text(StoryStore.legacyLook), .text(trait),
+                      .text(row[4] == "1" ? "dormant" : "here"), .int(Int64(row[2] ?? "0") ?? 0), .int(Int64(row[3] ?? "0") ?? 0)])
+        }
     }
 
     /// The one-time JSON import (WorldImport.swift). Runs inside the migration transaction.
@@ -191,5 +223,163 @@ enum WorldSchema {
     private static let migration4Statements = [
         "ALTER TABLE slack_name ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0",
         "UPDATE slack_name SET checked_at = named_at",
+    ]
+
+    private static let migration5DropStatements = [
+        "DROP TRIGGER townsfolk_character_once",
+        "DROP TABLE local_name",
+        "DROP TABLE townsfolk",
+    ]
+
+    /// Patterns are GLOB, not REGEXP (SQLite's REGEXP is not built in); StoryStore and StoryText check the same rules in Swift.
+    /// Times are INTEGER unix seconds, days TEXT 'YYYY-MM-DD', ids a one-letter prefix plus lowercase hex.
+    private static let migration5Statements = [
+        "CREATE TABLE story_meta(k TEXT PRIMARY KEY CHECK(length(k) BETWEEN 1 AND 32), v TEXT NOT NULL CHECK(length(v) BETWEEN 1 AND 64)) STRICT",
+        """
+        CREATE TABLE entity(
+            id TEXT PRIMARY KEY CHECK(length(id) = 13 AND substr(id, 1, 1) = 'e' AND substr(id, 2) NOT GLOB '*[^0-9a-f]*'),
+            origin TEXT NOT NULL CHECK(origin IN ('director','local','addon','legacy')),
+            plugin TEXT NOT NULL CHECK(length(plugin) BETWEEN 1 AND 64),
+            role TEXT NOT NULL CHECK(role IN ('figure','place','thing')),
+            name TEXT NOT NULL CHECK(length(name) BETWEEN 2 AND 24 AND substr(name, 1, 1) GLOB '[A-Za-z]' AND name NOT GLOB '*[^A-Za-z .''-]*'),
+            kind TEXT NOT NULL CHECK(length(kind) BETWEEN 1 AND 16 AND substr(kind, 1, 1) GLOB '[a-z]' AND kind NOT GLOB '*[^a-z -]*'),
+            look TEXT NOT NULL CHECK(length(look) BETWEEN 2 AND 512),
+            trait TEXT NOT NULL CHECK(length(trait) BETWEEN 1 AND 48),
+            state TEXT NOT NULL DEFAULT 'new' CHECK(state IN ('new','here','dormant','leaving','gone')),
+            anchor INTEGER NOT NULL DEFAULT 0 CHECK(anchor IN (0,1)),
+            days_seen INTEGER NOT NULL DEFAULT 0 CHECK(days_seen >= 0),
+            made_at INTEGER NOT NULL CHECK(made_at >= 0),
+            seen_at INTEGER NOT NULL CHECK(seen_at >= 0),
+            gone_at INTEGER CHECK(gone_at IS NULL OR gone_at >= 0)
+        ) STRICT
+        """,
+        "CREATE UNIQUE INDEX entity_name_live ON entity(name COLLATE NOCASE) WHERE state <> 'gone'",
+        """
+        CREATE TRIGGER entity_name_once BEFORE UPDATE OF name ON entity
+        WHEN NEW.name IS NOT OLD.name
+        BEGIN SELECT RAISE(ABORT, 'name is written once'); END
+        """,
+        """
+        CREATE TRIGGER entity_trait_once BEFORE UPDATE OF trait ON entity
+        WHEN NEW.trait IS NOT OLD.trait
+        BEGIN SELECT RAISE(ABORT, 'trait is written once'); END
+        """,
+        """
+        CREATE TABLE current(
+            id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 2 AND 13 AND substr(id, 1, 1) = 'c' AND substr(id, 2) NOT GLOB '*[^0-9a-f]*'),
+            kind TEXT NOT NULL CHECK(length(kind) BETWEEN 1 AND 24 AND substr(kind, 1, 1) GLOB '[a-z]' AND kind NOT GLOB '*[^a-z_]*'),
+            strength_milli INTEGER NOT NULL CHECK(strength_milli BETWEEN 0 AND 1000),
+            half_life_s INTEGER NOT NULL CHECK(half_life_s > 0),
+            born_at INTEGER NOT NULL CHECK(born_at >= 0),
+            fed_at INTEGER NOT NULL CHECK(fed_at >= 0),
+            faded_at INTEGER CHECK(faded_at IS NULL OR faded_at >= 0)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE entity_current(
+            entity_id TEXT NOT NULL REFERENCES entity(id) ON DELETE CASCADE,
+            current_id TEXT NOT NULL REFERENCES current(id) ON DELETE CASCADE,
+            weight INTEGER NOT NULL CHECK(weight BETWEEN 0 AND 1000),
+            since INTEGER NOT NULL CHECK(since >= 0),
+            PRIMARY KEY(entity_id, current_id)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE local_name(
+            entity_id TEXT PRIMARY KEY REFERENCES entity(id) ON DELETE CASCADE,
+            name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 32)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE story_beat(
+            id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 2 AND 13),
+            day TEXT NOT NULL CHECK(length(day) = 10),
+            at INTEGER NOT NULL CHECK(at >= 0),
+            dur_s INTEGER NOT NULL CHECK(dur_s >= 0),
+            kind TEXT NOT NULL CHECK(kind IN ('meet','farewell','return','moment','thread','setpiece','teaser')),
+            who1 TEXT REFERENCES entity(id),
+            who2 TEXT REFERENCES entity(id),
+            place_entity TEXT REFERENCES entity(id),
+            cue TEXT CHECK(cue IS NULL OR length(cue) BETWEEN 1 AND 32),
+            crowd INTEGER NOT NULL DEFAULT 0 CHECK(crowd >= 0),
+            line TEXT NOT NULL CHECK(length(line) BETWEEN 1 AND 140),
+            short TEXT NOT NULL CHECK(length(short) BETWEEN 1 AND 48),
+            author TEXT NOT NULL CHECK(author IN ('haiku','local')),
+            state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN ('planned','shown','dropped')),
+            reason TEXT CHECK(reason IS NULL OR length(reason) BETWEEN 1 AND 80)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE interpretation(
+            id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 2 AND 13),
+            current_id TEXT NOT NULL REFERENCES current(id) ON DELETE CASCADE,
+            entity_id TEXT REFERENCES entity(id),
+            beat_id TEXT REFERENCES story_beat(id),
+            gist TEXT NOT NULL CHECK(length(gist) BETWEEN 1 AND 48),
+            author TEXT NOT NULL CHECK(author IN ('haiku','local')),
+            at INTEGER NOT NULL CHECK(at >= 0),
+            expires_at INTEGER NOT NULL CHECK(expires_at = at + 1209600)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE plant(
+            id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 2 AND 13),
+            author TEXT NOT NULL CHECK(author IN ('haiku','local')),
+            made_at INTEGER NOT NULL CHECK(made_at >= 0),
+            due_from INTEGER NOT NULL CHECK(due_from >= 0),
+            due_to INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK(length(kind) BETWEEN 1 AND 24 AND substr(kind, 1, 1) GLOB '[a-z]' AND kind NOT GLOB '*[^a-z_]*'),
+            target_entity TEXT REFERENCES entity(id),
+            payload TEXT NOT NULL CHECK(length(CAST(payload AS BLOB)) BETWEEN 2 AND 256),
+            state TEXT NOT NULL DEFAULT 'hidden' CHECK(state IN ('hidden','sprouted','dropped')),
+            CHECK(due_to - due_from BETWEEN 86400 AND 259200)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE story_log(
+            day TEXT NOT NULL CHECK(length(day) = 10),
+            at INTEGER NOT NULL CHECK(at >= 0),
+            summary TEXT NOT NULL CHECK(length(summary) BETWEEN 1 AND 80)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE story_thread(
+            id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 2 AND 13),
+            title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 48),
+            opened INTEGER NOT NULL CHECK(opened >= 0),
+            closed INTEGER CHECK(closed IS NULL OR closed >= 0),
+            state TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open','closed'))
+        ) STRICT
+        """,
+        "CREATE UNIQUE INDEX story_thread_one_open ON story_thread(state) WHERE state = 'open'",
+        """
+        CREATE TABLE story_ask(
+            id TEXT PRIMARY KEY CHECK(length(id) BETWEEN 2 AND 13 AND substr(id, 1, 1) = 'a'),
+            day TEXT NOT NULL CHECK(length(day) = 10),
+            slot TEXT NOT NULL CHECK(slot IN ('am','pm','event')),
+            made_at INTEGER NOT NULL CHECK(made_at >= 0),
+            state TEXT NOT NULL DEFAULT 'written' CHECK(state IN ('written','answered','declined','expired','local')),
+            tries INTEGER NOT NULL DEFAULT 0 CHECK(tries >= 0)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE story_want(
+            kind TEXT NOT NULL CHECK(length(kind) BETWEEN 1 AND 24 AND substr(kind, 1, 1) GLOB '[a-z]' AND kind NOT GLOB '*[^a-z_]*'),
+            note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND 48),
+            n INTEGER NOT NULL DEFAULT 1 CHECK(n >= 0),
+            first_at INTEGER NOT NULL CHECK(first_at >= 0),
+            last_at INTEGER NOT NULL CHECK(last_at >= 0),
+            PRIMARY KEY(kind, note)
+        ) STRICT
+        """,
+        """
+        CREATE TABLE entity_archive(
+            day TEXT NOT NULL CHECK(length(day) = 10),
+            role TEXT NOT NULL CHECK(role IN ('figure','place','thing')),
+            n INTEGER NOT NULL CHECK(n >= 0),
+            summary TEXT NOT NULL CHECK(length(summary) BETWEEN 1 AND 80),
+            PRIMARY KEY(day, role)
+        ) STRICT
+        """,
     ]
 }
