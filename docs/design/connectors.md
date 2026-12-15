@@ -4,7 +4,7 @@ Status: in progress. Chunks 1 and 2 (wire, Sanitize, simulator, host, wiring) an
 
 Owner ruling (2026-11-30): users never set up a Slack app. Slack data comes from observing the claude.ai Slack connector as Claude Code uses it (option A, section 2.1). The native `jeb-slack` plugin, its app manifests, setup and Keychain tokens, Socket Mode and posting are dropped. The connector host built in chunks 1 to 2d stays as a general facility for future connectors. Slack does not use it.
 
-Date: 2026-11-25. Revised 2026-11-30: the world store and background jobs (sections 3.13 and 3.14). Revised 2026-12-01: Slack observed (sections 3.15 and 4), the release rule and the chunk order (section 5). Revised 2026-12-02: Slack names as a lasting setting, "Load Slack names" (sections 3.16, 3.18, 4.2 and chunk L).
+Date: 2026-11-25. Revised 2026-11-30: the world store and background jobs (sections 3.13 and 3.14). Revised 2026-12-01: Slack observed (sections 3.15 and 4), the release rule and the chunk order (section 5). Revised 2026-12-02: Slack names as a lasting setting, "Load Slack names" (sections 3.16, 3.18, 4.2 and chunk L). Revised 2026-12-15: migration 5 (section 3.13) and the story director (section 3.19), both planned for PR 3 (chunk 3.0, docs first).
 
 This document describes how Jeb talks to outside services, starting with Slack. External facts are marked **[verified]** when they come from the live documentation read on 2026-11-25, and **[assumption]** when they still need checking. Assumptions O1 to O4 in section 4.0 are checked by the owner in chunk O of the plan.
 
@@ -444,6 +444,22 @@ A row exists only for an ID the owner picked in the Slack Whitelist and whose na
 
 **Slack check times (migration 4).** `slack_name` gains `checked_at INTEGER NOT NULL`: when Slack last confirmed the name. SQLite 3.37 needs a default to add a `NOT NULL` column, so the migration adds it with `DEFAULT 0` and then sets every row's `checked_at` to its `named_at`. `World.stampSlackNames` moves `checked_at` to the time of a finished People search, "Search all of Slack" or list load, for IDs that already have a row. It never inserts one, and when Slack reports a new name the row takes that name and `named_at` as well. `World.slackNameChecks` reads the times back. The People box skips its own search when saved people match the text and every match was checked less than 7 days ago (`SlackLoadLimits.nameFresh`); the "Search all of Slack" link still searches whenever it is pressed.
 
+**Migration 5 (planned, PR 3, chunk 3.2).** Not built. It replaces the unused townsfolk tables with the story tables of `docs/design/story-engine.md` section 7. Before it runs, the app takes a backup (chunk 3.1: a backup before any migration). The migration runs once, in one transaction, like the others.
+
+- **Dropped.** `townsfolk`, its trigger and `local_name`. Any rows in `townsfolk` are copied into `entity` first, with origin `legacy`. `local_name` is recreated empty, keyed by entity (below).
+- **Created.** `story_meta`, `entity`, `entity_current`, `local_name`, `current`, `interpretation`, `plant`, `story_beat`, `story_log`, `story_thread`, `story_ask`, `story_want` and `entity_archive`.
+- **Key constraints.**
+  - `entity.id` is `e` plus 12 hex. `role` is `figure`, `place` or `thing`. `origin` is `director`, `local`, `addon` or `legacy`. `state` is `new`, `here`, `dormant`, `leaving` or `gone`.
+  - `entity.name` is 2 to 24 characters matching `^[A-Za-z][A-Za-z .'-]{1,23}$`, is write-once by trigger, and is unique ignoring case among live rows. `entity.trait` is 1 to 48 characters and write-once. `entity.kind` is 1 to 16 characters matching `^[a-z][a-z -]{0,15}$`. `entity.look` is JSON carrying its source and the grammar and bible versions. There is no cap on the number of entities.
+  - `entity_current(entity_id, current_id, weight, since)` is the private link between an entity and a current. Only code reads it. The ask builder never does.
+  - `current` has a kind enum, a strength in thousandths, a half-life and born, fed and faded times. It has no source column; the per-source-kind contribution is an enum-only link.
+  - `interpretation.gist` is 1 to 48 characters and expires after 14 days. `plant` has a due window of 1 to 3 days, a state (hidden, sprouted, dropped) and a payload of at most 256 bytes of JSON.
+  - `story_beat.line` is 1 to 140 characters and `short` is 1 to 48. `story_log.summary` is 1 to 80, thinned to 200 rows. `story_thread` allows one open row, by a partial unique index. `story_ask` has a state of written, answered, declined, expired or local, and a `tries` count.
+- **Charset rule in Swift.** Text charset (printable ASCII without `@`, `#`, backtick, `<`, `>`, `{`, `}`, `"` and `\`; no URLs; no banned words) is enforced in Swift by `StoryText`, not in SQL. SQL keeps only the length, pattern and enum checks above.
+- **Epoch.** `story_meta` holds the theme, the world seed, the world epoch (bumped by "New world...") and the bible and grammar versions.
+- **Older databases.** A database whose `user_version` is newer than 5 is left alone, as for every migration (test W-E7).
+- **Backups.** From chunk 3.1 the backup is daily, the newest 7 are kept, and one runs before any migration. This replaces the weekly, keep-2 rule above once built.
+
 **Keeping it from corrupting.** The goal is that it cannot corrupt in normal use:
 - WAL journal mode with `synchronous=NORMAL`. A power cut can lose the last few commits but cannot corrupt the file.
 - Every write is a transaction. Multi-row changes (thinning, migrations, imports) are one transaction each.
@@ -620,6 +636,53 @@ The `lr` group (`lp`, `pg`, `more`, `chan`) is present while a list load is held
 - **Their DMs.** The switch means that picked people's DMs and group DMs count, and only their messages. It is written to `scope.json` as `"dms":false` when off (see 3.17). Counting by DMs is not implemented in the mod yet: the flag is reserved and not applied.
 - **Dev only.** `JEB_SLACK_SAMPLE=1` under `dev/run` (it needs `JEB_DEV=1` and no bundle id) feeds fake names after loading starts: `C0EXAMPLE01` to `C0EXAMPLE05` and `U0EXAMPLE01` to `U0EXAMPLE04`. A dev build shows "DEV" in the menu bar. The sample is behind this runtime gate only and is not excluded from a release build.
 - **Tests.** `desktop/tests/slackwhitelist-test.swift` (the phase machine, merging and caps, the picker snapshot, copy, the names handed to World), `slackharvest-test.swift` (the setting, the signal and its cleanup, the lease, the requests and their deduplication, opening a record), `slackdir-test.swift` (the sealing vector and the v2 plaintext), `scope-test.swift`, `devmark-test.swift`, `world-test.swift`, and `mod/tests/slack-fetch.test.tsx`, `slack-harvest.test.tsx`, `slack-dir.test.tsx`, `scope.test.tsx`, run with `sh desktop/tests/check.sh --only <name>` and a single mod test file.
+
+### 3.19 Story director (planned, PR 3)
+
+Not built. This section is the contract between the app (the story authority) and the mod (a thin Haiku transport) for the story engine in `docs/design/story-engine.md`. The contract fixture `mod/tests/fixtures/story-contract.ts` (a skeleton from chunk 3.0, filled in by chunks 3.5, 3.7 and 3.8) holds the canonical ask and reply bytes and the banned-word list, and the app and mod tests both read it.
+
+**Ask.** The app writes `story-ask.json` in its private home directory (mode 0600). The mod reads it through the existing `readAppFile` helper. It is canonical JSON: sorted keys, compact, at most 6144 bytes, with a time to live of 1800 seconds. Its fields are only:
+
+- the ask id, the day, the slot (`am`, `pm` or `event`) and the theme;
+- the time to live or expiry;
+- the currents: a kind and a strength each, at most 8;
+- the cast: entity id, role, kind and its generated name (from the name generator in JebSim, never from a source), at most about 12;
+- recent canon summaries;
+- do-not-repeat gists (the live interpretations);
+- the open thread.
+
+There is no field for a name taken from a source, a path or a key. In particular the ask has no Slack name, no local name and no source id. If a value does not fit these fields it cannot be sent.
+
+**Reply.** The mod writes the reply into the shared store under the key `story`, a ring of 3 replies, each tagged with its ask id, at most 16 KiB for the key. The reply fields are:
+
+- `summary`: one line for the story log;
+- `newcomers` (no fixed count): role, kind, trait and look only, never a name. The app names each one with the seeded name generator. A line about a newcomer refers to it by kind until it has a name; chunk 3.8 settles how the name enters later lines;
+- `beats`: 1 to 4;
+- `departs`, `thread`, `interpretations`, `plants` and `wants`.
+
+The app reads the `story` slice through `desktop/src/Store.swift` (chunk 3.9). The parse is strict and fails closed: anything malformed or oversize is dropped and the local director covers the slot. The ask id must match a written ask; an unknown, stale or duplicate id is ignored or applied once. An unknown look is dropped and the rest of the reply is kept. Haiku never names an entity. A generated name that equals a stored Slack display name or a live entity's name, ignoring case, is skipped for the next draw. Every accepted part becomes a proposal and passes StoryGate before it reaches canon.
+
+**Privacy boundary.**
+
+- The ask builder (`desktop/src/World/StoryAsk.swift`, and `Spotlight.swift` in JebSim) never reads `slack_name`, `local_name` or `entity_current`, or any raw fact. A source scan test enforces it (A3).
+- The mod prompt (`mod/hooks/story.ts`) is a function of the ask file bytes only. It makes no host reads, and the same file always produces the same prompt (SH6).
+- Banned words are checked on both sides. Swift `StoryText` and the TypeScript list must equal the list in the contract fixture, byte for byte (G-T2 and CP5).
+- Haiku sees currents (kinds and strengths), cast and canon it invented itself. It never sees source names, ids, paths, prompts, code or message content.
+
+**Cadence.**
+
+- Haiku is asked in working hours only. The default is 8 to 17 on weekdays, stretched by the day's first and last activity. Slot asks fall at one third and two thirds of the span (11:00 and 14:00 by default).
+- Event asks are at most 2 a day, with a 10-minute debounce.
+- One constant, `ASKS_PER_DAY = 3`, includes retries. Slot asks win over event asks. Because two slots plus two event asks is four, the cap always wins.
+- Outside working hours, on weekends outside hours, and whenever Creative drops are off, there is no ask and the local director produces the beats immediately.
+
+**Outage.**
+
+- An ask has a deadline of 15 minutes. After that the local director produces the beats.
+- The mod retries once, with only a reason token. After two failures it writes `declined` and the local director takes over silently.
+- A refusal or timeout gives no call result and no user-facing message.
+- Three consecutive failing days set an outage flag. The flag is visible only in the dev inspector, never to the user.
+- A duplicate reply is applied once (R8). A reply that arrives after the deadline is ignored for that slot.
 
 ## 4. Slack, observed
 

@@ -90,9 +90,10 @@ There is no cap on beats per day. Pacing comes from the on-stage density constan
 ### 2.10 Privacy boundary
 
 - The ask travels as `story-ask.json` in the app's private home directory: mode 0600, canonical sorted keys, at most 6144 bytes, time to live 1800 seconds, read in the mod through the existing `readAppFile` helper. The reply returns through a store key `story` (ring of three replies with ask ids, at most 16 KiB).
-- `StoryAsk` has no fields for names or keys. The ask builder never reads `slack_name`, `local_name` or `entity_current`.
+- `StoryAsk` has no fields for source names or keys. The only names it carries are cast names, and those come from the name generator, never from a source. The ask builder never reads `slack_name`, `local_name` or `entity_current`.
+- Names come from a seeded name generator in JebSim (`JebSim/Story/Naming.swift`, new), with theme tables (Appalachian first). Every entity name, whichever director proposed the entity, is drawn from it; directors propose role, kind, trait and look, never a name. A draw is deterministic per world seed, theme, role and entity id, and is never regenerated.
 - Sanitizers run on both sides. A Swift `StoryText` carries the banned-word list in byte parity with the TypeScript side, checked against a shared contract fixture.
-- A name Haiku proposes that equals a stored Slack display name (ignoring case) is rejected, and no entity is created.
+- A generated name that equals a stored Slack display name (ignoring case), or a live entity's name, is skipped and the next draw is taken. This is a backstop; the generator never sees Slack names as input.
 - The reply parser is strict and fails closed. An unknown look is dropped rather than rejecting the whole reply.
 
 ### 2.11 Surprise and spoilers
@@ -202,7 +203,7 @@ Settled decisions, each with its reason.
 
 - The ask is a private file with no name or key fields, and the mod prompt is a function of the ask file only. Reason: privacy by construction.
 - Banned words are checked on both sides with a shared contract fixture. Reason: neither side should trust the other.
-- Names that collide with a stored display name are rejected. Reason: the model must not be able to echo a real person.
+- Entity names come from a seeded name generator, not from a director; a generated name that collides with a stored display name is skipped for the next draw. Reason: neither the model nor a source can put a real person's name on a character (owner ruling, 2026-12-15).
 - Reply parsing fails closed; an unknown look is dropped. Reason: strictness for safety, leniency for evolving art.
 - Haiku outage is handled by silent local takeover with an inspector flag after three failing days. Reason: no user-facing error for a background feature.
 
@@ -382,7 +383,7 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
   - CU5: signals derived from a world-test fixture whose Slack names and text contain marker strings produce a dump with no marker.
   - CU6: forgetting a source kind removes its contribution and the current then fades.
 
-**3.4 Canon.** Files: `JebSim/Story/Canon.swift` (model and the `CanonStore` protocol; the world implements it from 3.2), `Plants.swift`, `Novelty.swift` (all new). Tests (JT with an in-memory store, plus world-test):
+**3.4 Canon.** Files: `JebSim/Story/Canon.swift` (model and the `CanonStore` protocol; the world implements it from 3.2), `Plants.swift`, `Novelty.swift`, `Naming.swift` (the seeded name generator) and `JebSim/Data/Names/Appalachian.swift` (its theme tables) (all new). Tests (JT with an in-memory store, plus world-test):
 
 - CA1: an entity becomes an anchor after 2 distinct days.
 - CA2: a non-anchor unseen for 3 days goes leaving, then gone.
@@ -391,6 +392,7 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
 - CA5: a plant sprouts inside its due window, deterministically per seed.
 - CA6: reinterpretation adds a gist and keeps the old one until it expires.
 - CA7: world-test writes and reads canon (observes rows).
+- NM1: a fixed seed, theme, role and id give the golden name; NM2: names match the entity name pattern and are unique ignoring case among live rows; NM3: a draw equal to a stored Slack name or a live name is skipped for the next draw; NM4: over 1,000 draws per role the output stays within the theme tables (no free text).
 
 **3.5 StoryText and StoryGate.** Files: `JebSim/Story/StoryText.swift` (charsets, banned words, URL rule), `StoryGate.swift`, `JebSim/Data/StyleBible.swift` (version 1: on-stage density cap and the look and sprite allowlist). Gate rules:
 
@@ -416,7 +418,7 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 **3.8 Mod side.**
 
-- Files: `mod/hooks/story.ts` (new; versioned prompt sections Showrunner and Continuity; the prompt is the ask JSON verbatim plus rules: theme seeds and does not limit, safe for work, homage only, no lyrics, surprise; strict parse and validate; banned words; token cap 900; reply fields: summary, names for new cast, newcomers (no fixed count), beats 1 to 4, departs, thread, interpretations, plants, wants); `mod/hooks/signals.ts` (`askHaikuStory`, the same shape as `askHaikuArea`, one retry with a reason token; this file is pinned, so the maintainer updates the locks); `mod/hooks/register.tsx` (read `story-ask.json` through `readAppFile` and the path helper in `mod/hooks/flags.ts`; reserve from the story budget under the Creative drops switch; write the `story` store key as a ring of 3, 16 KiB at most; write `declined` after two failures); `mod/hooks/flags.ts` (the ask path). The locked tests for the signals exports (`drops.test.tsx`) and the guard export list (`guard.test.tsx`) are updated by the maintainer.
+- Files: `mod/hooks/story.ts` (new; versioned prompt sections Showrunner and Continuity; the prompt is the ask JSON verbatim plus rules: theme seeds and does not limit, safe for work, homage only, no lyrics, surprise; strict parse and validate; banned words; token cap 900; reply fields: summary, newcomers (no fixed count; role, kind, trait and look, never a name; the app names them with the generator), beats 1 to 4, departs, thread, interpretations, plants, wants); `mod/hooks/signals.ts` (`askHaikuStory`, the same shape as `askHaikuArea`, one retry with a reason token; this file is pinned, so the maintainer updates the locks); `mod/hooks/register.tsx` (read `story-ask.json` through `readAppFile` and the path helper in `mod/hooks/flags.ts`; reserve from the story budget under the Creative drops switch; write the `story` store key as a ring of 3, 16 KiB at most; write `declined` after two failures); `mod/hooks/flags.ts` (the ask path). The locked tests for the signals exports (`drops.test.tsx`) and the guard export list (`guard.test.tsx`) are updated by the maintainer.
 - Tests (`story.test.tsx`): ST1 to ST5 (parse and validate vectors from the contract, including an unknown look dropped and an oversize reply rejected); SH1 (budget reserved per attempt); SH2 (a retry carries only the reason token); SH3 (timeout ends with nothing); SH4 (refusal ends with nothing); SH5 (two failures write `declined`); SH6 (prompt bytes are a function of the ask file only; no host reads); SH7 (the ring keeps 3 entries and at most 16 KiB); SH8 (no ask file, or one past its ttl, means no call); CP5 (the TypeScript banned list equals the contract).
 
 **3.9 Reply intake and outage.** Files: `desktop/src/World/StoryReply.swift` (new; reads the `story` slice through `desktop/src/Store.swift`; strict and fail-closed; the ask id must match; names equal to a stored Slack name are rejected; replies become proposals that pass the gate and are applied to canon); `JebSim/Story/Director.swift` (new; arbitration between Haiku and local, the deadline, outage counting). Tests: R1 (a valid reply creates canon rows); R2 (an unknown or stale ask id is ignored); R3 (malformed or oversize goes to local); R4 (a name collision rejects the name and creates no entity); R5 (a missed deadline gives a local beat); R6 (three consecutive failing days set the inspector outage flag); R7 (no user-facing snapshot field changes on failure, compared with a local-only run); R8 (a duplicate reply is applied once).

@@ -30,7 +30,7 @@ What the install sets up:
 
 - The app in `~/Applications`, its code in `~/.jeb`, and `jebctl` in `~/.local/bin`. To type plain `jebctl`, end the install command with `| sh -s -- --add-path` instead of `| sh`; it adds `~/.local/bin` to your PATH for zsh, bash, fish and nushell (`--add-path=zsh,fish` picks the shells; uninstalling takes it out again).
 - Three login items: the app, a watchdog that brings it back if it stops, and an updater that checks GitHub for new releases.
-- The Jeb plugin in Claude Code. It can make up to 9 Haiku calls a day on your account; see [Cost and privacy](#cost-and-privacy) to turn them off.
+- The Jeb plugin in Claude Code. It can make up to 12 Haiku calls a day on your account; see [Cost and privacy](#cost-and-privacy) to turn them off.
 
 To check the download yourself first, see [Installing by hand](docs/install-and-updates.md#installing-by-hand).
 
@@ -123,7 +123,7 @@ No. No work names, paths or text ever leave a session; see [Cost and privacy](#c
 In three ways:
 
 - **It watches your sessions.** Jeb is a Claude Code plugin. As you work, it notices what your sessions are up to (prompts going in, tools running, turns finishing, helpers starting) and keeps a few rough numbers about it on your Mac. The farm grows from those.
-- **It asks Haiku for surprises.** With Creative drops on, it asks Haiku for up to 9 small things a day, such as a happening, a saying or a place for a project. For a surprise, Haiku is told the date, the season, a few farm counts and what it came up with before. For a project's place, it's told only the rough kind of work, such as "testing: high" or "docs: low". It never sees names, paths, prompts or code. The calls go through Claude Code's plugin interface inside your running session; Jeb never starts `claude` itself.
+- **It asks Haiku for surprises.** With Creative drops on, it asks Haiku for up to 12 small things a day, such as a happening, a saying, a place for a project or a bit of the ongoing story. For a surprise, Haiku is told the date, the season, a few farm counts and what it came up with before. For a project's place, it's told only the rough kind of work, such as "testing: high" or "docs: low". For the story (up to 3 a day, during your working hours), it's told the story so far and a few anonymous "currents", such as "a busy stretch" or "a quiet one", each with a strength. It never sees names, paths, prompts, code or anything from Slack. The calls go through Claude Code's plugin interface inside your running session; Jeb never starts `claude` itself.
 - **It reads Slack only when you turn on Load Slack names, and never writes.** The first time you open **Features > Slack > Whitelist…** (or tick **Features > Slack > Load names**, or the Load names switch in that window) in the menu bar, Jeb asks "Load Slack names?" once; "Not now" leaves it off and nothing is read. With it on, Jeb's plugin reads your Slack channel list through Claude Code's own Slack connector when Jeb starts, when a Claude Code session starts and when you open the Slack Whitelist, and searches Slack for what you type in the window's People or "Search all of Slack" box, so you can pick by name. It does not read the results of the Slack lookups Claude makes for itself. It runs only in an open Claude Code session: a search takes a few seconds while the window is open, a background load up to about 30 seconds if Claude is idle, and one session does the lookups when several are open. Jeb never posts, reacts or changes anything in Slack, and what the lookups return is never shown to Claude. The names travel from the plugin to the app sealed and are held in memory only, and are loaded again each time, so people who leave Slack drop off. Only the channels and people you pick are saved on your Mac, and a picked name stays saved after you unpick it. Turn it off any time in **Features > Slack > Load names**, or in the whitelist window; Add by ID still works with it off.
 
 ### Do I need an API key?
@@ -156,7 +156,9 @@ That removes the app and its login items, takes Jeb out of Claude Code and delet
 
 ## Cost and privacy
 
-With **Creative drops** on (the default), the plugin calls Haiku at most 9 times a day, on your own Claude account: up to 6 for the weekday surprises and up to 3 to make places for your projects. If Haiku isn't available or the day's calls are used up, Jeb writes the surprises himself.
+With **Creative drops** on (the default), the plugin calls Haiku at most 12 times a day, on your own Claude account: up to 6 for the weekday surprises, up to 3 to make places for your projects and up to 3 for the story. If Haiku isn't available or the day's calls are used up, Jeb writes the surprises and the story himself.
+
+The story calls happen only during working hours (8 am to 5 pm on weekdays by default). Each one sends a small private file that holds the story so far (the folk and happenings Haiku itself made up) and a handful of anonymous currents, pools of activity such as "busy" or "quiet" with a strength and no source. It holds no names of people or channels, no paths, no prompts, no code and nothing from Slack. If Haiku is slow or unavailable, Jeb carries the story on by himself and shows no error.
 
 To make no Haiku calls at all, switch Creative drops off, either way:
 

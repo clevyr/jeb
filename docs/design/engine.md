@@ -2,7 +2,7 @@
 
 Status: Built. Written in chunk 2.0 of the simulation split (PR 2) as the target shape, and updated in chunk 2.10 to what was built. Chunk numbers say where each piece arrived. The plan, chunk by chunk, is in `docs/design/story-engine.md` section 6.
 
-Date: 2026-12-11, updated 2026-12-14.
+Date: 2026-12-11, updated 2026-12-14. Section 13 and the limit constants in section 7 added 2026-12-15 (chunk 3.0): they describe PR 3 and are planned, not built.
 
 Terms are defined in [glossary.md](glossary.md). Paths are relative to the repository root. Files marked **(new, PR 3)** do not exist yet.
 
@@ -127,6 +127,36 @@ All three are configuration constants. None caps what a director may invent. The
 
 There is no cap on beats per day. Pacing comes from the on-stage density constant.
 
+**Limit constants (planned, PR 3).** None of these exists yet. They arrive in chunks 3.2 to 3.12. Values marked placeholder are not fixed by the design and are tuned later; the rest are settled in `docs/design/story-engine.md` section 4.
+
+| Name | Value | Layer | Where it lives |
+|---|---|---|---|
+| Ask byte budget | 6144 bytes | Spotlight | `JebSim/Config/Limits.swift` (planned) |
+| Spotlight cast | about 12 entities (placeholder) | Spotlight | `JebSim/Config/Limits.swift` (planned) |
+| Spotlight currents | 8 | Spotlight | `JebSim/Config/Limits.swift` (planned) |
+| `ASKS_PER_DAY` | 3, retries included | Spotlight (cadence) | `JebSim/Config/Limits.swift` (planned) |
+| Event asks per day | at most 2 | Spotlight (cadence) | `JebSim/Config/Limits.swift` (planned) |
+| Event ask debounce | 10 minutes | Spotlight (cadence) | `JebSim/Config/Limits.swift` (planned) |
+| Ask deadline | 15 minutes, then local | Spotlight (cadence) | `JebSim/Config/Limits.swift` (planned) |
+| Ask time to live | 1800 seconds | Spotlight | `JebSim/Config/Limits.swift` (planned) |
+| Reply ring | 3 replies, 16 KiB at most | Spotlight | `JebSim/Config/Limits.swift` (planned) |
+| Interpretations kept | 14 days | Population | `JebSim/Config/Limits.swift` (planned) |
+| Story log kept | 200 entries | Population | `JebSim/Config/Limits.swift` (planned) |
+| Asks kept | 30 days | Population | `JebSim/Config/Limits.swift` (planned) |
+| Gone to archive | 90 days | Population | `JebSim/Config/Limits.swift` (planned) |
+| Database soft warning | 50 MB | Population | `JebSim/Config/Limits.swift` (planned) |
+| Non-anchor fade | 3 days | Population | `JebSim/Config/Limits.swift` (planned) |
+| Anchor presence | 2 or more days | Population | `JebSim/Config/Limits.swift` (planned) |
+| Catch-up gap | 4 hours or more, at most 3 beats; over 7 days, one summary beat | Population | `JebSim/Config/Limits.swift` (planned) |
+| Full line | 140 characters | Spotlight (text) | `JebSim/Config/Limits.swift` (planned) |
+| Short line | 48 characters | Spotlight (text) | `JebSim/Config/Limits.swift` (planned) |
+| Interpretation gist | 48 characters | Spotlight (text) | `JebSim/Config/Limits.swift` (planned) |
+| On-stage density cap | TBD (placeholder) | On-stage | Style bible, `JebSim/Data/StyleBible.swift` (planned) |
+| Population cap on entities | none | Population | Not capped; only archiving bounds storage |
+| Working hours | 8 to 17 on weekdays (slots at 11:00 and 14:00) | Cadence | `Defaults.swift` key (planned) |
+
+The population layer bounds storage only, so its rows are retention windows, not limits on what a director may invent.
+
 ## 8. One world per Mac
 
 There is one world per Mac (`world.db`, its API and its backups), with no sync between Macs. "New world..." (PR 3) resets story state but keeps Jeb, Blue and the farm. Export and import may come later.
@@ -225,7 +255,47 @@ The farm economy (crops, coins, unlocks earned) is computed by the mod in TypeSc
 
 Moving economy authority from the mod to the app is a separate, later decision and pull request, made once the registry has proven itself.
 
-## 13. Outlook
+## 13. Story engine (planned, PR 3)
 
-- **PR 3, story engine.** Adds signals, currents, canon, the admission gate (StoryGate), the local and Haiku directors, cadence, the privacy boundary for the ask, catch-up chapters and dev tools (record, replay, inspector). All of it lands inside JebSim as new systems and data, plus migration 5 in `world.db`. See `docs/design/story-engine.md` section 7.
+Nothing in this section is built. It describes how the story engine will sit on JebSim. The full design is `docs/design/story-engine.md`; the ask and reply contract and the world tables are in `docs/design/connectors.md` (section 3.13, "Migration 5", and section 3.19).
+
+The story engine adds no new layer. It adds systems and data inside JebSim, one new app adapter and one new transport in the mod. The flow:
+
+```
+world store (anonymous kinds and counts)  +  player events
+        |
+        v
+   Signals        anonymous, transient facts; never stored
+        |
+        v
+   Currents       fading pools with a kind and strength 0 to 1
+        |
+        v
+   Directors      local director (StoryLocal, in JebSim)
+                  Haiku director (through the mod, reply read back by the app)
+        |   both only propose
+        v
+   StoryGate      the one admission check, for every origin
+        |
+        v
+   Canon          entities, beats, log, thread, interpretations, plants
+        |
+        v
+   Snapshot       past and present only; Stages pull it as before
+```
+
+- **Signals and currents.** The world adapter (`desktop/src/World/StorySignals.swift`, planned) reads only anonymous kinds and counts and hands JebSim signals. Currents pool signals and fade deterministically with per-kind half-lives. A current keeps a per-source-kind contribution as an enum, so forgetting a source lets its current fade. Currents, not signals, are persisted.
+- **Local director.** `StoryLocal` works from currents, canon and the gated filler pool, with a novelty penalty and seeded choices. It is the baseline: the story runs the same with Claude Code closed.
+- **Haiku director.** The app writes a small private ask (`story-ask.json`); the mod makes one Haiku call and writes the reply to the `story` store key; the app reads it back. The app never waits: after 15 minutes, or after two failures, or with Creative drops off, the local director takes over without any user-facing message. The privacy boundary is in `docs/design/connectors.md` section 3.19.
+- **StoryGate.** Every proposal from either director, or from an add-on, passes the same rules: live entities, one farewell per leaver, look allowlist (an unknown look is dropped), text fit through the Stage's TextFit, no teaser that names an entity or a time, past or present only, the content denylist, and the on-stage density cap from the style bible. The gate is origin-blind.
+- **Spotlight.** The part of the world sent in an ask: a relevance-ranked cast (about 12), the top 8 currents, recent canon and do-not-repeat gists, trimmed deterministically to the 6144-byte budget.
+- **Catch-up.** On launch or wake after a gap of 4 hours or more, the local director runs headless over the gap on a fast-forwarded `sim` lane and produces one past-only chapter of at most 3 beats. A gap over 7 days gives one summary beat. It uses the same code path as the normal local director.
+- **Add-ons.** A `StoryPlugin` is a proposal source that is not core. It has no API to the ask and never calls Haiku. Disabling one makes only its entities dormant.
+- **Determinism.** The rules in section 3 still hold: the new JebSim files take clock, seed and config by injection, and the F2 lint covers them.
+
+Planned file map additions (all **new, PR 3**): `JebSim/Story/Signals.swift`, `Currents.swift`, `Canon.swift`, `Plants.swift`, `Novelty.swift`, `StoryText.swift`, `StoryGate.swift`, `StoryLocal.swift`, `Spotlight.swift`, `Cadence.swift`, `CatchUp.swift`, `Director.swift`, `StoryPlugin.swift`; `JebSim/Config/Limits.swift`; `JebSim/Data/StyleBible.swift`; and in the app `desktop/src/World/StoryStore.swift`, `StoryAsk.swift`, `StoryReply.swift`, `StorySignals.swift`.
+
+## 14. Outlook
+
+- **PR 3, story engine.** Described in section 13. Adds signals, currents, canon, the admission gate (StoryGate), the local and Haiku directors, cadence, the privacy boundary for the ask, catch-up chapters and dev tools (record, replay, inspector). All of it lands inside JebSim as new systems and data, plus migration 5 in `world.db`. See `docs/design/story-engine.md` section 7.
 - **PR 6, World Studio.** A new ValleyStage with regions as runtime data, a style bible version 2 with a checker, per-region motion budgets and seeded render goldens. It has its own design document first. RoadStage stays as the fallback.

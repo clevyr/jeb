@@ -429,6 +429,12 @@ and the same pinned line. Only `art/src/build.py` leaves. Whether `hooks/pixel-a
 
 Locked tests (`runner:149`) are unchanged: `guard.test.tsx`, `perf.test.tsx`, `lore.test.tsx`, `drops.test.tsx`.
 
+**Planned additions in PR 3 (story engine). Not built.** Chunk 3.0 only records them; the edits happen in the chunks named. Source: `docs/design/story-engine.md` section 7.
+
+- **New pinned files (chunk 3.15).** `hooks/story.ts` (the story prompt and parser), `tests/fixtures/story-contract.ts` (the canonical ask and reply bytes and the banned-word list; a skeleton exists from chunk 3.0) and `tests/story.test.tsx` join `PINNED_FILES` in `creative/src/Config.swift`. `tests/story.test.tsx` also joins the locked tests, so the builder cannot edit the test that checks the privacy boundary. Without this a builder could change what the story prompt sends to Haiku.
+- **`hooks/signals.ts` (already pinned).** It gains `askHaikuStory`, the same shape as `askHaikuArea`, in chunk 3.8. This is a maintainer edit, not a builder edit. The locked `tests/drops.test.tsx` (the signals exports) and `tests/guard.test.tsx` (the guard export list) are updated by the maintainer in the same change. Risk R5: without these edits chunk 3.8 is blocked, so they are scheduled at the start of PR 3.
+- **Brief and tests.** `creative/brief.md` lists the new pinned files (chunk 3.15). `creative/tests/run.sh` gets a hostile case in which editing `story.ts` is rejected.
+
 ### 4.3 Brief edits (`brief.md`)
 
 Rule 7 (`brief:43`), before:
