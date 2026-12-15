@@ -338,7 +338,7 @@ Daily backups are deliberately not in this PR. They change `world.db` on-disk be
 
 Harnesses: JT extended; world-test (`desktop/tests/world-test.swift`, golden `world-golden.txt`); a new mod test `mod/tests/story.test.tsx` (not locked); a new contract fixture `mod/tests/fixtures/story-contract.ts` holding canonical ask bytes, reply bytes and the banned-word list, read by JT, world-test and story.test.tsx (the same pattern as `mod/tests/fixtures/world-view-contract.ts`); a new golden `desktop/tests/story-golden.txt`; a new golden scenario directory `desktop/tests/golden/runtime/story-beats/`.
 
-Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.8 and 3.9 in parallel, 3.10 to 3.15, then 3.16 last.
+Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.8 and 3.9 in parallel, 3.10, then 3.14 (the dev inspector and time skip, moved up so the manual test stop after 3.10 does not wait through real working hours; owner ruling 2026-12-15), then 3.11 to 3.13 and 3.15, then 3.16 last.
 
 **3.0 Docs and contract first.** Files: `docs/design/engine.md` (story section and limit constants table); `docs/design/connectors.md` (migration 5 section and a new "Story director" section: ask and reply contract, privacy boundary, cadence, outage); `README.md` (Haiku calls per day 9 to 12); `creative/DESIGN.md`; `docs/design/glossary.md`; the contract fixture skeleton. Tests: none.
 

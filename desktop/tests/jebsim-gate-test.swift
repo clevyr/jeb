@@ -1,0 +1,189 @@
+// Chunk 3.5 tests (StoryText, StoryGate, StyleBible), compiled with jebsim-test.swift by run-jebsim-test.sh. main.swift calls runGateTests.
+import Foundation
+import JebSim
+
+func runGateTests(_ check: (String, Bool) -> Void) {
+    // G-T1: the text sanitizer's vectors
+    let good = "Orrin waves Jeb down to talk about the honey run."
+    check("G-T1 a plain sentence passes", StoryText.check(good, max: 140) == nil)
+    check("G-T1 sentence periods and commas pass", StoryText.check("A cart stopped by the road. Then it left, slowly!", max: 140) == nil)
+    check("G-T1 empty", StoryText.check("", max: 140) == .empty)
+    check("G-T1 blank is empty", StoryText.check("   ", max: 140) == .empty)
+    check("G-T1 too long", StoryText.check(String(repeating: "a", count: 141), max: 140) == .tooLong)
+    check("G-T1 exactly the max passes", StoryText.check(String(repeating: "a", count: 140), max: 140) == nil)
+    for c in ["@", "#", "`", "<", ">", "{", "}", "\"", "\\"] {
+        check("G-T1 excluded character \(c) is a charset fault", StoryText.check("a \(c) b", max: 140) == .charset)
+    }
+    check("G-T1 a non-ASCII character", StoryText.check("caf\u{e9} on the road", max: 140) == .charset)
+    check("G-T1 an emoji", StoryText.check("hello \u{1F600}", max: 140) == .charset)
+    check("G-T1 a control character", StoryText.check("a\tb", max: 140) == .charset)
+    check("G-T1 a newline", StoryText.check("a\nb", max: 140) == .charset)
+    check("G-T1 ://", StoryText.check("see http://x", max: 140) == .url)
+    check("G-T1 www.", StoryText.check("try WWW.thing", max: 140) == .url)
+    check("G-T1 a dotted name", StoryText.check("he sells at foo.com now", max: 140) == .url)
+    check("G-T1 a dotted name with a hyphen", StoryText.check("my-shop.org", max: 140) == .url)
+    check("G-T1 a period then a space is not a URL", StoryText.check("down the road. Then he left", max: 140) == nil)
+    check("G-T1 an ellipsis is not a URL", StoryText.check("Wait...what", max: 140) == nil)
+    check("G-T1 a one-letter tail is not a URL", StoryText.check("v1.5 or a.b", max: 140) == nil)
+    check("G-T1 a banned word", StoryText.check("he had a Beer", max: 140) == .banned("beer"))
+    check("G-T1 a banned word with a suffix", StoryText.check("the dogs were fighting", max: 140) == .banned("fight"))
+    check("G-T1 a banned word at the end of a sentence", StoryText.check("What the hell.", max: 140) == .banned("hell"))
+    check("G-T1 a banned word inside another word passes", StoryText.check("a shell and a hello and a class", max: 140) == nil)
+    check("G-T1 timeWords is fixed", StoryText.timeWords == ["today", "tonight", "tomorrow", "yesterday", "soon", "later", "next", "someday", "morning", "afternoon", "evening", "night", "week", "weekend", "month", "year", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"])
+    check("G-T1 futureWords is fixed", StoryText.futureWords == ["will", "gonna", "shall", "going to", "about to", "tomorrow", "tonight", "soon", "later", "next", "someday"])
+    check("G-T1 timeWord finds a whole word, any case", StoryText.timeWord(in: "Come back TOMORROW, Jeb") == "tomorrow")
+    check("G-T1 timeWord ignores a word that only contains one", StoryText.timeWord(in: "a nighttime nextdoor") == nil)
+    check("G-T1 futureWord finds a phrase", StoryText.futureWord(in: "He is going to sell it") == "going to")
+    check("G-T1 futureWord finds 'll", StoryText.futureWord(in: "I'll be back") == "'ll")
+    check("G-T1 futureWord leaves the past alone", StoryText.futureWord(in: "He sold the jar and was going home") == nil)
+
+    // G-T2: the Swift banned list equals the contract fixture's list
+    if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"],
+       let ts = try? String(contentsOfFile: repo + "/mod/tests/fixtures/story-contract.ts", encoding: .utf8),
+       let start = ts.range(of: "export const STORY_BANNED = ["),
+       let end = ts.range(of: "]", range: start.upperBound..<ts.endIndex) {
+        var words: [String] = []
+        var cur: String?
+        for ch in ts[start.upperBound..<end.lowerBound] {
+            if ch == "'" { if let w = cur { words.append(w); cur = nil } else { cur = "" } }
+            else if cur != nil { cur!.append(ch) }
+        }
+        check("G-T2 the Swift banned list equals STORY_BANNED in the contract fixture, in order", !words.isEmpty && words == StoryText.banned)
+    } else {
+        check("G-T2 the contract fixture is readable (JEBSIM_REPO)", false)
+    }
+
+    // The gate's seams
+    let t0 = Date(timeIntervalSince1970: 1_780_000_000)
+    let fit = Fit30()
+    let live = ["e1": "Orrin", "e2": "Mabel", "e3": "Wick"]
+    func ctx(leaving: Set<String> = [], booked: [(cue: Cue, at: Date, duration: TimeInterval)] = [], live l: [String: String]? = nil) -> GateContext {
+        GateContext(now: t0, live: l ?? live, leaving: leaving, fit: fit, booked: booked)
+    }
+    func beat(_ id: String, _ kind: BeatKind = .meet, who: [String] = ["e1"], cue: Cue = .road, at: Double = 0, duration: Double = 60,
+              line: String = "Orrin waves Jeb down to talk about the honey run.", short: String = "Honey run, Jeb?", look: String? = nil,
+              origin: ProposalOrigin = .haiku) -> BeatProposal {
+        BeatProposal(id: id, kind: kind, who: who, cue: cue, at: t0.addingTimeInterval(at), duration: duration, line: line, short: short, look: look, crowd: 0, origin: origin)
+    }
+    func why(_ r: GateResult, _ id: String) -> GateWhy? { r.rejected.first { $0.id == id }?.why }
+
+    let ok = StoryGate.admit([beat("a")], ctx())
+    check("G-G0 a clean beat is admitted", ok == GateResult(admitted: ["a"], rejected: [], droppedLooks: []))
+
+    // G-G1: the cue is free
+    let g1 = StoryGate.admit([beat("a"), beat("b", at: 30), beat("c", cue: .arrive, at: 30), beat("d", at: 60)], ctx())
+    check("G-G1 an overlapping beat on the same cue is rejected, another cue and a later start are free", g1.admitted == ["a", "c", "d"] && why(g1, "b") == .cueBusy)
+    let g1b = StoryGate.admit([beat("a", at: 10)], ctx(booked: [(cue: .road, at: t0, duration: 60)]))
+    check("G-G1 a booked beat holds its cue", why(g1b, "a") == .cueBusy)
+
+    // G-G2: every who is live
+    let g2 = StoryGate.admit([beat("a", who: ["e1", "e9"]), beat("b", who: ["e2"], cue: .arrive)], ctx())
+    check("G-G2 an unknown who is rejected, a live one admitted", g2.admitted == ["b"] && why(g2, "a") == .notLive("e9"))
+
+    // G-G3: exactly one farewell per leaver
+    let g3 = StoryGate.admit([beat("a", .farewell, who: ["e1"]), beat("b", .farewell, who: ["e1"], cue: .arrive), beat("c", .farewell, who: ["e2"], at: 100)], ctx(leaving: ["e1"]))
+    check("G-G3 a second farewell for the same leaver is rejected", g3.admitted == ["a"] && why(g3, "b") == .secondFarewell("e1"))
+    check("G-G3 a farewell for someone not leaving is rejected", why(g3, "c") == .notLeaving("e2"))
+    let g3b = StoryGate.admit([beat("a", .meet, who: ["e1"])], ctx(leaving: ["e1"]))
+    check("G-G3 a leaver with no farewell is not the gate's concern", g3b.admitted == ["a"])
+
+    // G-G4: an unknown look is dropped, the beat stays
+    let g4 = StoryGate.admit([beat("a", look: "hen"), beat("b", cue: .arrive, look: "unicorn"), beat("c", at: 100, look: nil)], ctx())
+    check("G-G4 an unknown look is dropped and listed, the beat is admitted", g4.admitted == ["a", "b", "c"] && g4.droppedLooks == ["b"] && g4.rejected.isEmpty)
+
+    // G-G5: text fits
+    let g5 = StoryGate.admit([
+        beat("a", short: "aaaaaaaaaaaaaaa bbbbbbbbbbbbbbb ccccccccccccccc"),
+        beat("b", cue: .arrive, short: "A" + String(repeating: "b", count: 48)),
+        beat("c", at: 100, line: String(repeating: "word ", count: 29)),
+        beat("d", cue: .arrive, at: 100, line: "He sells at foo.com"),
+        beat("e", at: 200, short: ""),
+        beat("f", cue: .arrive, at: 200, short: "Orrin said hello to everyone twice today"),
+        beat("g", at: 300, short: String(repeating: "x", count: 40)),
+        beat("h", cue: .arrive, at: 300, short: "Orrin  waves"),
+    ], ctx())
+    check("G-G5 a single word longer than a bubble line is rejected", why(g5, "g") == .shortWontFit)
+    check("G-G5 a short over 48 is rejected", why(g5, "b") == .shortText(.tooLong))
+    check("G-G5 a line over 140 is rejected", why(g5, "c") == .lineText(.tooLong))
+    check("G-G5 a URL in a line is rejected", why(g5, "d") == .lineText(.url))
+    check("G-G5 an empty short is rejected", why(g5, "e") == .shortText(.empty))
+    check("G-G5 a short that wraps cleanly in two lines is admitted", g5.admitted.contains("f") && g5.admitted.contains("h"))
+    check("G-G5 a 47 character short that needs three bubble lines is rejected", why(g5, "a") == .shortWontFit)
+
+    // G-G6: a teaser names no live entity and has no time word
+    let teaser = { (id: String, line: String, short: String, cue: Cue, at: Double) in beat(id, .teaser, who: [], cue: cue, at: at, line: line, short: short) }
+    let g6 = StoryGate.admit([
+        teaser("a", "Something stirs beyond the ridge.", "Odd stirring", .road, 0),
+        teaser("b", "Something about mabel stirs.", "Odd stirring", .arrive, 0),
+        teaser("c", "A cart rolls in at night.", "Odd stirring", .road, 100),
+        teaser("d", "Something stirs beyond the ridge.", "Odd stirring", .arrive, 100),
+    ], ctx())
+    check("G-G6 a vague teaser is admitted", g6.admitted.contains("a") && g6.admitted.contains("d"))
+    check("G-G6 a teaser naming a live entity, any case, is rejected", why(g6, "b") == .teaserNamesEntity("Mabel"))
+    check("G-G6 a teaser with a time word is rejected", why(g6, "c") == .teaserTimeWord("night"))
+    let g6b = StoryGate.admit([beat("a", .meet, line: "Orrin waves, and Mabel nods. Come back tomorrow.", short: "Hi, Mabel")], ctx())
+    check("G-G6 a non-teaser may name entities and time words (the future rule still applies)", why(g6b, "a") == .futureTense("tomorrow"))
+    let g6c = StoryGate.admit([beat("a", .moment, who: ["e1"], line: "Orrin waved at Mabel this morning.", short: "Morning, Mabel")], ctx())
+    check("G-G6 a non-teaser may name entities and time words", g6c.admitted == ["a"])
+
+    // G-G7: past or present only
+    let g7 = StoryGate.admit([
+        beat("a", line: "Orrin will sell honey on the road."),
+        beat("b", cue: .arrive, short: "Honey soon, Jeb"),
+        beat("c", at: 100, line: "Orrin is going to sell honey."),
+        beat("d", cue: .arrive, at: 100, line: "Orrin sold honey, and Jeb waves."),
+        beat("e", at: 200, line: "Orrin said he'll sell honey."),
+    ], ctx())
+    check("G-G7 a future word in the line is rejected", why(g7, "a") == .futureTense("will"))
+    check("G-G7 a future word in the short is rejected", why(g7, "b") == .futureTense("soon"))
+    check("G-G7 a future phrase is rejected", why(g7, "c") == .futureTense("going to"))
+    check("G-G7 past and present are admitted", g7.admitted == ["d"])
+    check("G-G7 a contraction of will is rejected", why(g7, "e") == .futureTense("'ll"))
+
+    // G-G8: the safe-for-work denylist
+    let g8 = StoryGate.admit([beat("a", line: "Orrin brought a bottle of Bourbon."), beat("b", cue: .arrive, short: "Damn fine"), beat("c", at: 100)], ctx())
+    check("G-G8 a banned word in the line is rejected", why(g8, "a") == .banned("bourbon"))
+    check("G-G8 a banned word in the short is rejected", why(g8, "b") == .banned("damn"))
+    check("G-G8 a clean beat is admitted", g8.admitted == ["c"])
+
+    // G-G9: on-stage density
+    check("G-G9 the bible allows two beats on stage", StyleBible.maxOnStage == 2 && StyleBible.version == 1)
+    let g9 = StoryGate.admit([beat("a", cue: .arrive, at: 50)], ctx(booked: [(cue: .road, at: t0, duration: 100), (cue: .road, at: t0, duration: 100)]))
+    check("G-G9 a third overlapping beat is rejected", why(g9, "a") == .crowded)
+    let g9b = StoryGate.admit([beat("a", cue: .arrive, at: 200)], ctx(booked: [(cue: .road, at: t0, duration: 100), (cue: .road, at: t0, duration: 100)]))
+    check("G-G9 the same beat after they end is admitted", g9b.admitted == ["a"])
+    let g9c = StoryGate.admit([beat("a", cue: .arrive, at: 50)], ctx(booked: [(cue: .road, at: t0, duration: 100)]))
+    check("G-G9 a second beat on the other cue is admitted", g9c.admitted == ["a"])
+
+    // G-G10: priority
+    let g10 = StoryGate.admit([
+        beat("t", .teaser, who: [], line: "Something stirs beyond the ridge.", short: "Odd stirring"),
+        beat("s", .setpiece),
+        beat("m", .moment),
+        beat("h", .thread),
+        beat("e", .meet),
+        beat("f", .farewell),
+    ], ctx(leaving: ["e1"]))
+    check("G-G10 the farewell wins the cue", g10.admitted == ["f"] && g10.rejected.map { $0.id } == ["e", "h", "m", "s", "t"])
+    let g10b = StoryGate.admit([beat("r", .return, at: 0), beat("e", .meet, at: 0), beat("h", .thread, at: 0)], ctx())
+    check("G-G10 meet, then return, then thread", g10b.admitted == ["e"] && g10b.rejected.map { $0.id } == ["r", "h"])
+    let g10c = StoryGate.admit([beat("z", at: 0), beat("a", at: 0), beat("y", at: -10)], ctx())
+    check("G-G10 within a kind the earlier start wins, then the id", g10c.admitted == ["y"] && g10c.rejected.map { $0.id } == ["a", "z"])
+    let g10d = StoryGate.admit([beat("z", at: 0), beat("a", at: 0)], ctx())
+    check("G-G10 equal starts break on the id", g10d.admitted == ["a"])
+    let g10e = StoryGate.admit([beat("e", .meet, at: 0), beat("t", .teaser, who: [], cue: .arrive, at: 0, line: "Something stirs beyond the ridge.", short: "Odd stirring"), beat("m", .moment, cue: .arrive, at: 0)], ctx(booked: [(cue: .road, at: t0, duration: 100)]))
+    check("G-G10 a lower-ranked proposal loses the cue to a higher-ranked one: the moment takes it before the teaser", g10e.admitted == ["m"] && why(g10e, "e") == .cueBusy && why(g10e, "t") == .cueBusy)
+
+    // G-G11: origin is never read
+    let batch = { (o: ProposalOrigin) -> GateResult in
+        StoryGate.admit([beat("a", look: "unicorn", origin: o), beat("b", cue: .arrive, line: "Orrin will sell honey.", origin: o), beat("c", who: ["e9"], at: 100, origin: o),
+                         beat("d", .teaser, who: [], cue: .arrive, at: 100, line: "Mabel is near.", short: "Hmm", origin: o)], ctx())
+    }
+    let fromHaiku = batch(.haiku), fromLocal = batch(.local), fromAddon = batch(.addon)
+    let equal: Bool = fromHaiku == fromLocal && fromLocal == fromAddon
+    let shape: Bool = fromHaiku.admitted == ["a"] && fromHaiku.rejected.count == 3
+    check("G-G11 the same proposals from Haiku, local and an add-on give equal results", equal && shape)
+
+    // StyleBible
+    check("G-B1 the look allowlist is the stock figures", StyleBible.looks == ["hand-work", "hand-work-0", "hand-work-1", "hand-work-2", "hand-work-3", "hand-work-4", "hand-work-5", "opal", "cow", "revenuer", "bear", "turkey", "groundhog", "hen", "pup"])
+}
