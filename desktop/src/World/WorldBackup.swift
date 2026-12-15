@@ -1,7 +1,7 @@
 // World store backups and corruption recovery (docs/design/connectors.md, 3.13 "Backups" and "If it corrupts anyway").
 // Foundation + SQLite3 + Compression (Apple's), no new library. Time comes only from the store's injected clock.
 //
-// backup(): VACUUM INTO a temp file, quick_check it, LZMA-compress it to backups/world-<yyyyMMdd>.db.lzma (0600), keep the newest two.
+// backup(): VACUUM INTO a temp file, quick_check it, LZMA-compress it to backups/world-<yyyyMMdd>.db.lzma (0600), keep the newest seven.
 // recover(): called by the store's open sequence with the handle already closed and the lock held. Moves the damaged file aside
 // (only the newest world.db.corrupt-* set is kept), restores the newest backup that decompresses and passes quick_check, or leaves
 // no file so the open creates a fresh one.
@@ -24,7 +24,7 @@ enum WorldRecovery: Equatable {
 }
 
 enum WorldBackupFiles {
-    static let keep = 2
+    static let keep = 7
 
     static func utc(_ date: Date, _ format: String) -> String {
         let f = DateFormatter()
@@ -126,41 +126,43 @@ enum WorldBackupFiles {
 }
 
 extension WorldStore {
-    /// Writes a checked, compressed copy of the world to backups/world-<yyyyMMdd>.db.lzma and prunes to the newest two.
+    /// Writes a checked, compressed copy of the world to backups/world-<yyyyMMdd>.db.lzma and prunes to the newest seven.
     /// Runs on the store's queue. Rejected when the store is closed or read-only.
-    func backup() -> WorldBackupResult {
-        queue.sync {
-            guard let db else { return .failed(reason: "world store is closed") }
-            guard writable else { return .failed(reason: "world store is read-only") }
-            let fm = FileManager.default
-            let stamp = WorldBackupFiles.utc(now(), "yyyyMMdd")
-            let name = "world-\(stamp).db.lzma"
-            let dir = WorldBackupFiles.backupsDir(home)
-            let rawTmp = dir + "/world-\(stamp).db.tmp"
-            let packedTmp = dir + "/" + name + ".tmp"
-            defer { WorldBackupFiles.remove(rawTmp); WorldBackupFiles.remove(packedTmp) }
-            do {
-                try WorldBackupFiles.ensureBackupsDir(home)
-                // Orphans from a crashed earlier day: only the two temp patterns, never a finished .db.lzma
-                for f in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where f.hasPrefix("world-") && (f.hasSuffix(".db.tmp") || f.hasSuffix(".db.lzma.tmp")) {
-                    WorldBackupFiles.remove(dir + "/" + f)
-                }
-                WorldBackupFiles.remove(rawTmp)            // VACUUM INTO needs a target that does not exist
-                try db.exec("VACUUM INTO ?", [.text(rawTmp)])
-                let check = WorldBackupFiles.quickCheck(rawTmp)
-                guard check == "ok" else { return .failed(reason: "backup copy failed its check: \(check ?? "unreadable")") }
-                guard let raw = fm.contents(atPath: rawTmp) else { return .failed(reason: "cannot read the backup copy") }
-                let packed = try (raw as NSData).compressed(using: .lzma) as Data
-                guard fm.createFile(atPath: packedTmp, contents: packed, attributes: [.posixPermissions: 0o600]) else {
-                    return .failed(reason: "cannot write the backup")
-                }
-                chmod(packedTmp, 0o600)
-                guard rename(packedTmp, dir + "/" + name) == 0 else { return .failed(reason: "cannot move the backup into place") }
-                for old in WorldBackupFiles.list(home).dropFirst(WorldBackupFiles.keep) { WorldBackupFiles.remove(dir + "/" + old) }
-                return .done(file: name)
-            } catch {
-                return .failed(reason: (error as? WorldError)?.message ?? "\(error)")
+    func backup() -> WorldBackupResult { queue.sync { backupLocked() } }
+
+    /// The body of `backup()`. Callable only from code already on the store's queue (the open sequence takes one before a migration;
+    /// calling `backup()` there would deadlock).
+    func backupLocked() -> WorldBackupResult {
+        guard let db else { return .failed(reason: "world store is closed") }
+        guard writable else { return .failed(reason: "world store is read-only") }
+        let fm = FileManager.default
+        let stamp = WorldBackupFiles.utc(now(), "yyyyMMdd")
+        let name = "world-\(stamp).db.lzma"
+        let dir = WorldBackupFiles.backupsDir(home)
+        let rawTmp = dir + "/world-\(stamp).db.tmp"
+        let packedTmp = dir + "/" + name + ".tmp"
+        defer { WorldBackupFiles.remove(rawTmp); WorldBackupFiles.remove(packedTmp) }
+        do {
+            try WorldBackupFiles.ensureBackupsDir(home)
+            // Orphans from a crashed earlier day: only the two temp patterns, never a finished .db.lzma
+            for f in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where f.hasPrefix("world-") && (f.hasSuffix(".db.tmp") || f.hasSuffix(".db.lzma.tmp")) {
+                WorldBackupFiles.remove(dir + "/" + f)
             }
+            WorldBackupFiles.remove(rawTmp)            // VACUUM INTO needs a target that does not exist
+            try db.exec("VACUUM INTO ?", [.text(rawTmp)])
+            let check = WorldBackupFiles.quickCheck(rawTmp)
+            guard check == "ok" else { return .failed(reason: "backup copy failed its check: \(check ?? "unreadable")") }
+            guard let raw = fm.contents(atPath: rawTmp) else { return .failed(reason: "cannot read the backup copy") }
+            let packed = try (raw as NSData).compressed(using: .lzma) as Data
+            guard fm.createFile(atPath: packedTmp, contents: packed, attributes: [.posixPermissions: 0o600]) else {
+                return .failed(reason: "cannot write the backup")
+            }
+            chmod(packedTmp, 0o600)
+            guard rename(packedTmp, dir + "/" + name) == 0 else { return .failed(reason: "cannot move the backup into place") }
+            for old in WorldBackupFiles.list(home).dropFirst(WorldBackupFiles.keep) { WorldBackupFiles.remove(dir + "/" + old) }
+            return .done(file: name)
+        } catch {
+            return .failed(reason: (error as? WorldError)?.message ?? "\(error)")
         }
     }
 }

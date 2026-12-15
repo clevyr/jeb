@@ -342,15 +342,17 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
 
 **3.0 Docs and contract first.** Files: `docs/design/engine.md` (story section and limit constants table); `docs/design/connectors.md` (migration 5 section and a new "Story director" section: ask and reply contract, privacy boundary, cadence, outage); `README.md` (Haiku calls per day 9 to 12); `creative/DESIGN.md`; `docs/design/glossary.md`; the contract fixture skeleton. Tests: none.
 
-**3.1 Backups and world lifecycle.**
+**3.1 Backups and uninstall world deletion.** Built.
 
-- Files: `desktop/src/World/World.swift` (backup every day instead of every 7; a backup before any migration, which is new behaviour); `desktop/src/World/WorldBackup.swift` (keep 7 instead of 2); `World.newWorld()` (backs up, then in one transaction empties the story tables and bumps `story_meta.world_epoch`; keeps Slack names, facts, connectors, job state; Jeb, Blue and the farm live in the mod store and are untouched); a menu item in `desktop/src/StatusMenu.swift`; uninstall in `desktop/cli/Install.swift` asks keep or delete (default keep; non-interactive keeps; delete covers `world.db` with its journal files, backups, `story-ask.json` and the `story` key); help text in `desktop/cli/Commands.swift`.
+- Files: `desktop/src/World/World.swift` (backup every day instead of every 7); `desktop/src/World/WorldBackup.swift` (keep 7 instead of 2; `backupLocked()` is the store-queue body of `backup()`); `desktop/src/World/WorldStore.swift` (the open sequence takes a backup right after the migration marker is written and before the first migration, for an existing world only; a failure is logged and the migration runs anyway); `desktop/cli/Install.swift` and `desktop/cli/Commands.swift` (new `uninstall --delete-world` flag).
+- Uninstall: `--delete-world` removes `world.db`, `world.db-wal`, `world.db-shm`, any `world.db.corrupt-*`, `world-status.json`, `world-migrating`, `world.lock` and the `backups` folder from `JEB_HOME`. There is no prompt. The default keeps the world and prints "kept Jeb's world; --delete-world removes it". `--purge` is unchanged and already covers these files.
 - Tests:
-  - W-B1 (world-test): a backup is due after 1 day. Observes the boolean.
-  - W-B2: with 9 dated backups, 7 remain. Observes the directory listing in the golden.
-  - W-B3: a migration triggers a backup first. Observes a backup file carrying the pre-migration version.
-  - W-N1: New world. Observes database rows (story tables empty, others intact), the backup file and the epoch increment.
-  - U1 to U3: goldens under `desktop/tests/golden/runtime/uninstall/` for keep (files remain), delete (files gone) and non-interactive default (keep).
+  - W-B1 (world-test): a backup is due when none exists and after 1 day, not on the same day. Observes the boolean.
+  - W-B2: with 9 dated backups, the 7 newest remain; a same-day backup replaces rather than adds. Observes the directory listing in the golden.
+  - W-B3a: reopening an older database with the full migration list first writes a backup carrying the old `user_version` and rows, and the live file reaches the current version. Observes the backup file and the log.
+  - W-B3b: when the backup cannot be written (`backups` is a regular file), the open still reaches ready and the failure is logged. Observes the outcome, `user_version` and the log.
+  - W-B3c: a fresh home takes no backup. Observes the directory.
+  - U1 to U3: goldens under `desktop/tests/golden/runtime/uninstall/` for keep (the kept note), `--delete-world` (a delete line per world file) and `--delete-world --purge` (purge lines only), all dry runs.
 
 **3.2 Migration 5 and the world story API.**
 
@@ -370,7 +372,8 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
   - `story_want`: wanted-art list.
   - `entity_archive`: archived summaries.
   - The text charset rule (printable ASCII without `@#` backtick `<>{}"\`, no URLs, no banned words) is enforced in Swift, not SQL.
-- Tests (world-test, rows in `world-golden.txt`): W-M5 (4 to 5 on a fixture: table list, old tables gone, rows copied); W-M5b (CHECKs reject a bad role, name or kind: observes the error); W-E1 (name and trait write-once: the trigger aborts); W-E2 (unique ignoring case); W-E3 (state transitions); W-E4 (`entity_current` round trip); W-E5 (one open thread); W-E6 (interpretation and plant inserts); W-E7 (a database newer than version 4 is left alone).
+- `World.newWorld()` (chunk 3.2, last item): backs up, then in one transaction empties the story tables and bumps `story_meta.world_epoch`; keeps Slack names, facts, connectors and job state. Jeb, Blue and the farm live in the mod store and are untouched. A "New world..." item in `desktop/src/StatusMenu.swift` calls it. It sits last in 3.2 because the story tables and `story_meta` exist only after migration 5 (owner ruling 2026-12-15).
+- Tests (world-test, rows in `world-golden.txt`): W-M5 (4 to 5 on a fixture: table list, old tables gone, rows copied); W-M5b (CHECKs reject a bad role, name or kind: observes the error); W-E1 (name and trait write-once: the trigger aborts); W-E2 (unique ignoring case); W-E3 (state transitions); W-E4 (`entity_current` round trip); W-E5 (one open thread); W-E6 (interpretation and plant inserts); W-E7 (a database newer than version 4 is left alone); W-N1 (New world: observes database rows with the story tables empty and the others intact, the backup file and the epoch increment).
 
 **3.3 Signals and currents.**
 
@@ -419,6 +422,7 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 **3.8 Mod side.**
 
 - Files: `mod/hooks/story.ts` (new; versioned prompt sections Showrunner and Continuity; the prompt is the ask JSON verbatim plus rules: theme seeds and does not limit, safe for work, homage only, no lyrics, surprise; strict parse and validate; banned words; token cap 900; reply fields: summary, newcomers (no fixed count; role, kind, trait and look, never a name; the app names them with the generator), beats 1 to 4, departs, thread, interpretations, plants, wants); `mod/hooks/signals.ts` (a story ask through `askModel` with the default model, one retry with a reason token; `askModel` and the lock updates landed at the start of PR 3); `mod/hooks/register.tsx` (read `story-ask.json` through `readAppFile` and the path helper in `mod/hooks/flags.ts`; reserve from the story budget under the Creative drops switch; write the `story` store key as a ring of 3, 16 KiB at most; write `declined` after two failures); `mod/hooks/flags.ts` (the ask path). The locked tests for the signals exports (`drops.test.tsx`) and the guard export list (`guard.test.tsx`) are updated by the maintainer.
+- Uninstall: when this chunk creates `story-ask.json` and the mod store `story` key, `jebctl uninstall --delete-world` is extended to remove them too (deferred from 3.1 by owner ruling).
 - Tests (`story.test.tsx`): ST1 to ST5 (parse and validate vectors from the contract, including an unknown look dropped and an oversize reply rejected); SH1 (budget reserved per attempt); SH2 (a retry carries only the reason token); SH3 (timeout ends with nothing); SH4 (refusal ends with nothing); SH5 (two failures write `declined`); SH6 (prompt bytes are a function of the ask file only; no host reads); SH7 (the ring keeps 3 entries and at most 16 KiB); SH8 (no ask file, or one past its ttl, means no call); CP5 (the TypeScript banned list equals the contract).
 
 **3.9 Reply intake and outage.** Files: `desktop/src/World/StoryReply.swift` (new; reads the `story` slice through `desktop/src/Store.swift`; strict and fail-closed; the ask id must match; names equal to a stored Slack name are rejected; replies become proposals that pass the gate and are applied to canon); `JebSim/Story/Director.swift` (new; arbitration between Haiku and local, the deadline, outage counting). Tests: R1 (a valid reply creates canon rows); R2 (an unknown or stale ask id is ignored); R3 (malformed or oversize goes to local); R4 (a name collision rejects the name and creates no entity); R5 (a missed deadline gives a local beat); R6 (three consecutive failing days set the inspector outage flag); R7 (no user-facing snapshot field changes on failure, compared with a local-only run); R8 (a duplicate reply is applied once).

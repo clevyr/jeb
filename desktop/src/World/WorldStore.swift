@@ -263,6 +263,11 @@ final class WorldStore {
             // 8. ordered migrations, each in its own transaction
             let pending = migrations.sorted(by: { $0.version < $1.version }).filter { $0.version > found }
             if let last = pending.last { beginMigration(from: found, to: last.version) }
+            // An existing world gets a backup of its current shape first; a brand-new file (found == 0) has nothing to protect.
+            // db is set by openAndCheck and writable just above, which backupLocked needs; a failure is logged and the migration runs anyway.
+            if found > 0 && !pending.isEmpty, case .failed(let reason) = backupLocked() {
+                log("backup before migration failed (\(reason)); migrating anyway")
+            }
             defer { endMigration() }
             for m in pending {
                 do {

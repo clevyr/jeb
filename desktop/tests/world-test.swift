@@ -437,17 +437,85 @@ do {
     s.close()
 }
 
-// MARK: 17 keep two
+// MARK: 17 keep seven (W-B2)
 do {
     let home = freshHome()
-    _ = backedUp(home, at: 1_780_000_000, folk: "a")
-    _ = backedUp(home, at: 1_780_000_000 + 86_400, folk: "b")
-    _ = backedUp(home, at: 1_780_000_000 + 2 * 86_400, folk: "c")
-    check("17 two newest remain", backupNames(home), "world-20260529.db.lzma,world-20260530.db.lzma")
+    for i in 0..<9 { _ = backedUp(home, at: 1_780_000_000 + Double(i) * 86_400, folk: "f\(i)") }
+    let want = "world-20260530.db.lzma,world-20260531.db.lzma,world-20260601.db.lzma,world-20260602.db.lzma,world-20260603.db.lzma,world-20260604.db.lzma,world-20260605.db.lzma"
+    check("17 seven newest remain", backupNames(home), want)
     // a same-day backup replaces, it does not add
-    _ = backedUp(home, at: 1_780_000_000 + 2 * 86_400 + 60, folk: "d")
-    check("17 same day replaces", backupNames(home), "world-20260529.db.lzma,world-20260530.db.lzma")
-    g("17 keep 2", "after three days=world-20260529.db.lzma,world-20260530.db.lzma\nsame day again=world-20260529.db.lzma,world-20260530.db.lzma")
+    _ = backedUp(home, at: 1_780_000_000 + 8 * 86_400 + 60, folk: "again")
+    check("17 same day replaces", backupNames(home), want)
+    g("17 keep 7", "after nine days=\(want)\nsame day again=\(want)")
+}
+
+// MARK: 17b backup before a migration (W-B3a, W-B3b, W-B3c)
+/// Reads `PRAGMA user_version` and the townsfolk ids out of a packed backup, "?" when it cannot.
+func probeBackup(_ file: String, tmp: String) -> (version: String, rows: String) {
+    let raw = (try? (NSData(contentsOfFile: file) ?? NSData()).decompressed(using: .lzma) as Data) ?? Data()
+    fm.createFile(atPath: tmp, contents: raw)
+    var h: OpaquePointer?
+    var ver = "?", rows: [String] = []
+    if sqlite3_open_v2(tmp, &h, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let h {
+        var st: OpaquePointer?
+        if sqlite3_prepare_v2(h, "PRAGMA user_version", -1, &st, nil) == SQLITE_OK, sqlite3_step(st) == SQLITE_ROW { ver = String(sqlite3_column_int(st, 0)) }
+        sqlite3_finalize(st)
+        if sqlite3_prepare_v2(h, "SELECT id FROM townsfolk ORDER BY id", -1, &st, nil) == SQLITE_OK {
+            while sqlite3_step(st) == SQLITE_ROW { rows.append(String(cString: sqlite3_column_text(st, 0))) }
+        }
+        sqlite3_finalize(st)
+        sqlite3_close(h)
+    }
+    return (ver, rows.joined(separator: ","))
+}
+func liveVersion(_ s: WorldStore) -> String { ((try? s.rows("PRAGMA user_version")) ?? []).first?.first.flatMap { $0 } ?? "?" }
+let oldMigrations = Array(WorldSchema.migrations.prefix(3))
+let dayC = "20260530"   // two days after the fixed clock
+do {
+    let home = freshHome()
+    let a = WorldStore(home: home, now: clock, migrations: oldMigrations, log: { _ in })
+    _ = a.open()
+    addFolk(a, "f1")
+    a.close()
+    var lines: [String] = []
+    let b = WorldStore(home: home, now: clockAt(1_780_000_000 + 2 * 86_400), log: { lines.append($0) })
+    let outcome = b.open()
+    check("17b a open", describe(outcome), "ready")
+    check("17b a backup file", backupNames(home), "world-\(dayC).db.lzma")
+    let p = probeBackup("\(home)/backups/world-\(dayC).db.lzma", tmp: home + "/probe.db")
+    check("17b a backup user_version", p.version, "3")
+    check("17b a backup row", p.rows, "f1")
+    check("17b a live user_version", liveVersion(b), String(WorldSchema.current))
+    yes("17b a no failure line", !lines.contains { $0.hasPrefix("backup before migration failed") })
+    g("17b backup before migration", "open=\(describe(outcome))\nbackup=world-\(dayC).db.lzma\nbackup user_version=\(p.version)\nbackup row=\(p.rows)\nlive user_version=\(liveVersion(b))\nfailure logged=no")
+    b.close()
+}
+do {
+    let home = freshHome()
+    let a = WorldStore(home: home, now: clock, migrations: oldMigrations, log: { _ in })
+    _ = a.open()
+    addFolk(a, "f1")
+    a.close()
+    try? fm.removeItem(atPath: home + "/backups")
+    fm.createFile(atPath: home + "/backups", contents: Data("not a folder".utf8))
+    var lines: [String] = []
+    let b = WorldStore(home: home, now: clockAt(1_780_000_000 + 2 * 86_400), log: { lines.append($0) })
+    let outcome = b.open()
+    check("17b b open", describe(outcome), "ready")
+    check("17b b live user_version", liveVersion(b), String(WorldSchema.current))
+    let failure = lines.filter { $0.hasPrefix("backup before migration failed (") && $0.hasSuffix("; migrating anyway") }
+    check("17b b failure logged once", String(failure.count), "1")
+    g("17b failed backup", "open=\(describe(outcome))\nlive user_version=\(liveVersion(b))\nfailure logged=yes")
+    b.close()
+}
+do {
+    let home = freshHome()
+    let s = WorldStore(home: home, now: clock, log: { _ in })
+    let outcome = s.open()
+    check("17b c open", describe(outcome), "ready")
+    yes("17b c no backups dir", !fm.fileExists(atPath: home + "/backups"))
+    g("17b fresh home", "open=\(describe(outcome))\nbackups dir=no")
+    s.close()
 }
 
 // MARK: 18 restore newest
@@ -731,9 +799,8 @@ do {
     check("26 no backups", String(w.backupDue(now: fixedNow)), "true")
     _ = w.backup()
     check("26 backup today", String(w.backupDue(now: fixedNow)), "false")
-    check("26 six days on", String(w.backupDue(now: fixedNow.addingTimeInterval(6 * day))), "false")
-    check("26 seven days on", String(w.backupDue(now: fixedNow.addingTimeInterval(7 * day))), "true")
-    g("26 backupDue", "none=true\ntoday=false\n+6d=false\n+7d=true")
+    check("26 one day on", String(w.backupDue(now: fixedNow.addingTimeInterval(day))), "true")
+    g("26 backupDue", "none=true\ntoday=false\n+1d=true")
     w.close()
 }
 

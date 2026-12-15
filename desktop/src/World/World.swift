@@ -14,7 +14,7 @@ import Foundation
 final class World: RawFactSink, JobStateStore {
     static let rawDays = 30
     static let rawDayDays = 365
-    static let backupEveryDays = 7
+    static let backupEveryDays = 1
 
     let store: WorldStore
     private let queue = DispatchQueue(label: "jeb.world.api")
@@ -236,7 +236,7 @@ final class World: RawFactSink, JobStateStore {
 
     // MARK: Backups
 
-    /// True when there is no backup, or the newest is 7 or more days old by the date in its name.
+    /// True when there is no backup, or the newest is a day or more old by the date in its name.
     func backupDue(now at: Date) -> Bool {
         guard let newest = WorldBackupFiles.list(home).first else { return true }
         let f = DateFormatter()

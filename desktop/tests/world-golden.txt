@@ -64,9 +64,23 @@ mode=600
 dir mode=700
 backup user_version=4
 backup row=f1
-== 17 keep 2
-after three days=world-20260529.db.lzma,world-20260530.db.lzma
-same day again=world-20260529.db.lzma,world-20260530.db.lzma
+== 17 keep 7
+after nine days=world-20260530.db.lzma,world-20260531.db.lzma,world-20260601.db.lzma,world-20260602.db.lzma,world-20260603.db.lzma,world-20260604.db.lzma,world-20260605.db.lzma
+same day again=world-20260530.db.lzma,world-20260531.db.lzma,world-20260601.db.lzma,world-20260602.db.lzma,world-20260603.db.lzma,world-20260604.db.lzma,world-20260605.db.lzma
+== 17b backup before migration
+open=ready
+backup=world-20260530.db.lzma
+backup user_version=3
+backup row=f1
+live user_version=4
+failure logged=no
+== 17b failed backup
+open=ready
+live user_version=4
+failure logged=yes
+== 17b fresh home
+open=ready
+backups dir=no
 == 18 restore newest
 open=ready
 recovery=restored(2026-05-29)
@@ -123,8 +137,7 @@ tables=0
 == 26 backupDue
 none=true
 today=false
-+6d=false
-+7d=true
++1d=true
 == W-M2 fresh
 user_version=4
 tables=connector,connector_value,observed_seq

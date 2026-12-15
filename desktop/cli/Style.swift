@@ -73,7 +73,7 @@ enum StepOutcome: Equatable {
 /// What a fin() text means: done, deliberately not done, or a problem.
 func classifyStep(_ text: String) -> StepOutcome {
     let first = text.split(separator: " ", maxSplits: 1).first.map(String.init) ?? text
-    if ["ok", "running", "linked", "removed", "purged", "unregistered"].contains(first) {
+    if ["ok", "running", "linked", "removed", "purged", "deleted", "unregistered"].contains(first) {
         let rest = text.dropFirst(first.count).trimmingCharacters(in: .whitespaces)
         return .ok(rest.hasPrefix("(") && rest.hasSuffix(")") ? String(rest.dropFirst().dropLast()) : "")
     }

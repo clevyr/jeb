@@ -251,6 +251,17 @@ func installs() {
     v = sb.jeb + "/versions/v1.4.0"
     write("runtime/uninstall/jebctl-bundle-dry-run-verbose.txt", sb.snapshot(sb.script(v + "/uninstall", ["--dry-run", "--verbose"], tool: .uninstall), plists: false))
     write("runtime/uninstall/jebctl-bundle-dry-run-purge-verbose.txt", sb.snapshot(sb.script(v + "/uninstall", ["--purge", "--dry-run", "--verbose"], tool: .uninstall), plists: false))
+    // Jeb's world in JEB_HOME: kept by default, listed by --delete-world, left to the purge lines when --purge is also given.
+    // Each run gets its own sandbox seeded with the world files (dummy bytes).
+    for (flags, name) in [(["--dry-run", "--verbose"], "world-keep-dry-run-verbose"), (["--delete-world", "--dry-run", "--verbose"], "world-delete-dry-run-verbose"),
+                          (["--delete-world", "--purge", "--dry-run", "--verbose"], "world-delete-purge-dry-run-verbose")] {
+        sb = bundleSB("un-" + name)
+        v = sb.jeb + "/versions/v1.4.0"
+        for f in ["world.db", "world.db-wal", "world-status.json"] { writeText(sb.state + "/" + f, "x") }
+        mkdirs(sb.state + "/backups")
+        writeText(sb.state + "/backups/world-20260101.db.lzma", "x")
+        write("runtime/uninstall/\(name).txt", sb.snapshot(sb.script(v + "/uninstall", flags, tool: .uninstall), plists: false))
+    }
     // git-clone layout: gone
     for g in ["install/clone-dev-dry-run", "install/clone-dev-dry-run-verbose", "install/clone-release-dry-run-verbose", "install/clone-release-dry-run",
               "install/clone-release-dry-run-pinned-no-tags", "uninstall/clone-dry-run-verbose", "uninstall/clone-dry-run-remove-clone", "install/clone-release-dirty"] {
