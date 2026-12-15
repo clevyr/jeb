@@ -48,7 +48,7 @@ This is **the unfolding life of Jeb**. Each build is the next chapter: build **o
 9. **Size (gate-checked):** `hooks/` may grow by at most 400 KB in one build, and the whole mod stays under 50 MB.
 10. **Files (gate-checked):** the mod may contain only these, and anything else rejects the build:
     - `hooks/*.ts` and `hooks/*.tsx` (top level, no subfolders) and `hooks/hooks.json`
-    - `tests/*.test.tsx`, and the pinned `tests/fixtures/world-view-contract.ts`, `tests/fixtures/slackdir-vector.ts` and `tests/fixtures/slack-harvest-samples.ts`
+    - `tests/*.test.tsx`, and the pinned `tests/fixtures/world-view-contract.ts`, `tests/fixtures/story-contract.ts`, `tests/fixtures/slackdir-vector.ts` and `tests/fixtures/slack-harvest-samples.ts`
     - `types/index.d.ts`
     - `.png` or `.gif` files under `art/out/`
     - `tsconfig.json`, `.claude-plugin/plugin.json`, `.claude-plugin/icon.png` and `.claude-plugin/types/`

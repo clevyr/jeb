@@ -239,6 +239,7 @@ mod/tests/drops.test.tsx
 mod/tests/fixes.test.tsx
 mod/tests/fixtures/slack-harvest-samples.ts
 mod/tests/fixtures/slackdir-vector.ts
+mod/tests/fixtures/story-contract.ts
 mod/tests/fixtures/world-view-contract.ts
 mod/tests/flags.test.tsx
 mod/tests/guard.test.tsx
@@ -247,6 +248,7 @@ mod/tests/harden.test.tsx
 mod/tests/jeb.test.tsx
 mod/tests/little.test.tsx
 mod/tests/lore.test.tsx
+mod/tests/model.test.tsx
 mod/tests/observe.test.tsx
 mod/tests/perf.test.tsx
 mod/tests/pinned-io.test.tsx
@@ -462,6 +464,7 @@ mod/tests/drops.test.tsx
 mod/tests/fixes.test.tsx
 mod/tests/fixtures/slack-harvest-samples.ts
 mod/tests/fixtures/slackdir-vector.ts
+mod/tests/fixtures/story-contract.ts
 mod/tests/fixtures/world-view-contract.ts
 mod/tests/flags.test.tsx
 mod/tests/guard.test.tsx
@@ -470,6 +473,7 @@ mod/tests/harden.test.tsx
 mod/tests/jeb.test.tsx
 mod/tests/little.test.tsx
 mod/tests/lore.test.tsx
+mod/tests/model.test.tsx
 mod/tests/observe.test.tsx
 mod/tests/perf.test.tsx
 mod/tests/pinned-io.test.tsx
