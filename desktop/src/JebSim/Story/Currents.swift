@@ -2,7 +2,7 @@
 // integer thousandths (0...1000, the `current` table's strength_milli). Each current keeps what every source kind put into it,
 // so forgetting a source takes its share out; strength is derived from those shares and fades with the kind's half-life.
 // Nothing here holds a name, text or source id: the structure is enums, ids, Ints and Dates, and the privacy test walks it.
-// Persistence is chunk 3.4; this is the in-memory model it will save.
+// `export` and `restore` are the saved form (chunk 3.4); the world keeps it in current, current_share and entity_current.
 //
 // Deterministic: ids come from the injected seed and a sequence counter; time is whatever the caller passes; every list is
 // sorted before it leaves.
@@ -41,6 +41,9 @@ public struct Current: Equatable {
     public var fedAt: Date
     public var fadedAt: Date?                  // set once the strength is under `Currents.fadedBelow`
     public var readMilli: Int                  // the strength when the director last read it (the reinterpretation hook)
+    public init(id: String, kind: CurrentKind, shares: [SourceKind: Int], asOf: Date, bornAt: Date, fedAt: Date, fadedAt: Date?, readMilli: Int) {
+        self.id = id; self.kind = kind; self.shares = shares; self.asOf = asOf; self.bornAt = bornAt; self.fedAt = fedAt; self.fadedAt = fadedAt; self.readMilli = readMilli
+    }
 }
 
 /// A private link between an entity and a current (many to many). Ids only.
@@ -49,6 +52,14 @@ public struct Link: Equatable {
     public let current: String                 // "c" + 12 hex
     public let weightMilli: Int
     public init(entity: String, current: String, weightMilli: Int) { self.entity = entity; self.current = current; self.weightMilli = weightMilli }
+}
+
+/// The saved form of the currents: ids, enums, numbers and dates only, like the model itself.
+public struct CurrentsExport: Equatable {
+    public var currents: [Current]
+    public var links: [Link]
+    public var sequence: UInt64
+    public init(currents: [Current], links: [Link], sequence: UInt64) { self.currents = currents; self.links = links; self.sequence = sequence }
 }
 
 public final class Currents {
@@ -116,14 +127,17 @@ public final class Currents {
         }
     }
 
-    private func born(_ kind: CurrentKind, at: Date) -> Current {
-        sequence += 1
-        var x = seed &+ sequence &* 0x9E37_79B9_7F4A_7C15   // splitmix64
+    /// The splitmix64 finalizer: a stable scramble of a 64-bit value (shared by the ids, the plants and the names).
+    static func mix(_ value: UInt64) -> UInt64 {
+        var x = value
         x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
         x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
-        x ^= x >> 31
-        let hex = String(x & 0xFFFF_FFFF_FFFF, radix: 16)
-        return Current(id: "c" + String(repeating: "0", count: 12 - hex.count) + hex, kind: kind, shares: [:], asOf: at, bornAt: at, fedAt: at, fadedAt: nil, readMilli: 0)
+        return x ^ (x >> 31)
+    }
+
+    private func born(_ kind: CurrentKind, at: Date) -> Current {
+        sequence += 1
+        return Current(id: "c" + hex12(Self.mix(seed &+ sequence &* 0x9E37_79B9_7F4A_7C15)), kind: kind, shares: [:], asOf: at, bornAt: at, fedAt: at, fadedAt: nil, readMilli: 0)   // splitmix64
     }
 
     /// Brings a current's shares up to `to` (never backwards).
@@ -216,6 +230,23 @@ public final class Currents {
         guard var c = table[id] else { return }
         c.readMilli = milli(c, at: at)
         table[id] = c
+    }
+
+    // MARK: Saving
+
+    /// Everything a restore needs, sorted: the currents (with their shares as of `asOf`), the links, and the id sequence.
+    public func export() -> CurrentsExport {
+        CurrentsExport(currents: table.values.sorted { $0.id < $1.id },
+                       links: links.values.sorted { ($0.entity, $0.current) < ($1.entity, $1.current) },
+                       sequence: sequence)
+    }
+
+    /// Replaces what is held with a saved export. The dump after a restore is byte for byte the dump before the export, and
+    /// feeding goes on from the same id sequence.
+    public func restore(_ e: CurrentsExport) {
+        table = Dictionary(uniqueKeysWithValues: e.currents.map { ($0.id, $0) })
+        links = Dictionary(uniqueKeysWithValues: e.links.map { ($0.entity + "|" + $0.current, $0) })
+        sequence = e.sequence
     }
 
     // MARK: Canonical bytes

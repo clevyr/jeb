@@ -42,6 +42,11 @@ enum StoryText {
         return u.allSatisfy { ($0 >= 0x61 && $0 <= 0x7A) || $0 == 0x5F }
     }
 
+    /// A one-letter prefix plus 12 lowercase hex digits (an id a caller supplies).
+    static func isID(_ s: String, prefix: Character) -> Bool {
+        s.count == 13 && s.first == prefix && s.dropFirst().allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
     private static func isLetter(_ b: UInt8) -> Bool { (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) }
 
     /// A legacy `character` made into a kind: lowercased, other characters dropped, cut to 16; `neighbor` when nothing is left.
@@ -67,12 +72,33 @@ struct StoryEntity: Equatable {
 
 struct StoryLink: Equatable { var currentID: String, weight: Int, since: Int64 }
 
+struct StoryInterpretation: Equatable {
+    var id: String, currentID: String, entityID: String?, gist: String, author: String, at: Int64, expiresAt: Int64
+}
+
+struct StoryPlant: Equatable {
+    var id: String, author: String, madeAt: Int64, dueFrom: Int64, dueTo: Int64, kind: String, target: String?, payload: String, state: String
+}
+
+/// One saved current: its columns and its per-source shares (thousandths by source kind), sorted by source.
+struct StoryCurrentRow: Equatable {
+    var id: String, kind: String, strengthMilli: Int, halfLifeSeconds: Int, bornAt: Int64, fedAt: Int64, fadedAt: Int64?, asOf: Int64, readMilli: Int
+    var shares: [(source: String, milli: Int)]
+    static func == (a: StoryCurrentRow, b: StoryCurrentRow) -> Bool {
+        a.id == b.id && a.kind == b.kind && a.strengthMilli == b.strengthMilli && a.halfLifeSeconds == b.halfLifeSeconds && a.bornAt == b.bornAt
+            && a.fedAt == b.fedAt && a.fadedAt == b.fadedAt && a.asOf == b.asOf && a.readMilli == b.readMilli
+            && a.shares.map { "\($0.source)=\($0.milli)" } == b.shares.map { "\($0.source)=\($0.milli)" }
+    }
+}
+
+struct StoryLinkRow: Equatable { var entityID: String, currentID: String, weight: Int }
+
 /// All the story SQL. Methods hop onto the store's queue through `WorldStore`; none may be called from a migration.
 final class StoryStore {
     static let legacyLook = "{\"source\":\"stock\",\"grammar_v\":1,\"bible_v\":1}"
     static let interpretationLife: Int64 = 14 * 86_400
     static let storyTables = ["entity_current", "local_name", "interpretation", "plant", "story_beat", "story_log", "story_thread", "story_ask",
-                              "story_want", "entity_archive", "current", "entity"]   // child tables first: foreign keys are on
+                              "story_want", "entity_archive", "current_share", "current", "entity"]   // child tables first: foreign keys are on
 
     let store: WorldStore
     init(store: WorldStore) { self.store = store }
@@ -110,11 +136,12 @@ final class StoryStore {
 
     /// Adds an entity in state `new`. Name, kind, trait and look are checked here first. Returns the new id.
     func insertEntity(origin: String, plugin: String = "core", role: String, name: String, kind: String, trait: String,
-                      look: String = StoryStore.legacyLook, anchor: Bool = false, now: Date) throws -> String {
+                      look: String = StoryStore.legacyLook, anchor: Bool = false, id suppliedID: String? = nil, now: Date) throws -> String {
         guard StoryText.isEntityName(name), StoryText.isClean(name) else { throw StoryError(message: "bad entity name") }
         guard StoryText.isEntityKind(kind) else { throw StoryError(message: "bad entity kind") }
         guard (1...48).contains(trait.count), StoryText.isClean(trait) else { throw StoryError(message: "bad entity trait") }
-        let id = Self.newID("e")
+        if let suppliedID, !StoryText.isID(suppliedID, prefix: "e") { throw StoryError(message: "bad entity id") }
+        let id = suppliedID ?? Self.newID("e")
         let t = Int64(now.timeIntervalSince1970)
         try store.execute("""
             INSERT INTO entity(id, origin, plugin, role, name, kind, look, trait, state, anchor, days_seen, made_at, seen_at)
@@ -124,6 +151,9 @@ final class StoryStore {
     }
 
     func entity(_ id: String) -> StoryEntity? { entities(where: "id = ?", [.text(id)]).first }
+
+    /// Every entity, gone ones included, oldest first.
+    func allEntities() -> [StoryEntity] { entities(where: "1 = 1", []) }
 
     /// Every entity that is not gone, oldest first.
     func liveEntities() -> [StoryEntity] { entities(where: "state <> 'gone'", []) }
@@ -153,12 +183,32 @@ final class StoryStore {
                           [.text(state), .int(t), state == "gone" ? .int(t) : .null, .text(id)])
     }
 
+    /// Writes the lifecycle fields of an entity (state, anchor, days seen, last seen, gone time). Name, trait and look are write-once or fixed and are not touched.
+    /// A gone entity stays gone.
+    func updateEntity(_ id: String, state: String, anchor: Bool, daysSeen: Int, seenAt: Date, goneAt: Date?) throws {
+        guard Self.entityStates.contains(state) else { throw StoryError(message: "bad entity state") }
+        guard let current = entity(id) else { throw StoryError(message: "no such entity") }
+        guard current.state != "gone" else { throw StoryError(message: "entity is gone") }
+        try store.execute("UPDATE entity SET state = ?, anchor = ?, days_seen = ?, seen_at = ?, gone_at = ? WHERE id = ?",
+                          [.text(state), .int(anchor ? 1 : 0), .int(Int64(daysSeen)), .int(Int64(seenAt.timeIntervalSince1970)),
+                           goneAt.map { .int(Int64($0.timeIntervalSince1970)) } ?? .null, .text(id)])
+    }
+
+    /// Whether the name is in use, ignoring case, by a saved Slack name (any row, left or not) or a live entity. The only thing the sim learns about either.
+    func nameTaken(_ name: String) -> Bool {
+        let n = SQLValue.text(name)
+        let slack = (try? store.scalar("SELECT count(*) FROM slack_name WHERE name = ? COLLATE NOCASE", [n])).flatMap { $0 }.flatMap { Int($0) } ?? 1
+        let live = (try? store.scalar("SELECT count(*) FROM entity WHERE name = ? COLLATE NOCASE AND state <> 'gone'", [n])).flatMap { $0 }.flatMap { Int($0) } ?? 1
+        return slack > 0 || live > 0   // a failed read counts as taken: fail closed
+    }
+
     // MARK: Currents and their private links
 
     /// A new current. `kind` is a token here; the real list is the signal enum's (chunk 3.3).
-    func insertCurrent(kind: String, strengthMilli: Int, halfLifeSeconds: Int, now: Date) throws -> String {
+    func insertCurrent(kind: String, strengthMilli: Int, halfLifeSeconds: Int, id suppliedID: String? = nil, now: Date) throws -> String {
         guard StoryText.isKindToken(kind) else { throw StoryError(message: "bad current kind") }
-        let id = Self.newID("c")
+        if let suppliedID, !StoryText.isID(suppliedID, prefix: "c") { throw StoryError(message: "bad current id") }
+        let id = suppliedID ?? Self.newID("c")
         let t = Int64(now.timeIntervalSince1970)
         try store.execute("INSERT INTO current(id, kind, strength_milli, half_life_s, born_at, fed_at) VALUES (?, ?, ?, ?, ?, ?)",
                           [.text(id), .text(kind), .int(Int64(strengthMilli)), .int(Int64(halfLifeSeconds)), .int(t), .int(t)])
@@ -181,9 +231,10 @@ final class StoryStore {
     // MARK: Interpretations and plants
 
     /// A gist about a current, kept 14 days (`expires_at` = `at` + 14 days). `author` is haiku or local.
-    func insertInterpretation(current currentID: String, entity entityID: String? = nil, gist: String, author: String, at: Date) throws -> String {
+    func insertInterpretation(current currentID: String, entity entityID: String? = nil, gist: String, author: String, id suppliedID: String? = nil, at: Date) throws -> String {
         guard (1...48).contains(gist.count), StoryText.isClean(gist) else { throw StoryError(message: "bad gist") }
-        let id = Self.newID("i")
+        if let suppliedID, !StoryText.isID(suppliedID, prefix: "i") { throw StoryError(message: "bad interpretation id") }
+        let id = suppliedID ?? Self.newID("i")
         let t = Int64(at.timeIntervalSince1970)
         try store.execute("""
             INSERT INTO interpretation(id, current_id, entity_id, beat_id, gist, author, at, expires_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
@@ -192,17 +243,99 @@ final class StoryStore {
     }
 
     /// A hidden plant due between `dueFrom` and `dueTo` (1 to 3 days apart). The payload is JSON text of at most 256 bytes.
-    func insertPlant(author: String, kind: String, target: String? = nil, payload: String, dueFrom: Date, dueTo: Date, now: Date) throws -> String {
+    func insertPlant(author: String, kind: String, target: String? = nil, payload: String, dueFrom: Date, dueTo: Date, id suppliedID: String? = nil, now: Date) throws -> String {
         guard StoryText.isKindToken(kind) else { throw StoryError(message: "bad plant kind") }
+        if let suppliedID, !StoryText.isID(suppliedID, prefix: "p") { throw StoryError(message: "bad plant id") }
         guard payload.utf8.count <= 256, (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) is [String: Any] else { throw StoryError(message: "bad plant payload") }
         let span = dueTo.timeIntervalSince(dueFrom)
         guard span >= 86_400, span <= 3 * 86_400 else { throw StoryError(message: "plant window must be 1 to 3 days") }
-        let id = Self.newID("p")
+        let id = suppliedID ?? Self.newID("p")
         try store.execute("""
             INSERT INTO plant(id, author, made_at, due_from, due_to, kind, target_entity, payload, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'hidden')
             """, [.text(id), .text(author), .int(Int64(now.timeIntervalSince1970)), .int(Int64(dueFrom.timeIntervalSince1970)), .int(Int64(dueTo.timeIntervalSince1970)),
                   .text(kind), target.map { .text($0) } ?? .null, .text(payload)])
         return id
+    }
+
+    /// Every interpretation, oldest first (expired ones included; the caller filters).
+    func interpretations() -> [StoryInterpretation] {
+        ((try? store.rows("SELECT id, current_id, entity_id, gist, author, at, expires_at FROM interpretation ORDER BY at, id", [])) ?? []).compactMap { r in
+            guard r.count == 7, let id = r[0], let c = r[1], let gist = r[3], let author = r[4], let at = r[5].flatMap({ Int64($0) }), let exp = r[6].flatMap({ Int64($0) }) else { return nil }
+            return StoryInterpretation(id: id, currentID: c, entityID: r[2], gist: gist, author: author, at: at, expiresAt: exp)
+        }
+    }
+
+    /// Every plant, by due window then id. For code and the dev inspector; the ask builder never reads it.
+    func plants() -> [StoryPlant] {
+        ((try? store.rows("SELECT id, author, made_at, due_from, due_to, kind, target_entity, payload, state FROM plant ORDER BY due_from, id", [])) ?? []).compactMap { r in
+            guard r.count == 9, let id = r[0], let author = r[1], let made = r[2].flatMap({ Int64($0) }), let from = r[3].flatMap({ Int64($0) }), let to = r[4].flatMap({ Int64($0) }),
+                  let kind = r[5], let payload = r[7], let state = r[8] else { return nil }
+            return StoryPlant(id: id, author: author, madeAt: made, dueFrom: from, dueTo: to, kind: kind, target: r[6], payload: payload, state: state)
+        }
+    }
+
+    static let plantStates = ["hidden", "sprouted", "dropped"]
+
+    func setPlantState(_ id: String, _ state: String) throws {
+        guard Self.plantStates.contains(state) else { throw StoryError(message: "bad plant state") }
+        try store.execute("UPDATE plant SET state = ? WHERE id = ?", [.text(state), .text(id)])
+    }
+
+    // MARK: The currents' saved form (migration 6)
+
+    func setMeta(_ key: String, _ value: String) throws {
+        try store.execute("INSERT OR REPLACE INTO story_meta(k, v) VALUES (?, ?)", [.text(key), .text(value)])
+    }
+
+    /// Saves the currents in one transaction: each one's columns and shares are written, a current left out is deleted unless an interpretation
+    /// still refers to it (its gist outlives the current), the private links are rewritten (a link to an entity that is not stored is skipped)
+    /// and the id counter goes into `story_meta`.
+    func replaceCurrents(_ rows: [StoryCurrentRow], links: [StoryLinkRow], sequence: UInt64) throws {
+        for r in rows where !StoryText.isID(r.id, prefix: "c") || !StoryText.isKindToken(r.kind) { throw StoryError(message: "bad current") }
+        try store.transaction { db in
+            let keep = Set(rows.map(\.id))
+            for r in try db.rows("SELECT id FROM current WHERE id NOT IN (SELECT current_id FROM interpretation)", []) {
+                if let id = r[0], !keep.contains(id) { try db.exec("DELETE FROM current WHERE id = ?", [.text(id)]) }
+            }
+            for r in rows {
+                try db.exec("""
+                    INSERT INTO current(id, kind, strength_milli, half_life_s, born_at, fed_at, faded_at, as_of, read_milli) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET strength_milli = excluded.strength_milli, fed_at = excluded.fed_at, faded_at = excluded.faded_at,
+                                                  as_of = excluded.as_of, read_milli = excluded.read_milli
+                    """, [.text(r.id), .text(r.kind), .int(Int64(r.strengthMilli)), .int(Int64(r.halfLifeSeconds)), .int(r.bornAt), .int(r.fedAt),
+                          r.fadedAt.map { .int($0) } ?? .null, .int(r.asOf), .int(Int64(r.readMilli))])
+                try db.exec("DELETE FROM current_share WHERE current_id = ?", [.text(r.id)])
+                for s in r.shares { try db.exec("INSERT INTO current_share(current_id, source, milli) VALUES (?, ?, ?)", [.text(r.id), .text(s.source), .int(Int64(s.milli))]) }
+            }
+            try db.exec("DELETE FROM entity_current")
+            let born = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.bornAt) })
+            for l in links {
+                try db.exec("""
+                    INSERT OR REPLACE INTO entity_current(entity_id, current_id, weight, since)
+                    SELECT ?, ?, ?, ? WHERE EXISTS(SELECT 1 FROM entity WHERE id = ?) AND EXISTS(SELECT 1 FROM current WHERE id = ?)
+                    """, [.text(l.entityID), .text(l.currentID), .int(Int64(l.weight)), .int(born[l.currentID] ?? 0), .text(l.entityID), .text(l.currentID)])
+            }
+            try db.exec("INSERT OR REPLACE INTO story_meta(k, v) VALUES ('currents_seq', ?)", [.text(String(sequence))])
+        }
+    }
+
+    /// The saved currents with their shares, by id, and the private links of those currents, and the id counter (0 when none was saved).
+    func savedCurrents() -> (rows: [StoryCurrentRow], links: [StoryLinkRow], sequence: UInt64) {
+        var rows: [StoryCurrentRow] = []
+        for r in (try? store.rows("SELECT id, kind, strength_milli, half_life_s, born_at, fed_at, faded_at, as_of, read_milli FROM current ORDER BY id", [])) ?? [] {
+            guard r.count == 9, let id = r[0], let kind = r[1], let strength = r[2].flatMap({ Int($0) }), let half = r[3].flatMap({ Int($0) }),
+                  let born = r[4].flatMap({ Int64($0) }), let fed = r[5].flatMap({ Int64($0) }), let asOf = r[7].flatMap({ Int64($0) }), let read = r[8].flatMap({ Int($0) }) else { continue }
+            let shares: [(source: String, milli: Int)] = ((try? store.rows("SELECT source, milli FROM current_share WHERE current_id = ? ORDER BY source", [.text(id)])) ?? []).compactMap { s in
+                guard let source = s[0], let milli = s[1].flatMap({ Int($0) }) else { return nil }
+                return (source, milli)
+            }
+            rows.append(StoryCurrentRow(id: id, kind: kind, strengthMilli: strength, halfLifeSeconds: half, bornAt: born, fedAt: fed, fadedAt: r[6].flatMap { Int64($0) }, asOf: asOf, readMilli: read, shares: shares))
+        }
+        let links: [StoryLinkRow] = ((try? store.rows("SELECT entity_id, current_id, weight FROM entity_current ORDER BY entity_id, current_id", [])) ?? []).compactMap { r in
+            guard let e = r[0], let c = r[1], let w = r[2].flatMap({ Int($0) }) else { return nil }
+            return StoryLinkRow(entityID: e, currentID: c, weight: w)
+        }
+        return (rows, links, meta("currents_seq").flatMap { UInt64($0) } ?? 0)
     }
 
     // MARK: The one open thread

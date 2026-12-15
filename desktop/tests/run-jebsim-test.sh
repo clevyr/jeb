@@ -2,7 +2,7 @@
 # The JebSim module checks. Builds the library (F1), lints every JebSim/**/*.swift for the fence (F2: Foundation only, no
 # ProcessInfo, env[, Date(), Calendar.current, FileManager, Timer or RunLoop outside the system clock region marked by
 # sim-lint comments in Core/SimClock.swift; a self-check proves the lint flags a violation), then compiles
-# jebsim-test.swift (with jebsim-currents-test.swift and jebsim-gate-test.swift) against the prebuilt library. Prints PASS/FAIL lines; exits non-zero on any FAIL. Nothing is written
+# jebsim-test.swift (with jebsim-currents-test.swift, jebsim-gate-test.swift and jebsim-canon-test.swift) against the prebuilt library. Prints PASS/FAIL lines; exits non-zero on any FAIL. Nothing is written
 # into the repo but the library's own build folder (desktop/src/.build/jebsim, ignored).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -46,7 +46,7 @@ cp "$here/jebsim-test.swift" "$tmp/main.swift"
 # S2 compiles the app's story state file alongside the test (it must not reference app globals). S1 runs the sim-day scripts
 # against the golden (JEBSIM_REPO), under the golden's own time zone and locale.
 mkdir -p "$tmp/work"
-if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" "$here/jebsim-currents-test.swift" "$here/jebsim-gate-test.swift" "$root/desktop/src/StoryStateFile.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
+if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" "$here/jebsim-currents-test.swift" "$here/jebsim-gate-test.swift" "$here/jebsim-canon-test.swift" "$root/desktop/src/StoryStateFile.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
   env TZ=America/Chicago LC_ALL=C LANG=C JEBSIM_REPO="$root" JEBSIM_TMP="$tmp/work" "$tmp/jebsim-test" > "$tmp/out.txt" || rc=1
   cat "$tmp/out.txt"
   ! grep -q "^FAIL" "$tmp/out.txt" || rc=1

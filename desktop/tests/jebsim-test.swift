@@ -280,5 +280,6 @@ do {
 
 runCurrentsTests(check)
 runGateTests(check)
+runCanonTests(check)
 
 exit(failed ? 1 : 0)

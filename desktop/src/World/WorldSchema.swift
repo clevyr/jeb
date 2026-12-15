@@ -24,7 +24,7 @@ struct WorldMigration {
 
 enum WorldSchema {
     /// The schema number this build writes. A database with a larger `user_version` is left alone.
-    static let current = 5
+    static let current = 6
 
     static let migrations: [WorldMigration] = [
         WorldMigration(version: 1, apply: migration1),
@@ -32,12 +32,13 @@ enum WorldSchema {
         WorldMigration(version: 3, apply: migration3),
         WorldMigration(version: 4, apply: migration4),
         WorldMigration(version: 5, apply: migration5),
+        WorldMigration(version: 6, apply: migration6),
     ]
 
     static let tableNames = [
         "raw_fact", "raw_day", "chronicle_day", "job_state", "migration_log", "import_log",
         "connector", "connector_value", "observed_seq", "slack_name",
-        "story_meta", "entity", "entity_current", "local_name", "current", "interpretation", "plant", "story_beat", "story_log",
+        "story_meta", "entity", "entity_current", "local_name", "current", "current_share", "interpretation", "plant", "story_beat", "story_log",
         "story_thread", "story_ask", "story_want", "entity_archive",
     ]
 
@@ -223,6 +224,26 @@ enum WorldSchema {
     private static let migration4Statements = [
         "ALTER TABLE slack_name ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0",
         "UPDATE slack_name SET checked_at = named_at",
+    ]
+
+    /// Migration 6 (story engine, chunk 3.4): the currents' saved form. A current keeps what each source kind put into it (`current_share`,
+    /// thousandths, an enum-only source), the time those shares were last brought up to date (`as_of`) and the strength the director last
+    /// read (`read_milli`). SQLite 3.37 adds a NOT NULL column only with a constant DEFAULT, so both start at 0 on any existing row.
+    static func migration6(_ db: WorldConnection, _ context: MigrationContext) throws {
+        for sql in migration6Statements { try db.exec(sql) }
+    }
+
+    private static let migration6Statements = [
+        "ALTER TABLE current ADD COLUMN as_of INTEGER NOT NULL DEFAULT 0 CHECK(as_of >= 0)",
+        "ALTER TABLE current ADD COLUMN read_milli INTEGER NOT NULL DEFAULT 0 CHECK(read_milli BETWEEN 0 AND 1000)",
+        """
+        CREATE TABLE current_share(
+            current_id TEXT NOT NULL REFERENCES current(id) ON DELETE CASCADE,
+            source TEXT NOT NULL CHECK(source IN ('sessions','workday','slack')),
+            milli INTEGER NOT NULL CHECK(milli BETWEEN 0 AND 1000),
+            PRIMARY KEY(current_id, source)
+        ) STRICT
+        """,
     ]
 
     private static let migration5DropStatements = [

@@ -457,8 +457,14 @@ A row exists only for an ID the owner picked in the Slack Whitelist and whose na
   - `story_beat.line` is 1 to 140 characters and `short` is 1 to 48. `story_log.summary` is 1 to 80, thinned to 200 rows. `story_thread` allows one open row, by a partial unique index. `story_ask` has a state of written, answered, declined, expired or local, and a `tries` count.
 - **Charset rule in Swift.** Text charset (printable ASCII without `@`, `#`, backtick, `<`, `>`, `{`, `}`, `"` and `\`; no URLs; no banned words) is enforced in Swift by `StoryText`, not in SQL. SQL keeps only the length, pattern and enum checks above.
 - **Epoch.** `story_meta` holds the theme, the world seed, the world epoch (bumped by "New world...") and the bible and grammar versions.
-- **Older databases.** A database whose `user_version` is newer than 5 is left alone, as for every migration (test W-E7).
+- **Older databases.** A database whose `user_version` is newer than 6 is left alone, as for every migration (test W-E7).
 - **Backups.** The backup is daily, the newest 7 are kept, and one runs before any migration (see Backups below).
+
+**Migration 6 (chunk 3.4).** The currents' saved form, so the sim can restore them after a restart. It runs once, in one transaction, after migration 5 (a backup comes first, as for any migration).
+
+- `current` gains `as_of INTEGER NOT NULL DEFAULT 0` (when the shares were last brought up to date) and `read_milli INTEGER NOT NULL DEFAULT 0` (the strength the director last read, 0 to 1000). SQLite 3.37 adds a `NOT NULL` column only with a constant default, so existing rows start at 0.
+- `current_share(current_id, source, milli)` holds what each source kind put into a current, in thousandths. `source` is `sessions`, `workday` or `slack` (an enum, never an id or a name). A share goes with its current (`ON DELETE CASCADE`), and "New world..." clears the table first.
+- The id counter for new currents is kept in `story_meta` (`currents_seq`).
 
 **Keeping it from corrupting.** The goal is that it cannot corrupt in normal use:
 - WAL journal mode with `synchronous=NORMAL`. A power cut can lose the last few commits but cannot corrupt the file.

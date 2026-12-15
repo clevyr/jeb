@@ -362,7 +362,7 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
   - `entity`: id `e` plus 12 hex; origin (director, local, addon, legacy); plugin; role (figure, place, thing); `name` (2 to 24 characters, write-once by trigger, `^[A-Za-z][A-Za-z .'-]{1,23}$`, unique ignoring case among live rows); `kind` (1 to 16, `^[a-z][a-z -]{0,15}$`); `look` (JSON with source, grammar and bible versions); `trait` (1 to 48, write-once); state (new, here, dormant, leaving, gone); anchor flag, days seen, timestamps. No caps.
   - `entity_current(entity_id, current_id, weight, since)`: the private link, read only by code, never by the ask builder.
   - `local_name(entity_id, name)`: for a later rename UI.
-  - `current`: id, kind enum, strength in thousandths, half-life, born, fed, faded. No source column; per-source-kind contribution is stored as an enum-only link.
+  - `current`: id, kind enum, strength in thousandths, half-life, born, fed, faded. No source column; the per-source-kind contribution is stored as enum-only rows in `current_share`, with `as_of` and `read_milli` on the current (migration 6, chunk 3.4).
   - `interpretation`: gist 1 to 48, by haiku or local, expires after 14 days.
   - `plant`: due window of 1 to 3 days, kind, optional target entity, payload up to 256 bytes of JSON, state (hidden, sprouted, dropped).
   - `story_beat`: day, time, duration, kind, who, place entity, cue, crowd, line (1 to 140), short (1 to 48), author, state (planned, shown, dropped), reason.
@@ -373,7 +373,7 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
   - `entity_archive`: archived summaries.
   - The text charset rule (printable ASCII without `@#` backtick `<>{}"\`, no URLs, no banned words) is enforced in Swift, not SQL.
 - `World.newWorld()` (chunk 3.2, last item): backs up, then in one transaction empties the story tables and bumps `story_meta.world_epoch`; keeps Slack names, facts, connectors and job state. Jeb, Blue and the farm live in the mod store and are untouched. A "New world..." item in `desktop/src/StatusMenu.swift` calls it. It sits last in 3.2 because the story tables and `story_meta` exist only after migration 5 (owner ruling 2026-12-15).
-- Tests (world-test, rows in `world-golden.txt`): W-M5 (4 to 5 on a fixture: table list, old tables gone, rows copied); W-M5b (CHECKs reject a bad role, name or kind: observes the error); W-E1 (name and trait write-once: the trigger aborts); W-E2 (unique ignoring case); W-E3 (state transitions); W-E4 (`entity_current` round trip); W-E5 (one open thread); W-E6 (interpretation and plant inserts); W-E7 (a database newer than version 5 is left alone); W-N1 (New world: observes database rows with the story tables empty and the others intact, the backup file and the epoch increment).
+- Tests (world-test, rows in `world-golden.txt`): W-M5 (4 to 5 on a fixture: table list, old tables gone, rows copied); W-M5b (CHECKs reject a bad role, name or kind: observes the error); W-E1 (name and trait write-once: the trigger aborts); W-E2 (unique ignoring case); W-E3 (state transitions); W-E4 (`entity_current` round trip); W-E5 (one open thread); W-E6 (interpretation and plant inserts); W-E7 (a database newer than the current version is left alone: 5 here, 6 after chunk 3.4); W-N1 (New world: observes database rows with the story tables empty and the others intact, the backup file and the epoch increment).
 
 **3.3 Signals and currents.**
 

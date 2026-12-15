@@ -41,13 +41,17 @@ public final class Sim {
     private var farm = Farm()
     private var handlers: [(SimEvent) -> Void] = []
     private let currents: Currents
+    private let canonStore: CanonStore
 
     /// The currents' seed when the caller gives none (the app passes the world's seed).
     public static let defaultCurrentsSeed: UInt64 = 0x4A45_4253
 
-    public init(clock: SimClock, config: SimConfig, stateStore: StoryStateStore, textFit: TextFit, registry: SystemRegistry = SystemRegistry(), currentsSeed: UInt64 = Sim.defaultCurrentsSeed) {
+    public init(clock: SimClock, config: SimConfig, stateStore: StoryStateStore, textFit: TextFit, registry: SystemRegistry = SystemRegistry(), currentsSeed: UInt64 = Sim.defaultCurrentsSeed,
+                canonStore: CanonStore = InMemoryCanonStore()) {
         self.clock = clock
+        self.canonStore = canonStore
         currents = Currents(seed: currentsSeed)
+        if let saved = canonStore.loadCurrents() { currents.restore(saved) }
         self.registry = registry
         story = StorySystem(clock: clock, config: config, stateStore: stateStore, textFit: textFit)
         story.onChange = { [weak self] in self?.emit(.storyChanged) }
@@ -59,8 +63,12 @@ public final class Sim {
         case .live(let records):
             let before = story.liveRecords
             story.ingest(live: records)
-            for sig in SessionSignals.derive(prev: before, next: records, now: clock.now, calendar: clock.calendar) { currents.feed(sig) }
-        case .signal(let sig): currents.feed(sig)
+            let signals = SessionSignals.derive(prev: before, next: records, now: clock.now, calendar: clock.calendar)
+            for sig in signals { currents.feed(sig) }
+            if !signals.isEmpty { canonStore.saveCurrents(currents.export()) }
+        case .signal(let sig):
+            currents.feed(sig)
+            canonStore.saveCurrents(currents.export())
         case .areas(let areas): story.noteAreas(areas)
         case .farm(let f): farm = f
         case .minute: story.ingest(live: story.liveRecords)

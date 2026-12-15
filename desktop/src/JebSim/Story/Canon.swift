@@ -1,0 +1,271 @@
+// Canon: what the director keeps (docs/design/story-engine.md 2.8): entities, interpretations and plants, plus the saved
+// currents. `CanonStore` is the seam: the app's world implements it over world.db (desktop/src/World/WorldCanon.swift), and
+// `InMemoryCanonStore` stands in for it in the sim's own tests. `Canon` holds the rules (anchors, the two-step departure,
+// the 14-day gists, when a plant sprouts) and keeps no state of its own: it loads from the store and saves back.
+//
+// Names are never proposed. An entity is made from a role, a kind, a trait and a look, and `Naming` gives it its name; when no
+// name is found the entity is not made (fail closed). A name is checked against the store only through `nameTaken`, a yes or
+// no: this module never sees a Slack name.
+//
+// Deterministic: ids come from the store, time from the caller, the local day from the injected calendar. Foundation only.
+
+import Foundation
+
+public enum EntityRole: String, CaseIterable { case figure, place, thing }
+public enum EntityState: String, CaseIterable { case new, here, dormant, leaving, gone }
+public enum EntityOrigin: String, CaseIterable { case director, local, addon, legacy }
+public enum CanonAuthor: String, CaseIterable { case haiku, local }
+public enum PlantState: String, CaseIterable { case hidden, sprouted, dropped }
+
+public struct CanonEntity: Equatable {
+    public let id: String                 // "e" + 12 hex
+    public let role: EntityRole
+    public let name: String
+    public let kind: String
+    public let trait: String
+    public let look: String
+    public let origin: EntityOrigin
+    public var state: EntityState
+    public var anchor: Bool
+    public var daysSeen: Int
+    public let madeAt: Date
+    public var seenAt: Date               // the last time it was seen (a sweep never moves it)
+    public var goneAt: Date?
+    public init(id: String, role: EntityRole, name: String, kind: String, trait: String, look: String, origin: EntityOrigin = .director,
+                state: EntityState = .new, anchor: Bool = false, daysSeen: Int = 0, madeAt: Date, seenAt: Date, goneAt: Date? = nil) {
+        self.id = id; self.role = role; self.name = name; self.kind = kind; self.trait = trait; self.look = look; self.origin = origin
+        self.state = state; self.anchor = anchor; self.daysSeen = daysSeen; self.madeAt = madeAt; self.seenAt = seenAt; self.goneAt = goneAt
+    }
+}
+
+/// What a director decided a current meant: a gist of 48 characters or fewer, kept 14 days.
+public struct Interpretation: Equatable {
+    public let id: String                 // "i" + 12 hex
+    public let currentID: String
+    public let entityID: String?
+    public let gist: String
+    public let author: CanonAuthor
+    public let at: Date
+    public let expiresAt: Date            // at + 14 days
+    public init(id: String, currentID: String, entityID: String?, gist: String, author: CanonAuthor, at: Date, expiresAt: Date) {
+        self.id = id; self.currentID = currentID; self.entityID = entityID; self.gist = gist; self.author = author; self.at = at; self.expiresAt = expiresAt
+    }
+}
+
+/// A hidden, delayed consequence. It never reaches a user surface; only the dev inspector with spoilers on lists it.
+public struct Plant: Equatable {
+    public let id: String                 // "p" + 12 hex
+    public let author: CanonAuthor
+    public let madeAt: Date
+    public let dueFrom: Date
+    public let dueTo: Date
+    public let kind: String               // a token: ^[a-z][a-z_]{0,23}$
+    public let targetEntity: String?
+    public let payload: String            // JSON object text, at most 256 bytes
+    public var state: PlantState
+    public init(id: String, author: CanonAuthor, madeAt: Date, dueFrom: Date, dueTo: Date, kind: String, targetEntity: String?, payload: String, state: PlantState = .hidden) {
+        self.id = id; self.author = author; self.madeAt = madeAt; self.dueFrom = dueFrom; self.dueTo = dueTo; self.kind = kind
+        self.targetEntity = targetEntity; self.payload = payload; self.state = state
+    }
+}
+
+public protocol CanonStore: AnyObject {
+    func loadEntities() -> [CanonEntity]
+    /// Adds the entity, or updates the lifecycle fields (state, anchor, days seen, seen, gone) of one with that id. False when it cannot be kept.
+    @discardableResult func saveEntity(_ e: CanonEntity) -> Bool
+    func loadInterpretations() -> [Interpretation]
+    @discardableResult func saveInterpretation(_ i: Interpretation) -> Bool
+    func loadPlants() -> [Plant]
+    @discardableResult func savePlant(_ p: Plant) -> Bool
+    func loadCurrents() -> CurrentsExport?
+    func saveCurrents(_ c: CurrentsExport)
+    /// A fresh id: the prefix plus 12 lowercase hex digits.
+    func mintID(prefix: String) -> String
+    /// Whether a name is already in use (ignoring case) by something the generator must not repeat. The world answers from its saved
+    /// Slack names and its live entities; the sim only ever learns yes or no.
+    func nameTaken(_ name: String) -> Bool
+}
+
+public final class InMemoryCanonStore: CanonStore {
+    private var entities: [String: CanonEntity] = [:]
+    private var interpretations: [String: Interpretation] = [:]
+    private var plants: [String: Plant] = [:]
+    private var currents: CurrentsExport?
+    private var sequence: UInt64 = 0
+    private let seed: UInt64
+    private let taken: (String) -> Bool
+
+    /// `taken` stands in for the names the world knows and the sim must not see (tests pass a set of names).
+    public init(seed: UInt64 = 0x434E_4F4E, taken: @escaping (String) -> Bool = { _ in false }) { self.seed = seed; self.taken = taken }
+
+    public func loadEntities() -> [CanonEntity] { entities.values.sorted { ($0.madeAt, $0.id) < ($1.madeAt, $1.id) } }
+    @discardableResult public func saveEntity(_ e: CanonEntity) -> Bool { entities[e.id] = e; return true }
+    public func loadInterpretations() -> [Interpretation] { interpretations.values.sorted { ($0.at, $0.id) < ($1.at, $1.id) } }
+    @discardableResult public func saveInterpretation(_ i: Interpretation) -> Bool { interpretations[i.id] = i; return true }
+    public func loadPlants() -> [Plant] { plants.values.sorted { ($0.dueFrom, $0.id) < ($1.dueFrom, $1.id) } }
+    @discardableResult public func savePlant(_ p: Plant) -> Bool { plants[p.id] = p; return true }
+    public func loadCurrents() -> CurrentsExport? { currents }
+    public func saveCurrents(_ c: CurrentsExport) { currents = c }
+
+    public func mintID(prefix: String) -> String {
+        sequence += 1
+        return prefix + hex12(Currents.mix(seed &+ sequence &* 0x9E37_79B9_7F4A_7C15))
+    }
+
+    public func nameTaken(_ name: String) -> Bool {
+        let n = name.lowercased()
+        return taken(name) || entities.values.contains { $0.state != .gone && $0.name.lowercased() == n }
+    }
+}
+
+/// 12 lowercase hex digits of the low 48 bits.
+func hex12(_ x: UInt64) -> String {
+    let hex = String(x & 0xFFFF_FFFF_FFFF, radix: 16)
+    return String(repeating: "0", count: 12 - hex.count) + hex
+}
+
+/// What the dev inspector shows. Plants are listed only with spoilers on.
+public struct CanonInspection: Equatable {
+    public let entities: [CanonEntity]
+    public let interpretations: [Interpretation]
+    public let plants: [Plant]
+}
+
+/// What a sweep changed, by id.
+public struct CanonSweep: Equatable {
+    public var entities: [String] = []
+    public var sprouted: [String] = []
+    public var dropped: [String] = []
+    public var isEmpty: Bool { entities.isEmpty && sprouted.isEmpty && dropped.isEmpty }
+}
+
+public final class Canon {
+    /// Distinct local days seen before an entity is an anchor.
+    public static let anchorDays = 2
+    /// A non-anchor unseen this many days goes leaving; an anchor goes dormant.
+    public static let leaveAfterDays = 3
+    /// A leaving entity unseen this many more days is gone.
+    public static let goneAfterLeavingDays = 1
+    /// How long a gist is kept.
+    public static let interpretationLife: TimeInterval = 14 * 86_400
+    public static let maxGist = 48
+    public static let maxPayloadBytes = 256
+
+    private let store: CanonStore
+    private let seed: UInt64
+    private let theme: NameTheme
+    private let calendar: Calendar
+
+    public init(store: CanonStore, seed: UInt64, theme: NameTheme = .appalachian, calendar: Calendar) {
+        self.store = store; self.seed = seed; self.theme = theme; self.calendar = calendar
+    }
+
+    // MARK: Entities
+
+    public func entities() -> [CanonEntity] { store.loadEntities() }
+    public func entity(_ id: String) -> CanonEntity? { store.loadEntities().first { $0.id == id } }
+
+    private static func isKind(_ s: String) -> Bool {
+        let u = Array(s.utf8)
+        guard (1...16).contains(u.count), u[0] >= 0x61 && u[0] <= 0x7A else { return false }
+        return u.allSatisfy { ($0 >= 0x61 && $0 <= 0x7A) || $0 == 0x20 || $0 == 0x2D }
+    }
+
+    /// Makes an entity in state `new` and names it with `Naming`. Nil (nothing saved) when the kind or trait is out of shape or no name is found.
+    public func create(role: EntityRole, kind: String, trait: String, look: String, origin: EntityOrigin = .director, now: Date) -> CanonEntity? {
+        guard Self.isKind(kind), (1...48).contains(trait.count), !look.isEmpty else { return nil }
+        let id = store.mintID(prefix: "e")
+        guard let name = Naming.name(seed: seed, theme: theme, role: role, id: id, taken: { [store] in store.nameTaken($0) }) else { return nil }
+        let e = CanonEntity(id: id, role: role, name: name, kind: kind, trait: trait, look: look, origin: origin, state: .new, madeAt: now, seenAt: now)
+        return store.saveEntity(e) ? e : nil
+    }
+
+    /// Notes an entity seen at `now`: new becomes here, a leaving or dormant one comes back to here, and the days-seen count goes up once
+    /// per distinct local day. Two days make an anchor. A gone entity stays gone. Returns the entity as saved.
+    @discardableResult
+    public func see(_ id: String, now: Date) -> CanonEntity? {
+        guard var e = entity(id), e.state != .gone else { return nil }
+        let firstSight = e.state == .new
+        if firstSight || !calendar.isDate(now, inSameDayAs: e.seenAt) { e.daysSeen += 1 }
+        if e.daysSeen >= Self.anchorDays { e.anchor = true }
+        e.state = .here
+        e.seenAt = max(e.seenAt, now)
+        return store.saveEntity(e) ? e : nil
+    }
+
+    // MARK: Sweep
+
+    /// The daily upkeep at `now`: entities step along their lifecycle (one step each), hidden plants sprout when their time has come
+    /// (late ones too) or drop when their target is gone. Returns what changed.
+    @discardableResult
+    public func sweep(now: Date) -> CanonSweep {
+        var out = CanonSweep()
+        let day: TimeInterval = 86_400
+        let all = store.loadEntities()
+        for var e in all where e.state != .gone {
+            let unseen = now.timeIntervalSince(e.seenAt)
+            let before = e.state
+            switch e.state {
+            case .new, .here:
+                if unseen >= Double(Self.leaveAfterDays) * day { e.state = e.anchor ? .dormant : .leaving }
+            case .leaving:
+                if unseen >= Double(Self.leaveAfterDays + Self.goneAfterLeavingDays) * day { e.state = .gone; e.goneAt = now }
+            case .dormant, .gone: break
+            }
+            if e.state != before, store.saveEntity(e) { out.entities.append(e.id) }
+        }
+        let goneIDs = Set(store.loadEntities().filter { $0.state == .gone }.map(\.id))
+        for var p in store.loadPlants() where p.state == .hidden {
+            if let t = p.targetEntity, goneIDs.contains(t) {
+                p.state = .dropped
+                if store.savePlant(p) { out.dropped.append(p.id) }
+            } else if Plants.sproutTime(p, seed: seed) <= now {
+                p.state = .sprouted
+                if store.savePlant(p) { out.sprouted.append(p.id) }
+            }
+        }
+        return out
+    }
+
+    // MARK: Interpretations
+
+    /// Keeps a gist about a current for 14 days. Nil when the gist is empty or over 48 characters.
+    @discardableResult
+    public func interpret(current: String, entity: String? = nil, gist: String, author: CanonAuthor, now: Date) -> Interpretation? {
+        guard (1...Self.maxGist).contains(gist.count) else { return nil }
+        let i = Interpretation(id: store.mintID(prefix: "i"), currentID: current, entityID: entity, gist: gist, author: author, at: now, expiresAt: now.addingTimeInterval(Self.interpretationLife))
+        return store.saveInterpretation(i) ? i : nil
+    }
+
+    /// A current read again: adds the new gist and keeps the old ones until each expires.
+    @discardableResult
+    public func reinterpret(current: String, entity: String? = nil, gist: String, author: CanonAuthor, now: Date) -> Interpretation? {
+        interpret(current: current, entity: entity, gist: gist, author: author, now: now)
+    }
+
+    /// The interpretations still live at `now` (one that expires at exactly `now` is not), oldest first.
+    public func liveInterpretations(now: Date) -> [Interpretation] { store.loadInterpretations().filter { $0.expiresAt > now } }
+
+    /// Their gists: what the ask lists as "do not repeat" and what `Novelty` compares against.
+    public func liveGists(now: Date) -> [String] { liveInterpretations(now: now).map(\.gist) }
+
+    // MARK: Plants
+
+    /// Plants a hidden consequence due between `dueFrom` and `dueTo` (1 to 3 days apart). Nil when the window, kind or payload is out of shape.
+    @discardableResult
+    public func plant(author: CanonAuthor, kind: String, target: String? = nil, payload: String, dueFrom: Date, dueTo: Date, now: Date) -> Plant? {
+        let span = dueTo.timeIntervalSince(dueFrom)
+        guard span >= 86_400, span <= 3 * 86_400, payload.utf8.count <= Self.maxPayloadBytes, !payload.isEmpty else { return nil }
+        let k = Array(kind.utf8)
+        guard (1...24).contains(k.count), k[0] >= 0x61 && k[0] <= 0x7A, k.allSatisfy({ ($0 >= 0x61 && $0 <= 0x7A) || $0 == 0x5F }) else { return nil }
+        let p = Plant(id: store.mintID(prefix: "p"), author: author, madeAt: now, dueFrom: dueFrom, dueTo: dueTo, kind: kind, targetEntity: target, payload: payload)
+        return store.savePlant(p) ? p : nil
+    }
+
+    // MARK: Inspector
+
+    /// What the dev inspector shows. The plants are listed only when `spoilers` is on.
+    public func inspect(spoilers: Bool) -> CanonInspection {
+        CanonInspection(entities: store.loadEntities(), interpretations: store.loadInterpretations(), plants: spoilers ? store.loadPlants() : [])
+    }
+}
