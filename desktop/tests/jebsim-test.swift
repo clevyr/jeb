@@ -287,5 +287,7 @@ runCurrentsTests(check)
 runGateTests(check)
 runCanonTests(check)
 runLocalTests(check)
+runSpotlightTests(check)
+runCadenceTests(check)
 
 exit(failed ? 1 : 0)

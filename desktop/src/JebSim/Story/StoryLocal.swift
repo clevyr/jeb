@@ -6,7 +6,7 @@
 //   - sweep the canon; a leaver gets a farewell, a dormant entity tied to a live current returns, a plant that sprouted gets a moment;
 //   - each live current at 200 thousandths or more, strongest first (ties by id): a gist from the pool, the best by strength less the
 //     novelty penalty (a candidate at 500 or more is out); then its figure, an existing linked entity (a moment) or a new one made from
-//     the kind's cast row (a meet) and linked to the current; a current read again (it rose by `Currents.rereadRise`) also plants one
+//     the kind's cast row (a meet; at most `Limits.newcomersPerRun` new ones a run) and linked to the current; a current read again (it rose by `Currents.rereadRise`) also plants one
 //     hidden consequence, one to three days out;
 //   - the proposals are spaced 20 minutes apart from `now`, the cue alternating between the road and the arrival, and go through the
 //     gate with the day's planned beats as booked. There is no cap on beats a day.
@@ -108,6 +108,7 @@ public enum StoryLocal {
         func entity(_ id: String?) -> CanonEntity? { id.flatMap { id in entities.first { $0.id == id } } }
 
         var drafts: [Draft] = []
+        var newcomers = 0   // at most Limits.newcomersPerRun a run; farewells are not capped
         var touched = Set(booked.flatMap(\.who))
         let cueFlip = draw.below(2)
         func look(_ e: CanonEntity) -> String? { e.role == .figure ? e.look : nil }
@@ -180,10 +181,11 @@ public enum StoryLocal {
                 }
             } else if let dormant = linked.first(where: { $0.state == .dormant }) {
                 figure = dormant
-            } else if hasReading {
+            } else if hasReading && newcomers < Limits.newcomersPerRun {
                 let rows = StoryLocalPool.cast(c.kind)
                 let row = rows[draw.below(rows.count)]
                 if let e = canon.create(role: row.role, kind: row.kind, trait: row.trait, look: row.look, origin: .local, now: now) {
+                    newcomers += 1
                     entities = canon.entities()
                     currents.link(entity: e.id, current: c.id, weightMilli: 600)
                     figure = e

@@ -1892,6 +1892,52 @@ do {
     w.close()
 }
 
+// A2 and A5 (chunk 3.7) the ask writer: story-ask.json holds no Slack name, no local name and nothing ranked by an entity-current link; mode 0600, ttl, row
+do {
+    let home = freshHome()
+    let w = World(home: home, now: clock)
+    _ = w.open()
+    let marker = "ZZASKMARK9"
+    try? w.store.execute("INSERT INTO slack_name(id, kind, name, saved_at, named_at) VALUES ('U0EXAMPLE07', 'person', ?, 1000, 1500)", [.text(marker + " Slack")])
+    try? w.store.execute("INSERT INTO raw_fact(plugin, kind, at, e1, e2, n) VALUES ('slack', 'message', 1780000000, ?, ?, 1)", [.text(marker), .text(marker)])
+    let older = (try? w.story.insertEntity(origin: "local", role: "figure", name: "Orrin", kind: "peddler", trait: "sells honey", now: Date(timeIntervalSince1970: 1_779_990_000))) ?? "none"
+    let newer = (try? w.story.insertEntity(origin: "local", role: "figure", name: "Ada", kind: "miller", trait: "grinds corn", now: fixedNow)) ?? "none"
+    try? w.store.execute("INSERT INTO local_name(entity_id, name) VALUES (?, ?)", [.text(older), .text(marker + " Local")])
+    let cur = (try? w.story.insertCurrent(kind: "busy", strengthMilli: 700, halfLifeSeconds: 7200, now: fixedNow)) ?? "none"
+    try? w.story.link(entity: older, current: cur, weight: 1000, since: fixedNow)   // the older entity is tied hard to the strongest current
+    _ = try? w.story.insertInterpretation(current: cur, gist: "a busy stretch, so honey for the road", author: "local", at: fixedNow)
+    _ = try? w.story.openThread(title: "the honey run", now: fixedNow)
+    try? w.store.execute("INSERT INTO story_log(day, at, summary) VALUES ('2026-05-27', 1779900000, 'Orrin sold a jar of honey')")
+    let id = w.writeStoryAsk(slot: "am", now: fixedNow)
+    let path = home + "/story-ask.json"
+    let text = (fm.contents(atPath: path)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
+    yes("A2 an ask id comes back and the file exists", id != nil && !text.isEmpty)
+    yes("A2 the file holds no Slack name, local name or raw fact marker", !text.contains(marker) && !text.contains("ZZ") && !text.contains("U0EXAMPLE07"))
+    yes("A2 it does hold the story's own names, gist, thread and log row", text.contains("\"Orrin\"") && text.contains("\"Ada\"") && text.contains("a busy stretch, so honey for the road")
+        && text.contains("\"thread\":\"the honey run\"") && text.contains("Orrin sold a jar of honey"))
+    check("A2 the cast is ranked without the entity-current link (newest seen first)", ((json["cast"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }.joined(separator: ","), "\(newer),\(older)")
+    check("A5 the ask is the ask id, day, slot and ttl", "\(json["id"] as? String ?? "")|\(json["day"] as? String ?? "")|\(json["slot"] as? String ?? "")|\(json["ttl"] as? Int ?? 0)|\(json["v"] as? Int ?? 0)", "\(id ?? "nil")|2026-05-28|am|1800|1")
+    check("A5 the file mode is 0600", mode(path), "600")
+    check("A5 the story_ask row is written", rowsText(w.store, "SELECT id, day, slot, made_at, state, tries FROM story_ask"), "\(id ?? "nil")|2026-05-28|am|1780000000|written|1")
+    check("A5 the bytes end with a newline and stay within 6144", text.hasSuffix("\n") ? String(text.utf8.count <= 6144) : "no newline", "true")
+    check("A5 an unknown slot writes nothing", { () -> String in
+        let before = rowsText(w.store, "SELECT count(*) FROM story_ask")
+        return "\(w.writeStoryAsk(slot: "noon", now: fixedNow) == nil)|\(before == rowsText(w.store, "SELECT count(*) FROM story_ask"))"
+    }(), "true|true")
+    let second = w.writeStoryAsk(slot: "event", now: fixedNow.addingTimeInterval(60))
+    yes("A5 a second ask gets its own id and replaces the file", second != nil && second != id && (fm.contents(atPath: path).flatMap { String(data: $0, encoding: .utf8) } ?? "").contains(second ?? "?"))
+    w.close()
+    // a read-only world writes no ask
+    let home2 = freshHome()
+    let prep = WorldStore(home: home2, now: clock, migrations: [])
+    _ = prep.open(); try? prep.execute("PRAGMA user_version = 99"); prep.close()
+    let ro = World(home: home2, now: clock)
+    _ = ro.open()
+    yes("A5 a read-only world writes no ask and no file", ro.writeStoryAsk(slot: "am", now: fixedNow) == nil && !fm.fileExists(atPath: home2 + "/story-ask.json"))
+    ro.close()
+}
+
 // pure gates
 do {
     check("gate idle step", "\(ShutdownGate.decide(migrating: false, elapsed: 0))", "proceed")

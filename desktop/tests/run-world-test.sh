@@ -12,9 +12,15 @@ jebsim_build   # StorySignals.swift imports JebSim (Signal, SourceKind)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/jeb-world.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cp "$here/world-test.swift" "$tmp/main.swift"     # top-level code must be main.swift when more than one file compiles
-swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/StoryStore.swift" "$root/desktop/src/World/StorySignals.swift" "$root/desktop/src/World/WorldCanon.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$root/desktop/src/MigrationGate.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/world-test"
+swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$root/desktop/src/World/WorldSchema.swift" "$root/desktop/src/World/WorldStore.swift" "$root/desktop/src/World/WorldImport.swift" "$root/desktop/src/World/WorldBackup.swift" "$root/desktop/src/World/StoryStore.swift" "$root/desktop/src/World/StorySignals.swift" "$root/desktop/src/World/WorldCanon.swift" "$root/desktop/src/World/StoryAsk.swift" "$root/desktop/src/World/World.swift" "$root/desktop/src/ConnectorWire.swift" "$root/desktop/src/Sanitize.swift" "$root/desktop/src/ConnectorHost.swift" "$root/desktop/src/MigrationGate.swift" "$tmp/main.swift" -lsqlite3 -o "$tmp/world-test"
 mkdir -p "$tmp/home" "$tmp/work"
 rc=0
+# A3: the ask writer and Spotlight never name the private sources (the Slack names, the saved local names, the entity-current links, raw facts)
+if grep -nE 'slack_name|local_name|entity_current|raw_fact' "$root/desktop/src/World/StoryAsk.swift" "$root/desktop/src/JebSim/Story/Spotlight.swift"; then
+  echo "FAIL  A3 StoryAsk.swift or Spotlight.swift names a private source"; rc=1
+else
+  echo "PASS  A3 StoryAsk.swift and Spotlight.swift name no slack_name, local_name, entity_current or raw_fact"
+fi
 HOME="$tmp/home" TZ=UTC "$tmp/world-test" "$tmp/work" "$tmp/produced.txt" "$root/mod/tests/fixtures/world-view-contract.ts" > "$tmp/out.txt" || rc=1   # no pipe: a pipe would report the reader's status, not the test's
 cat "$tmp/out.txt"
 ! grep -q "^FAIL" "$tmp/out.txt" || rc=1

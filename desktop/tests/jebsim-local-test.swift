@@ -287,6 +287,18 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
         check("L7 the slots are 11:00 am and 14:00 pm on working days only", times.map { "\($0.slot)@\(stamp($0.at, c))" } == ["am@12-14 11:00", "pm@12-14 14:00"])
     }
 
+    // L9 (3.7, R4): one run makes at most Limits.newcomersPerRun newcomers, however many strong currents want one; the rest still get their gist
+    do {
+        let canon = Canon(store: InMemoryCanonStore(seed: 9), seed: 9, theme: .appalachian, calendar: cal)
+        let t = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 11))!
+        let cur = Currents(seed: 9)
+        for (k, s, n) in [(SignalKind.busyStretch, SourceKind.sessions, 3), (.connector, .slack, 3), (.lateNight, .sessions, 2), (.quiet, .sessions, 2), (.together, .sessions, 2), (.projectShift, .workday, 2), (.longAbsence, .sessions, 1)] {
+            cur.feed(Signal(kind: k, source: s, count: n, at: t.addingTimeInterval(-3600)))
+        }
+        let run = StoryLocal.plan(slot: "am", now: t, currents: cur, canon: canon, fit: Fit30())
+        check("L9 seven strong currents make 2 newcomers in one run (the cap), and every one still gets a gist",
+              Limits.newcomersPerRun == 2 && canon.entities().count == 2 && run.interpretations.count >= 6)
+    }
     // L8: farewell once, a sprout becomes a moment, a dormant figure returns
     do {
         let store = InMemoryCanonStore(seed: 21)

@@ -376,6 +376,37 @@ final class StoryStore {
         return (rows, links, meta("currents_seq").flatMap { UInt64($0) } ?? 0)
     }
 
+    // MARK: Ask inputs (chunk 3.7)
+
+    /// Each current's kind, saved strength and the time that strength is as of (the time it was fed when none was saved). Only the current table is
+    /// read: the private links and the shares stay out of the ask.
+    func askCurrents() -> [(kind: String, milli: Int, asOf: Int64)] {
+        ((try? store.rows("SELECT kind, strength_milli, CASE WHEN as_of > 0 THEN as_of ELSE fed_at END FROM current ORDER BY id", [])) ?? []).compactMap { r in
+            guard r.count == 3, let kind = r[0], let milli = r[1].flatMap({ Int($0) }), let asOf = r[2].flatMap({ Int64($0) }) else { return nil }
+            return (kind, milli, asOf)
+        }
+    }
+
+    /// The newest `limit` story log summaries, oldest first.
+    func recentLog(limit: Int) -> [String] {
+        ((try? store.rows("SELECT summary FROM (SELECT summary, at, rowid AS n FROM story_log ORDER BY at DESC, n DESC LIMIT ?) ORDER BY at, n", [.int(Int64(limit))])) ?? []).compactMap { $0.first ?? nil }
+    }
+
+    static let askSlots = ["am", "pm", "event"]
+    static let askStates = ["written", "answered", "declined", "expired", "local"]
+
+    /// A new ask row in state `written` (the file is written next). The first write counts as its first try.
+    func insertAsk(id: String, day: String, slot: String, madeAt: Date, tries: Int = 1) throws {
+        guard StoryText.isID(id, prefix: "a"), Self.askSlots.contains(slot) else { throw StoryError(message: "bad ask") }
+        try store.execute("INSERT INTO story_ask(id, day, slot, made_at, state, tries) VALUES (?, ?, ?, ?, 'written', ?)",
+                          [.text(id), .text(day), .text(slot), .int(Int64(madeAt.timeIntervalSince1970)), .int(Int64(tries))])
+    }
+
+    func setAskState(_ id: String, _ state: String) throws {
+        guard Self.askStates.contains(state) else { throw StoryError(message: "bad ask state") }
+        try store.execute("UPDATE story_ask SET state = ? WHERE id = ?", [.text(state), .text(id)])
+    }
+
     // MARK: The one open thread
 
     /// Opens a thread. A second open one is refused (by the partial unique index).

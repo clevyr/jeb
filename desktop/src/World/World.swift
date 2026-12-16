@@ -430,7 +430,7 @@ final class World: RawFactSink, JobStateStore {
 
     /// The same home guard writeStatus uses.
     /// It also leaves the file alone for `.badHome`, `.oldHome` and `.busy`, where another process may own it.
-    private var homeIsOwned: Bool {
+    var homeIsOwned: Bool {
         switch outcome {
         case .badHome, .oldHome, .busy: return false
         default: return home.hasPrefix("/") && !home.hasSuffix(".claude/jeb-desktop") && !home.hasSuffix(".claude/jeb-desktop/")
