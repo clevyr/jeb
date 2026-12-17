@@ -50,7 +50,7 @@ public final class SimDay {
         self.out = out
         self.fixture = fixture
         self.section = section
-        sim.onEvent { [unowned self] _ in changed = true }
+        sim.onEvent { [unowned self] e in if case .storyChanged = e { changed = true } }
     }
 
     func step(_ tag: String) {

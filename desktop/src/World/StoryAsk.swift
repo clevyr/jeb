@@ -2,7 +2,7 @@
 // home (0600, through the same private write the status and view files use) for the mod to read. What goes in is chosen by `Spotlight`
 // (JebSim); this file only reads the story's own tables: live entities (their story names), the currents (kind and strength), live gists,
 // recent log summaries, the open thread and the theme. It reads no Slack name, no saved local name, no link between an entity and a
-// current, and no raw fact. Nothing in the running app calls it yet (wired in chunk 3.9).
+// current, and no raw fact. The app's story driver (StoryDirector.swift) calls it when the cadence says to ask.
 
 import Foundation
 import JebSim

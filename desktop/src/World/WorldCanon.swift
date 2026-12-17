@@ -138,3 +138,31 @@ final class WorldCanon: CanonStore {
 
     func nameTaken(_ name: String) -> Bool { story.nameTaken(name) }
 }
+
+/// The canon store for the app's sim: every call runs on the world queue (through `World.withStory`), because the sim lives on the main
+/// thread and the story tables belong to the world queue. One call is one queue hop; a sequence of calls is not atomic, which the
+/// canon (one sim, one thread) does not need.
+final class QueuedCanon: CanonStore {
+    private unowned let world: World
+    init(world: World) { self.world = world }
+
+    private func run<T>(_ body: (WorldCanon) -> T) -> T { world.withStory { body(WorldCanon(story: $0)) } }
+
+    func loadEntities() -> [CanonEntity] { run { $0.loadEntities() } }
+    func saveEntity(_ e: CanonEntity) -> Bool { run { $0.saveEntity(e) } }
+    func loadInterpretations() -> [Interpretation] { run { $0.loadInterpretations() } }
+    func saveInterpretation(_ i: Interpretation) -> Bool { run { $0.saveInterpretation(i) } }
+    func loadPlants() -> [Plant] { run { $0.loadPlants() } }
+    func savePlant(_ p: Plant) -> Bool { run { $0.savePlant(p) } }
+    func saveBeat(_ b: StoryBeat) -> Bool { run { $0.saveBeat(b) } }
+    func loadBeats(day: String) -> [StoryBeat] { run { $0.loadBeats(day: day) } }
+    func loadCurrents() -> CurrentsExport? { run { $0.loadCurrents() } }
+    func saveCurrents(_ c: CurrentsExport) { run { $0.saveCurrents(c) } }
+    func mintID(prefix: String) -> String { StoryStore.newID(prefix) }
+    func nameTaken(_ name: String) -> Bool { run { $0.nameTaken(name) } }
+}
+
+extension World {
+    /// The canon store the sim uses (see `QueuedCanon`).
+    var canonStore: CanonStore { QueuedCanon(world: self) }
+}

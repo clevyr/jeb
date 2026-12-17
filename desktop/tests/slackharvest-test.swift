@@ -187,6 +187,15 @@ do {
     s = storeSlices(Data(("{" + parts.joined(separator: ",") + "}").utf8))
     check("HV6 at most 8 records", s?.slackdir.count == StoreLimits.slackdirRecords && StoreLimits.slackdirRecords == 8 && StoreLimits.slackdirBytes == 64 << 10, "\(String(describing: s?.slackdir.count))")
     check("HV6 none by default", storeSlices(Data("{}".utf8))?.slackdir.isEmpty == true)
+    // The `story` ring (chunk 3.9): read as bytes, a value over 16384 bytes skipped and never decoded.
+    let ring = "{\"ring\":[],\"v\":1}"
+    s = storeSlices(Data("{\"story\":\(ring),\"farm\":{}}".utf8))
+    check("HV6 the story slice is read as its bytes", s?.story == Data(ring.utf8) && s?.farm != nil, "\(String(describing: s?.story))")
+    func storyValue(_ bytes: Int) -> String { "\"" + String(repeating: "a", count: bytes - 2) + "\"" }
+    check("HV6 a story value at the cap is kept", storeSlices(Data("{\"story\":\(storyValue(STORY_RING_MAX_BYTES))}".utf8))?.story?.count == STORY_RING_MAX_BYTES)
+    let over = storeSlices(Data("{\"story\":\(storyValue(STORY_RING_MAX_BYTES + 1)),\"farm\":{}}".utf8))
+    check("HV6 a story value one byte over is skipped, the rest still read", over != nil && over?.story == nil && over?.farm != nil)
+    check("HV6 no story by default, and a similar key is not the story", storeSlices(Data("{\"storyx\":1,\"story:a\":2}".utf8))?.story == nil && STORY_RING_MAX_BYTES == 16384)
 }
 
 // HV7 the setting and the signal in flags.json: turn on, off, quit, launch cleanup

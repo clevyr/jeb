@@ -407,6 +407,47 @@ final class StoryStore {
         try store.execute("UPDATE story_ask SET state = ? WHERE id = ?", [.text(state), .text(id)])
     }
 
+    /// One `story_ask` row.
+    struct StoryAskRow: Equatable {
+        let id: String
+        let day: String
+        let slot: String
+        let madeAt: Int64
+        let state: String
+        let tries: Int
+    }
+
+    private func askRows(where clause: String, _ args: [SQLValue]) -> [StoryAskRow] {
+        ((try? store.rows("SELECT id, day, slot, made_at, state, tries FROM story_ask WHERE \(clause) ORDER BY made_at, id", args)) ?? []).compactMap { r in
+            guard r.count == 6, let id = r[0], let day = r[1], let slot = r[2], let at = r[3].flatMap({ Int64($0) }), let state = r[4], let tries = r[5].flatMap({ Int($0) }) else { return nil }
+            return StoryAskRow(id: id, day: day, slot: slot, madeAt: at, state: state, tries: tries)
+        }
+    }
+
+    /// The ask rows of a local day, oldest first.
+    func asks(day: String) -> [StoryAskRow] { askRows(where: "day = ?", [.text(day)]) }
+
+    func ask(_ id: String) -> StoryAskRow? { askRows(where: "id = ?", [.text(id)]).first }
+
+    /// A slot taken by the local director with no ask sent: a row in state `local` with no tries, so the cadence counts the slot as covered
+    /// and not as a try against the day's budget.
+    func insertLocalAsk(day: String, slot: String, at: Date) throws {
+        guard Self.askSlots.contains(slot) else { throw StoryError(message: "bad ask") }
+        try store.execute("INSERT INTO story_ask(id, day, slot, made_at, state, tries) VALUES (?, ?, ?, ?, 'local', 0)",
+                          [.text(Self.newID("a")), .text(day), .text(slot), .int(Int64(at.timeIntervalSince1970))])
+    }
+
+    /// One line for the story log. The summary is 1 to 80 clean characters.
+    func insertLog(day: String, at: Date, summary: String) throws {
+        guard (1...80).contains(summary.count), StoryText.isClean(summary) else { throw StoryError(message: "bad log summary") }
+        try store.execute("INSERT INTO story_log(day, at, summary) VALUES (?, ?, ?)", [.text(day), .int(Int64(at.timeIntervalSince1970)), .text(summary)])
+    }
+
+    /// Every stored Slack display name (any row, picked or left). Only `StoryReply` reads this, to check a model reply against it.
+    func slackNames() -> [String] {
+        ((try? store.rows("SELECT name FROM slack_name", [])) ?? []).compactMap { $0.first ?? nil }
+    }
+
     // MARK: The one open thread
 
     /// Opens a thread. A second open one is refused (by the partial unique index).

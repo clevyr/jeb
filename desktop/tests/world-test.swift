@@ -50,6 +50,10 @@ func g(_ label: String, _ body: String) { golden += "== \(label)\n\(body)\n" }
 
 let fixedNow = Date(timeIntervalSince1970: 1_780_000_000)
 let clock: () -> Date = { fixedNow }
+/// A text fit for the director seam: two lines of 30 characters.
+struct WorldFit: TextFit {
+    func lines(_ s: String) -> [String] { s.count <= 30 ? [s] : [String(s.prefix(30)), String(s.dropFirst(30).prefix(30))] }
+}
 var caseCounter = 0
 func freshHome() -> String {
     caseCounter += 1
@@ -1936,6 +1940,153 @@ do {
     _ = ro.open()
     yes("A5 a read-only world writes no ask and no file", ro.writeStoryAsk(slot: "am", now: fixedNow) == nil && !fm.fileExists(atPath: home2 + "/story-ask.json"))
     ro.close()
+}
+
+// R1 to R4 and R8 (chunk 3.9) the reply intake: a `story` ring is parsed strictly, matched to a written ask row, applied once and written to the
+// story tables. The reply parts come from the contract fixture's own bytes (mod/tests/fixtures/story-contract.ts).
+func storyLiteral(_ name: String) -> String? {
+    let path = (contractPath as NSString).deletingLastPathComponent + "/story-contract.ts"
+    guard let text = fm.contents(atPath: path).flatMap({ String(data: $0, encoding: .utf8) }) else { return nil }
+    let lines = text.components(separatedBy: "\n")
+    guard let i = lines.firstIndex(where: { $0.hasPrefix("export const \(name) =") }) else { return nil }
+    let rest = lines[i].dropFirst("export const \(name) =".count).trimmingCharacters(in: .whitespaces)
+    let literal = rest.isEmpty ? lines[i + 1].trimmingCharacters(in: .whitespaces) : rest
+    guard literal.hasPrefix("'"), literal.hasSuffix("'") else { return nil }
+    return String(literal.dropFirst().dropLast())
+}
+do {
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    let reply = storyLiteral("STORY_REPLY_CONTRACT") ?? "", newcomer = storyLiteral("STORY_REPLY_NEWCOMER") ?? "", declined = storyLiteral("STORY_DECLINED_CONTRACT") ?? ""
+    yes("R0 the fixture literals are found", !reply.isEmpty && !newcomer.isEmpty && !declined.isEmpty && storyLiteral("STORY_RING_CONTRACT") != nil)
+    func ring(_ entries: [String]) -> Data { Data("{\"ring\":[\(entries.joined(separator: ","))],\"v\":1}".utf8) }
+
+    /// A world with Orrin in the cast, an ask row for `id` (written at fixedNow), and the apply seam over the world's canon.
+    func fresh(askState: String = "written") -> (w: World, apply: (DirectorReply, (String) -> Bool) -> ApplyResult) {
+        let w = World(home: freshHome(), now: clock)
+        _ = w.open()
+        _ = try? w.story.insertEntity(origin: "local", role: "figure", name: "Orrin", kind: "peddler", trait: "sells honey", id: "e0123456789ab", now: fixedNow)
+        try? w.story.insertAsk(id: "a0123456789ab", day: "2026-05-28", slot: "am", madeAt: fixedNow)
+        if askState != "written" { try? w.story.setAskState("a0123456789ab", askState) }
+        let currents = Currents(seed: 0x4A45_4253)
+        currents.feed(Signal(kind: .busyStretch, source: .sessions, count: 3, at: fixedNow))
+        w.canonStore.saveCurrents(currents.export())   // a gist refers to a saved current (the sim saves its currents on every signal)
+        let canon = Canon(store: w.canonStore, seed: 0x4A45_4253, theme: .appalachian, calendar: utc)
+        return (w, { r, hit in Director.apply(r, canon: canon, currents: currents, fit: WorldFit(), slackHit: hit, now: fixedNow) })
+    }
+    func rows(_ w: World, _ sql: String) -> String { rowsText(w.store, sql) }
+    let at = fixedNow.addingTimeInterval(60)
+
+    // R1b: the parse takes every shape the mod's check passes: a newcomer with no look, a plant with no payload and no target,
+    // and the mod's list caps (8 wants, interpretations and plants; 12 departs). One past a cap is still refused.
+    do {
+        func shaped(wants: Int, departs: Int = 0) -> Data {
+            let w = (0..<wants).map { _ in "\"more honey\"" }.joined(separator: ",")
+            let d = (0..<departs).map { _ in "\"e0123456789ab\"" }.joined(separator: ",")
+            return ring(["{\"beats\":[{\"cue\":\"road\",\"kind\":\"meet\",\"line\":\"A tinker waves.\",\"short\":\"A wave.\",\"who\":[\"n1\"]}],\"departs\":[\(d)],\"id\":\"a0123456789ab\",\"interpretations\":[],\"newcomers\":[{\"kind\":\"tinker\",\"ref\":\"n1\",\"role\":\"figure\",\"trait\":\"mends pots\"}],\"plants\":[{\"due_days\":2,\"kind\":\"rumor\"}],\"summary\":\"A tinker.\",\"thread\":null,\"v\":1,\"wants\":[\(w)]}"])
+        }
+        let ok = StoryReply.parse(shaped(wants: 8, departs: 12))
+        if case .reply(let r)? = ok.first {
+            check("R1b no look and no payload parse to the defaults", "\(r.newcomers.first?.look ?? "?")|\(r.plants.first?.payload ?? "?")|\(r.wants.count)|\(r.departs.count)", "|{}|8|12")
+        } else { yes("R1b the mod-valid reply parses", false) }
+        check("R1b one past the wants cap is refused", "\(StoryReply.parse(shaped(wants: 9)).count)", "0")
+    }
+
+    // R1: the contract reply lands in the story tables and the ask row is answered.
+    do {
+        let (w, apply) = fresh()
+        let n = w.takeStoryReplies(ring([reply]), now: at, calendar: utc, apply: apply)
+        check("R1 one reply was acted on", "\(n)", "1")
+        check("R1 the beat is saved for Orrin, planned, by the model", rows(w, "SELECT day, kind, who1, who2, cue, line, short, state, author FROM story_beat"),
+              "2026-05-28|meet|e0123456789ab|nil|road|Orrin waves Jeb down to talk about the honey run.|Honey run, Jeb?|planned|haiku")
+        check("R1 the gist is kept against the busy current", rows(w, "SELECT gist, author FROM interpretation"), "a busy stretch, so honey for the road|haiku")
+        check("R1 the summary is in the log", rows(w, "SELECT day, summary FROM story_log"), "2026-05-28|Orrin asks about the honey run.")
+        check("R1 the thread is open", rows(w, "SELECT title, state FROM story_thread"), "the honey run|open")
+        check("R1 the ask row is answered", rows(w, "SELECT state, tries FROM story_ask"), "answered|1")
+        g("story reply", "beats=\(rows(w, "SELECT kind, cue, short FROM story_beat"))\nlog=\(rows(w, "SELECT summary FROM story_log"))\nask=\(rows(w, "SELECT state FROM story_ask"))")
+        // R8: the same ring again changes nothing.
+        let before = ["story_beat", "interpretation", "story_log", "story_thread"].map { rows(w, "SELECT count(*) FROM \($0)") }
+        let again = w.takeStoryReplies(ring([reply]), now: at, calendar: utc, apply: apply)
+        check("R8 the same ring twice applies once", "\(again)|" + ["story_beat", "interpretation", "story_log", "story_thread"].map { rows(w, "SELECT count(*) FROM \($0)") }.joined(separator: ","), "0|" + before.joined(separator: ","))
+        w.close()
+    }
+    // R1: a newcomer is named by the generator and the beat names the new id.
+    do {
+        let (w, apply) = fresh()
+        _ = w.takeStoryReplies(ring([newcomer]), now: at, calendar: utc, apply: apply)
+        let made = rows(w, "SELECT id, name, kind, origin, look FROM entity WHERE id <> 'e0123456789ab'")
+        let parts = made.components(separatedBy: "|")
+        yes("R1 a newcomer is one new entity, named by the generator, origin director", parts.count == 5 && parts[1] != "tinker" && !parts[1].isEmpty && parts[2] == "tinker" && parts[3] == "director" && parts[4].contains("revenuer"))
+        check("R1 the beat's who is the new id", rows(w, "SELECT who1 FROM story_beat"), parts[0])
+        check("R1 the plant targets the new id", rows(w, "SELECT kind, target_entity, state FROM plant"), "mood|\(parts[0])|hidden")
+        check("R1 a null thread leaves no open thread", rows(w, "SELECT count(*) FROM story_thread WHERE state = 'open'"), "0")
+        w.close()
+    }
+    // R2: unknown, stale, answered, local and declined rows are ignored.
+    do {
+        let (w, apply) = fresh()
+        let other = reply.replacingOccurrences(of: "a0123456789ab", with: "a0123456789ac")
+        check("R2 an unknown id changes nothing", "\(w.takeStoryReplies(ring([other]), now: at, calendar: utc, apply: apply))|" + rows(w, "SELECT count(*) FROM story_beat") + "|" + rows(w, "SELECT state FROM story_ask"), "0|0|written")
+        w.close()
+        for state in ["local", "expired", "answered", "declined"] {
+            let (w2, apply2) = fresh(askState: state)
+            let n = w2.takeStoryReplies(ring([reply]), now: at, calendar: utc, apply: apply2)
+            check("R2 a \(state) row is not applied and keeps its state", "\(n)|" + rows(w2, "SELECT count(*) FROM story_beat") + "|" + rows(w2, "SELECT state FROM story_ask"), "0|0|\(state)")
+            w2.close()
+        }
+        let (w3, apply3) = fresh()
+        check("R2 a reply after the 15-minute deadline is ignored", "\(w3.takeStoryReplies(ring([reply]), now: fixedNow.addingTimeInterval(901), calendar: utc, apply: apply3))|" + rows(w3, "SELECT state FROM story_ask"), "0|written")
+        w3.close()
+    }
+    // A decline marks the row declined.
+    do {
+        let (w, apply) = fresh()
+        try? w.story.insertAsk(id: "a00000000000c", day: "2026-05-28", slot: "pm", madeAt: fixedNow)
+        check("R2 a decline marks its row declined and nothing else", "\(w.takeStoryReplies(ring([declined]), now: at, calendar: utc, apply: apply))|" + rows(w, "SELECT id, state FROM story_ask ORDER BY id"), "1|a00000000000c|declined;a0123456789ab|written")
+        let mixed = w.takeStoryReplies(Data(storyLiteral("STORY_RING_CONTRACT")!.utf8), now: at, calendar: utc, apply: apply)
+        check("R2 the contract ring: the decline is already done, the reply is applied", "\(mixed)|" + rows(w, "SELECT state FROM story_ask ORDER BY id"), "1|declined;answered")
+        w.close()
+    }
+    // R3: a malformed or oversize ring gives no rows, the ask stays written, and the cadence takes the slot local at +15 minutes.
+    do {
+        let (w, apply) = fresh()
+        let pad = String(repeating: "x", count: 17_000)
+        let bad: [(String, Data)] = [
+            ("not json", Data("{nope".utf8)),
+            ("an unknown top key", Data("{\"ring\":[],\"v\":1,\"extra\":1}".utf8)),
+            ("a wrong version", Data("{\"ring\":[],\"v\":2}".utf8)),
+            ("a ring of four", ring([declined, declined, declined, declined])),
+            ("an oversize value", Data("{\"pad\":\"\(pad)\",\"ring\":[\(reply)],\"v\":1}".utf8)),
+            ("an unknown reply key", ring([reply.replacingOccurrences(of: "\"wants\":[]", with: "\"wants\":[],\"extra\":1")])),
+            ("a wrong type", ring([reply.replacingOccurrences(of: "\"summary\":\"Orrin asks about the honey run.\"", with: "\"summary\":5")])),
+            ("no beats", ring([reply.replacingOccurrences(of: "\"beats\":[{", with: "\"beats\":[],\"x\":[{").replacingOccurrences(of: "\"x\"", with: "\"x2\"")])),
+            ("a bad ref", ring([newcomer.replacingOccurrences(of: "\"ref\":\"n1\"", with: "\"ref\":\"n10\"")])),
+        ]
+        for (name, data) in bad {
+            let n = w.takeStoryReplies(data, now: at, calendar: utc, apply: apply)
+            check("R3 \(name) gives nothing", "\(n)|" + rows(w, "SELECT count(*) FROM story_beat") + "|" + rows(w, "SELECT state FROM story_ask"), "0|0|written")
+        }
+        // One bad entry beside a good one: the good one stays.
+        let one = w.takeStoryReplies(ring([reply.replacingOccurrences(of: "\"v\":1,\"wants\"", with: "\"v\":1,\"wants\""), "{\"id\":\"a0123456789ad\"}", reply]), now: at, calendar: utc, apply: apply)
+        check("R3 a bad entry beside a good one leaves the good one", "\(one)|" + rows(w, "SELECT state FROM story_ask"), "1|answered")
+        w.close()
+        // After the deadline, the director says the slot goes local.
+        var cal = utc; cal.timeZone = TimeZone(identifier: "UTC")!
+        let ask = AskRecord(slot: "am", at: fixedNow, tries: 1, state: .written, id: "a0123456789ab")
+        let inp = CadenceInput(now: fixedNow.addingTimeInterval(900), calendar: cal, hours: (0, 24), firstActivity: nil, lastActivity: nil, asks: [ask], triggers: [], creative: true)
+        check("R3 the cadence plans the slot locally at +15 minutes", "\(Director.step(inp))", "\([DirectorAction.planLocal(slot: "am", markAskID: "a0123456789ab")])")
+    }
+    // R4: a stored Slack name in a reply text drops that part, the rest is kept.
+    do {
+        let (w, apply) = fresh()
+        try? w.store.execute("INSERT INTO slack_name(id, kind, name, saved_at, named_at) VALUES ('U0EXAMPLE08', 'person', 'Jeb', 1000, 1500)")
+        _ = w.takeStoryReplies(ring([reply]), now: at, calendar: utc, apply: apply)
+        check("R4 a beat naming a stored Slack name is not saved, and the reply is still answered", rows(w, "SELECT count(*) FROM story_beat") + "|" + rows(w, "SELECT state FROM story_ask"), "0|answered")
+        check("R4 the gist and summary with no such name are kept", rows(w, "SELECT count(*) FROM interpretation") + "|" + rows(w, "SELECT summary FROM story_log"), "1|Orrin asks about the honey run.")
+        let hit = StoryReply.slackHit(names: ["Pike Jones", "!!!", ""])
+        yes("R4 the check is whole words, any case, and ignores empty names", hit("pike jones waved") && !hit("a pikeman jonesed") && !hit("no names here!!!"))
+        w.close()
+    }
 }
 
 // pure gates

@@ -18,6 +18,7 @@ public enum PlayerEvent {
 /// What moved on its own.
 public enum SimEvent {
     case storyChanged                 // what the story shows changed at a deadline
+    case storyTrigger(Date)           // a return, people together or a project shift just happened: a reason to ask the model (the cadence debounces it)
 }
 
 /// What is true now: the story's view, the farm's snapshot (meaning half and the registered systems, holidays included),
@@ -40,9 +41,9 @@ public final class Sim {
     private let story: StorySystem
     private var farm = Farm()
     private var handlers: [(SimEvent) -> Void] = []
-    private let currents: Currents
-    private let canonStore: CanonStore
-    private let currentsSeed: UInt64
+    private var currents: Currents
+    private var canonStore: CanonStore
+    private var currentsSeed: UInt64
     private let textFit: TextFit
     private var beatSource: LocalBeatSource?
 
@@ -72,8 +73,26 @@ public final class Sim {
         StoryLocal.take(canon: canon, cue: cue, at: at).map { ($0.id, $0.short) }
     }
 
-    /// Plans the local director's beats for a slot ("am" or "pm") at the clock's now, and saves the currents. Nothing in the app calls
-    /// this yet (chunk 3.7 wires the cadence).
+    /// Moves the sim onto the world's canon store (the app starts with the in-memory one, before the world is open): the currents are
+    /// rebuilt on `seed` and restored from what the store saved. Call it before any signal comes in that should be kept.
+    public func attachCanon(_ store: CanonStore, seed: UInt64) {
+        canonStore = store
+        currentsSeed = seed
+        currents = Currents(seed: seed)
+        if let saved = store.loadCurrents() { currents.restore(saved) }
+    }
+
+    /// Takes a parsed model reply in at the clock's now (`Director.apply`) and saves the currents. `slackHit` says whether a text holds a
+    /// stored Slack name; the sim never sees the names.
+    @discardableResult
+    public func applyReply(_ reply: DirectorReply, slackHit: (String) -> Bool) -> ApplyResult {
+        let r = Director.apply(reply, canon: canon, currents: currents, fit: textFit, slackHit: slackHit, now: clock.now)
+        canonStore.saveCurrents(currents.export())
+        return r
+    }
+
+    /// Plans the local director's beats for a slot ("am", "pm", or "event" for an event slot) at the clock's now, and saves the currents.
+    /// The app's story driver calls it when the cadence says the slot goes to the local director.
     public func planLocal(slot: String) { plan(slot: slot, at: clock.now) }
 
     /// Replays the slots of the working days in (`from`, `to`], 11:00 "am" and 14:00 "pm" local, through the same code as `planLocal`.
@@ -99,6 +118,7 @@ public final class Sim {
             let signals = SessionSignals.derive(prev: before, next: records, now: clock.now, calendar: clock.calendar)
             for sig in signals { currents.feed(sig) }
             if !signals.isEmpty { canonStore.saveCurrents(currents.export()) }
+            if signals.contains(where: { [.returned, .together, .projectShift].contains($0.kind) }) { emit(.storyTrigger(clock.now)) }
         case .signal(let sig):
             currents.feed(sig)
             canonStore.saveCurrents(currents.export())

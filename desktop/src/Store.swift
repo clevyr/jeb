@@ -1,7 +1,8 @@
-// Jeb's store, read for four things only: the `farm` key, the `live:*` keys
+// Jeb's store, read for five things only: the `farm` key, the `live:*` keys
 // (one per running session, see the mod's hooks/live.ts), the `areas` key (the
-// projects' areas, see Area.swift) and the `slackdir:*` keys (sealed Slack names, kept as bytes
-// and opened only by SlackHarvest.swift while "Load Slack names" is on). Every other key is
+// projects' areas, see Area.swift), the `slackdir:*` keys (sealed Slack names, kept as bytes
+// and opened only by SlackHarvest.swift while "Load Slack names" is on) and the `story` key (the
+// model's reply ring, kept as bytes and parsed only by World/StoryReply.swift; a value over 16 KiB is skipped). Every other key is
 // skipped as bytes by a small scanner and never decoded, so nothing else in the
 // file (the sessions' heartbeats among them) is ever parsed, kept or passed on.
 //
@@ -34,6 +35,9 @@ func refreshStorePath() {
     storePath = resolveStorePath()
 }
 
+/// The cap on the `story` key's value: the same number as STORY_RING_MAX_BYTES in mod/tests/fixtures/story-contract.ts and StoryReply.ringMaxBytes.
+let STORY_RING_MAX_BYTES = 16_384
+
 enum StoreLimits {
     static let fileBytes = 8 << 20     // a bigger file is not read at all
     static let farmBytes = 2 << 20
@@ -42,6 +46,7 @@ enum StoreLimits {
     static let areasBytes = 24 * 1536  // the areas object: 24 areas of about 1.5 KB at most
     static let slackdirBytes = 64 << 10 // one sealed Slack name record (the plugin's own cap is 44 KiB of names, sealed and encoded)
     static let slackdirRecords = 8     // sealed records read; the plugin keeps one per running session
+    static let storyBytes = STORY_RING_MAX_BYTES // the `story` ring (3 replies); a bigger value is skipped and never decoded
 }
 
 /// The parts of the store the desktop may read, as raw JSON bytes per key.
@@ -50,10 +55,11 @@ struct StoreSlices: Equatable {
     var live: [String: Data] = [:] // token -> record bytes
     var areas: Data?
     var slackdir: [String: Data] = [:] // token -> sealed record bytes (opened only by SlackStoreNames, never decoded here)
+    var story: Data?                   // the model's reply ring, as bytes (parsed only by StoryReply)
 }
 
 /// Splits the top level of a JSON object into keys and value byte ranges, and
-/// keeps only `farm`, `live:<token>`, `slackdir:<token>` and `areas` values. Other values are stepped over
+/// keeps only `farm`, `live:<token>`, `slackdir:<token>`, `story` and `areas` values. Other values are stepped over
 /// (strings and brackets matched, nothing decoded). Returns nil for anything that
 /// is not a well-formed top-level object.
 func storeSlices(_ data: Data) -> StoreSlices? {
@@ -116,6 +122,8 @@ func storeSlices(_ data: Data) -> StoreSlices? {
             let key = String(decoding: UnsafeBufferPointer(rebasing: b[keyRange]), as: UTF8.self)
             if key == "farm" {
                 if valueRange.count <= StoreLimits.farmBytes { out.farm = Data(UnsafeBufferPointer(rebasing: b[valueRange])) }
+            } else if key == "story" {
+                if valueRange.count <= StoreLimits.storyBytes { out.story = Data(UnsafeBufferPointer(rebasing: b[valueRange])) }
             } else if key == "areas" {
                 if valueRange.count <= StoreLimits.areasBytes { out.areas = Data(UnsafeBufferPointer(rebasing: b[valueRange])) }
             } else if key.hasPrefix("live:") {
@@ -236,10 +244,13 @@ final class StoreSource {
     private(set) var live: [String: LiveRecord] = [:]
     private(set) var areas = Areas()
     private(set) var reads = 0
+    /// Whether the last `refresh` saw the `story` ring change (the model wrote a reply). The refresh's result tuple is for the scene's three parts.
+    private(set) var storyChanged = false
 
     /// Re-reads if the file changed (by mtime, size and inode) or `force`.
     /// Returns which parts changed.
     func refresh(force: Bool = false) -> (farm: Bool, live: Bool, areas: Bool) {
+        storyChanged = false
         refreshStorePath()
         var st = stat()
         guard stat(storePath, &st) == 0 else { return (false, false, false) }
@@ -276,6 +287,7 @@ final class StoreSource {
             areasChanged = next != areas
             areas = next
         }
+        storyChanged = parts.story != slices.story && parts.story != nil
         slices = parts
         return (farmChanged, liveChanged, areasChanged)
     }

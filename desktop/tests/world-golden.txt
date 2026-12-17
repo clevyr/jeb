@@ -316,6 +316,10 @@ signals=2 from slack raw_day counts only
 dump=
 current c3b0ca389c35a chatter 1000 born=1780000000 fed=1780000000 faded=- read=0 [slack=1000]
 
+== story reply
+beats=meet|road|Honey run, Jeb?
+log=Orrin asks about the honey run.
+ask=answered
 == gates
 shutdown: wait under 10 s, proceed at 10 s or idle
 menu: status line replaced, items off, actions refused

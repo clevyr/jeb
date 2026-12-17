@@ -312,7 +312,7 @@ final class App {
         heartbeat.migrating = { [weak self] in self?.migrating ?? false }
         heartbeat.start()
         sim.ingest(.live(source.live))
-        sim.onEvent { [weak self] _ in self?.storyChanged() }
+        sim.onEvent { [weak self] e in if case .storyChanged = e { self?.storyChanged() } }
         watcher = StoreWatcher(path: storePath) { [weak self] in self?.storeChanged(by: "watch") }
         watcher?.start()
         // Started while the screen is locked: the notifications only report changes.
@@ -408,6 +408,11 @@ final class App {
     }
     /// Every minute, with the clock's other things (the connector host's rescan).
     var onMinute: (() -> Void)?
+    /// The story driver's hooks (set once the world is open): live records were seen, and the model wrote its `story` ring.
+    var onActivity: (([String: LiveRecord]) -> Void)?
+    var onStory: ((Data) -> Void)?
+    /// The `story` ring as the last store read saw it (nil when there is none, or it was over its cap).
+    var storySlice: Data? { source.slices.story }
 
     /// The store changed (or may have): what the scenes draw from it, re-read and applied.
     private func storeChanged(by how: String) {
@@ -417,6 +422,8 @@ final class App {
         storePending = false
         let t0 = Date()
         let changed = source.refresh()
+        if changed.live { onActivity?(source.live) }
+        if source.storyChanged, let ring = source.slices.story { onStory?(ring) }
         guard changed.farm || changed.live || changed.areas else { return }
         if changed.areas { sim.ingest(.areas(source.areas)) }
         if changed.farm { sim.ingest(.farm(source.farm)) }
@@ -863,6 +870,7 @@ func startConnectors(facts: RawFactSink? = nil) {
 
 /// The world store (World/World.swift) and the job queue. Both are touched from the main thread only, after the open.
 var world: World?
+var storyDirector: StoryDirector?
 /// The world from creation, before its open returns, so a shutdown can see a migration that is still running. Main thread.
 var pendingWorld: World?
 var jobQueue: JobQueue?
@@ -908,6 +916,19 @@ func startWorld() {
             host?.onUnpark = { queue.unparkPlugin($0) }
             queue.start()
             log("world: job queue started\(host == nil ? " (no plugins; backup only)" : "")")
+            // the story driver: asks, replies, the local director's slots, the hourly signals and the outage count
+            if let seed = opened.withStory({ $0.meta("world_seed") }).flatMap({ UInt64($0) }) {
+                desktop.sim.attachCanon(opened.canonStore, seed: seed)
+                let driver = StoryDirector(world: opened, sim: desktop.sim, settings: settings)
+                storyDirector = driver
+                desktop.onActivity = { driver.noteActivity(live: $0) }
+                desktop.onStory = { driver.takeReplies($0) }
+                if let ring = desktop.storySlice { driver.takeReplies(ring) }
+                driver.start()
+                let before = desktop.onMinute
+                desktop.onMinute = { before?(); driver.tick() }
+                log("story: driver started")
+            }
             // thinning, daily: the minute tick checks, the work runs off the main thread
             var lastThin = Date()
             let previous = desktop.onMinute

@@ -142,7 +142,7 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
             }
         }
         watcher?.start()
-        sim.onEvent { _ in scene.apply(farm: source.farm, live: source.live); step("story") }
+        sim.onEvent { e in if case .storyChanged = e { scene.apply(farm: source.farm, live: source.live); step("story") } }
     }
     // Pictures every JEB_BENCH_SHOT_EVERY seconds into JEB_BENCH_SHOTS (a folder), for a look at the dynamics.
     let shotDir = env["JEB_BENCH_SHOTS"], shotEvery = Double(env["JEB_BENCH_SHOT_EVERY"] ?? "") ?? 2

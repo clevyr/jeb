@@ -17,11 +17,13 @@ public enum AskState: String { case written, answered, declined, expired, local 
 
 /// One of today's `story_ask` rows: its slot (`am`, `pm`, `event`), when it was made, its tries (retries included) and its state.
 public struct AskRecord: Equatable {
+    /// The row's id when it came from the world's table (the cadence never reads it; the driver uses it to mark the row).
+    public let id: String?
     public let slot: String
     public let at: Date
     public let tries: Int
     public let state: AskState
-    public init(slot: String, at: Date, tries: Int, state: AskState) { self.slot = slot; self.at = at; self.tries = tries; self.state = state }
+    public init(slot: String, at: Date, tries: Int, state: AskState, id: String? = nil) { self.id = id; self.slot = slot; self.at = at; self.tries = tries; self.state = state }
 }
 
 public struct CadenceInput {

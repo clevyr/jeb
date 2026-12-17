@@ -224,6 +224,16 @@ public final class Canon {
         return store.saveEntity(e) ? e : nil
     }
 
+    /// The model asked for this entity to leave: step one of the two-step departure. A new, here or dormant entity goes to `leaving`
+    /// (a farewell is owed); `sweep` takes it to `gone` once it has been unseen long enough, and the local director gives the farewell
+    /// in between. An entity already leaving or gone is left alone. Returns the entity as saved, nil when nothing changed.
+    @discardableResult
+    public func depart(_ id: String, now: Date) -> CanonEntity? {
+        guard var e = entity(id), e.state == .new || e.state == .here || e.state == .dormant else { return nil }
+        e.state = .leaving
+        return store.saveEntity(e) ? e : nil
+    }
+
     // MARK: Sweep
 
     /// The daily upkeep at `now`: entities step along their lifecycle (one step each), hidden plants sprout when their time has come

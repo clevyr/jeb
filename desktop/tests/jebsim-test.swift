@@ -289,5 +289,6 @@ runCanonTests(check)
 runLocalTests(check)
 runSpotlightTests(check)
 runCadenceTests(check)
+runDirectorTests(check)
 
 exit(failed ? 1 : 0)
