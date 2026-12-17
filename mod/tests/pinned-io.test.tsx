@@ -42,8 +42,8 @@ const host = (files: Record<string, string>, error?: unknown) => {
   return { $, reads, calls }
 }
 
-test('PI1 readAppFile reads only flags.json and scope.json, in the app folder', async () => {
-  expect([...APP_FILES]).toEqual(['flags.json', 'scope.json'])
+test('PI1 readAppFile reads only flags.json, scope.json and story-ask.json, in the app folder', async () => {
+  expect([...APP_FILES]).toEqual(['flags.json', 'scope.json', 'story-ask.json'])
   const h = host({ '/scratch/jeb/flags.json': '{"creativeDrops":false}', '/scratch/jeb/scope.json': '{"v":1}' })
   expect(await readAppFile(h.$, 'flags.json')).toBe('{"creativeDrops":false}')
   expect(await readAppFile(h.$, 'scope.json')).toBe('{"v":1}')

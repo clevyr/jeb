@@ -134,7 +134,8 @@ import {
   withNewsSeen,
 } from './drops'
 import type { Claimed, Delivery } from './drops'
-import { FLAGS_FILE, isDropsOffByApp } from './flags'
+import { FLAGS_FILE, isDropsOffByApp, STORY_ASK_FILE } from './flags'
+import { askOf, askStory, claimAskAs, reserveStoryAs, ringIdsOf, ringWith, storyTakenOf } from './story'
 import { JEB_NEWS } from './news'
 import { isInScope, SCOPE_FILE, scopeOf } from './scope'
 import type { Scope } from './scope'
@@ -531,6 +532,8 @@ const fresh = () => ({
   startedAt: 0,
   dropLast: 0,
   isDropping: false,
+  // Whether this session is reading the story ask or running it (at most one at a time).
+  isStorying: false,
   dropPlay: null as { art: { sprites: Surprise['sprites']; custom: DropArt[] }; until: number } | null,
   creativity: 'on' as 'on' | 'off' | 'local',
   // The desktop app's creative-drops flag (see flags.ts), as last read at a decision
@@ -2113,6 +2116,10 @@ async function checkApp($: EngineInterface, isHousekeep = false): Promise<void> 
     if (isRead && !S.isEnding) {
       await applyLoad($, run, loadOf(text, S.nowMs / 1000), isHousekeep)
     }
+    // The story ask is looked at on the same check, but its model work runs on its own.
+    if (S === run && !S.isEnding && isCreative() && S.creativity !== 'local') {
+      detach(tendStory($, run))
+    }
   })()
   S.isChecking = true
   S.checking = work
@@ -2125,6 +2132,51 @@ async function checkApp($: EngineInterface, isHousekeep = false): Promise<void> 
       S.isChecking = false
       S.checking = undefined
     }
+  }
+}
+
+// The story ask the app wrote (story-ask.json), asked of the model once, whichever session sees it first: skipped when the ring
+// already holds its id or another session holds its claim; otherwise claimed (the write is read back, so two sessions never both
+// call), asked through the story budget and the reply, or a decline after two failed checks, put in the `story` ring. A
+// refusal, a timeout or no budget writes nothing. Runs apart from the check, one at a time.
+async function tendStory($: EngineInterface, run: typeof S): Promise<void> {
+  if (S.isStorying || S.isStoreLocked) {
+    return
+  }
+  S.isStorying = true
+  try {
+    const text = await readAppFile($, STORY_ASK_FILE)
+    const ask = askOf(text, S.nowMs / 1000)
+    if (!ask || typeof text !== 'string') {
+      return
+    }
+    if (ringIdsOf(await $.store.get('story')).includes(ask.id)) {
+      return
+    }
+    const nonce = secureHex(8)
+    let isMine = false
+    await saveStored($, 'storyTaken', saved => {
+      const claim = claimAskAs(saved, ask.id, nonce)
+      isMine = claim.ok
+
+      return claim.taken
+    })
+    if (!isMine || S.isStoreLocked) {
+      return
+    }
+    if (!storyTakenOf(await $.store.get('storyTaken')).claims.some(claim => claim.ask === ask.id && claim.by === nonce)) {
+      return
+    }
+    const result = await askStory($, text, ask, () => reserveStoryCall($))
+    if (!result || S.isStoreLocked || (S !== run && S.isEnding)) {
+      return
+    }
+    const entry = 'reply' in result ? result.reply : result.declined
+    await saveStored($, 'story', saved => ringWith(saved, entry) ?? saved)
+  } catch {
+    // an ask that cannot be run ends with nothing
+  } finally {
+    S.isStorying = false
   }
 }
 
@@ -2848,6 +2900,39 @@ async function reserveAreaCall($: EngineInterface) {
   }
   try {
     const stored = areaTakenOf(await $.store.get('areaTaken'))
+    if (stored.day !== claimed.day || !stored.ids.includes(nonce)) {
+      return false
+    }
+  } catch {
+    return false
+  }
+
+  return true
+}
+
+// Takes one of the day's three story calls on the stored reservations (`storyTaken`), one per attempt; whether there was one.
+// Like reserveAreaCall: the nonce is made once, `storyCalls` is the count, and the write is read back, so a call is made only
+// when the stored reservations are of the same day and hold the nonce.
+async function reserveStoryCall($: EngineInterface) {
+  if (S.isStoreLocked) {
+    return false
+  }
+  const nonce = secureHex(8)
+  let isOk = false
+  let claimed: { day: string; ids: string[] } | undefined
+  const kept = await saveStored($, 'storyTaken', saved => {
+    const taken = reserveStoryAs(saved, S.nowMs, nonce)
+    isOk = taken.ok
+    claimed = taken.ok ? taken.taken : undefined
+
+    return taken.taken
+  })
+  if (!isOk || !claimed) {
+    return false
+  }
+  await saveStored($, 'storyCalls', () => ({ day: kept.day, n: kept.ids.length }))
+  try {
+    const stored = storyTakenOf(await $.store.get('storyTaken'))
     if (stored.day !== claimed.day || !stored.ids.includes(nonce)) {
       return false
     }

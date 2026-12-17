@@ -80,7 +80,7 @@ enum C {
     ]
     /// Tests that hold the guarantees; they stay word for word.
     static let lockedTests = ["guard.test.tsx", "perf.test.tsx", "lore.test.tsx", "drops.test.tsx", "slack-read.test.tsx", "slack-dir.test.tsx", "slack-harvest.test.tsx", "slack-fetch.test.tsx", "pinned-io.test.tsx"]
-    static let pinnedLines = [("hooks/drops.ts", #"\bMODEL_DAILY_CAP\s*[:=]"#)]
+    static let pinnedLines = [("hooks/drops.ts", #"\bMODEL_DAILY_CAP\s*[:=]"#), ("hooks/story.ts", #"\bSTORY_DAILY_CAP\s*[:=]"#)]
     /// The engine regenerates it, so the builder's copy is never used or synced.
     static let typesDir = [".claude-plugin", "types"]
     // Categories from `claude plugin validate --json` that may not gain items, and ones that may.

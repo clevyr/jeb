@@ -16,6 +16,7 @@ purge $SB/home/Library/Application Support/Jeb/backups
 purge $SB/home/Library/Application Support/Jeb/install-mode
 purge $SB/home/Library/Application Support/Jeb/release-signers
 purge $SB/home/Library/Application Support/Jeb/release-state.json
+purge $SB/home/Library/Application Support/Jeb/story-ask.json
 purge $SB/home/Library/Application Support/Jeb/world-status.json
 purge $SB/home/Library/Application Support/Jeb/world.db
 purge $SB/home/Library/Application Support/Jeb/world.db-wal

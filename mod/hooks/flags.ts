@@ -18,6 +18,12 @@ export const FLAGS_MAX_BYTES = 4096
 // Where the flags file is.
 export const flagsPathOf = (jebHome: string | undefined, home: string | undefined) => appFilePathOf(jebHome, home, FLAGS_FILE)
 
+// The story engine's ask, written by the app (see story.ts) and read only while Creative drops are on.
+export const STORY_ASK_FILE = 'story-ask.json'
+
+// Where the story ask file is.
+export const storyAskPathOf = (jebHome: string | undefined, home: string | undefined) => appFilePathOf(jebHome, home, STORY_ASK_FILE)
+
 // Where the Slack scope file is (see scope.ts).
 export const scopePathOf = (jebHome: string | undefined, home: string | undefined) => appFilePathOf(jebHome, home, SCOPE_FILE)
 

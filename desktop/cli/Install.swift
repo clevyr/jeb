@@ -924,10 +924,11 @@ func uninstallDesktop(purge: Bool, deleteWorld: Bool = false) {
         unlink(stateHome + "/quit")
     }
     fin(dryRun ? "would remove" : "removed")
-    // Jeb's world: the database and its sidecars, the corrupt move-asides, the status and migration markers, the lock and the backups.
+    // Jeb's world: the database and its sidecars, the corrupt move-asides, the status and migration markers, the lock, the backups
+    // and the story ask the app wrote for the plugin. The plugin's own store (the `story` key) is never edited here.
     // --purge empties the whole folder below, so it needs no lines of its own here.
     let worldFiles = isDir(stateHome) ? ((try? fm.contentsOfDirectory(atPath: stateHome)) ?? []).sorted().filter {
-        ["world.db", "world.db-wal", "world.db-shm", "world-status.json", "world-migrating", "world.lock", "backups"].contains($0) || $0.hasPrefix("world.db.corrupt-")
+        ["world.db", "world.db-wal", "world.db-shm", "world-status.json", "world-migrating", "world.lock", "backups", "story-ask.json"].contains($0) || $0.hasPrefix("world.db.corrupt-")
     }.map { stateHome + "/" + $0 } : []
     if !purge && deleteWorld && !worldFiles.isEmpty {
         lead("Jeb's world")

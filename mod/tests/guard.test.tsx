@@ -726,8 +726,10 @@ test('GD1 through a stretch of work Jeb reads no file, registers no command, and
     if (watched.includes(event)) {
       const hook = rest[rest.length - 1]
       rest[rest.length - 1] = (...args: any[]) => {
-        // The one file Jeb may read is the app's flags file, for the creative drops and the Slack names' load signal.
-        if (!(event === 'fs.read' && args[1]?.path === '/home/zxquser/Library/Application Support/Jeb/flags.json')) {
+        // The files Jeb may read are the app's flags file, for the creative drops and the Slack names' load signal, and the app's
+        // story ask (story-ask.json), for the story director.
+        const appFiles = ['flags.json', 'story-ask.json'].map(name => `/home/zxquser/Library/Application Support/Jeb/${name}`)
+        if (!(event === 'fs.read' && appFiles.includes(args[1]?.path))) {
           asked.push(event)
         }
 

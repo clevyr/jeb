@@ -13,6 +13,7 @@ remove $SB/home/Library/LaunchAgents/com.jeb.desktop.update.plist
 remove $SB/home/Library/LaunchAgents/com.jeb.desktop.release.plist
 remove $SB/home/Applications/JebDesktop.app
 delete $SB/home/Library/Application Support/Jeb/backups
+delete $SB/home/Library/Application Support/Jeb/story-ask.json
 delete $SB/home/Library/Application Support/Jeb/world-status.json
 delete $SB/home/Library/Application Support/Jeb/world.db
 delete $SB/home/Library/Application Support/Jeb/world.db-wal

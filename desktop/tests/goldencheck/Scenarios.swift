@@ -257,7 +257,7 @@ func installs() {
                           (["--delete-world", "--purge", "--dry-run", "--verbose"], "world-delete-purge-dry-run-verbose")] {
         sb = bundleSB("un-" + name)
         v = sb.jeb + "/versions/v1.4.0"
-        for f in ["world.db", "world.db-wal", "world-status.json"] { writeText(sb.state + "/" + f, "x") }
+        for f in ["world.db", "world.db-wal", "world-status.json", "story-ask.json"] { writeText(sb.state + "/" + f, "x") }
         mkdirs(sb.state + "/backups")
         writeText(sb.state + "/backups/world-20260101.db.lzma", "x")
         write("runtime/uninstall/\(name).txt", sb.snapshot(sb.script(v + "/uninstall", flags, tool: .uninstall), plists: false))

@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-// The only file reads Jeb makes: two small files the desktop app writes in its state
+// The only file reads Jeb makes: three small files the desktop app writes in its state
 // folder. The names are fixed here, so no other file can be read through this module.
 // The creative builder may not change this file, and the plugin's one file read is here.
 
-export const APP_FILES = Object.freeze(['flags.json', 'scope.json'] as const)
+export const APP_FILES = Object.freeze(['flags.json', 'scope.json', 'story-ask.json'] as const)
 export type AppFile = (typeof APP_FILES)[number]
 
 // Where one of the app's files is: JEB_HOME when it is set, else the app's usual
