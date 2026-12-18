@@ -227,6 +227,7 @@ mod/hooks/slack-dir.ts
 mod/hooks/slack-fetch.ts
 mod/hooks/slack-harvest.ts
 mod/hooks/slack-read.ts
+mod/hooks/story.ts
 mod/hooks/surprise.ts
 mod/hooks/unlocks.ts
 mod/hooks/util.ts
@@ -259,6 +260,7 @@ mod/tests/slack-fetch.test.tsx
 mod/tests/slack-harvest.test.tsx
 mod/tests/slack-read.test.tsx
 mod/tests/slack-trust.test.tsx
+mod/tests/story.test.tsx
 mod/tests/world-view.test.tsx
 mod/tsconfig.json
 mod/types/index.d.ts
@@ -452,6 +454,7 @@ mod/hooks/slack-dir.ts
 mod/hooks/slack-fetch.ts
 mod/hooks/slack-harvest.ts
 mod/hooks/slack-read.ts
+mod/hooks/story.ts
 mod/hooks/surprise.ts
 mod/hooks/unlocks.ts
 mod/hooks/util.ts
@@ -484,6 +487,7 @@ mod/tests/slack-fetch.test.tsx
 mod/tests/slack-harvest.test.tsx
 mod/tests/slack-read.test.tsx
 mod/tests/slack-trust.test.tsx
+mod/tests/story.test.tsx
 mod/tests/world-view.test.tsx
 mod/tsconfig.json
 mod/types/index.d.ts
