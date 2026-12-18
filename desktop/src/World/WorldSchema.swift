@@ -24,7 +24,7 @@ struct WorldMigration {
 
 enum WorldSchema {
     /// The schema number this build writes. A database with a larger `user_version` is left alone.
-    static let current = 6
+    static let current = 7
 
     static let migrations: [WorldMigration] = [
         WorldMigration(version: 1, apply: migration1),
@@ -33,12 +33,13 @@ enum WorldSchema {
         WorldMigration(version: 4, apply: migration4),
         WorldMigration(version: 5, apply: migration5),
         WorldMigration(version: 6, apply: migration6),
+        WorldMigration(version: 7, apply: migration7),
     ]
 
     static let tableNames = [
         "raw_fact", "raw_day", "chronicle_day", "job_state", "migration_log", "import_log",
         "connector", "connector_value", "observed_seq", "slack_name",
-        "story_meta", "entity", "entity_current", "local_name", "current", "current_share", "interpretation", "plant", "story_beat", "story_log",
+        "story_meta", "entity", "entity_current", "local_name", "current", "current_share", "interpretation", "plant", "story_beat_who", "story_beat", "story_log",
         "story_thread", "story_ask", "story_want", "entity_archive",
     ]
 
@@ -244,6 +245,27 @@ enum WorldSchema {
             PRIMARY KEY(current_id, source)
         ) STRICT
         """,
+    ]
+
+    /// Migration 7 (story engine): a beat names any number of entities. `story_beat_who` holds them in order (`ord` from 0, an entity once per beat),
+    /// and the two entity ids already in `story_beat.who1` and `who2` are copied across. Those two columns stay: SQLite cannot DROP a column that
+    /// carries a foreign key, and a table rebuild is not worth it. Nothing reads or writes them any more, so a new row leaves them NULL.
+    static func migration7(_ db: WorldConnection, _ context: MigrationContext) throws {
+        for sql in migration7Statements { try db.exec(sql) }
+    }
+
+    private static let migration7Statements = [
+        """
+        CREATE TABLE story_beat_who(
+            beat_id TEXT NOT NULL REFERENCES story_beat(id) ON DELETE CASCADE,
+            ord INTEGER NOT NULL CHECK(ord >= 0),
+            entity_id TEXT NOT NULL REFERENCES entity(id),
+            PRIMARY KEY(beat_id, ord),
+            UNIQUE(beat_id, entity_id)
+        ) STRICT
+        """,
+        "INSERT INTO story_beat_who(beat_id, ord, entity_id) SELECT id, 0, who1 FROM story_beat WHERE who1 IS NOT NULL",
+        "INSERT INTO story_beat_who(beat_id, ord, entity_id) SELECT id, CASE WHEN who1 IS NULL THEN 0 ELSE 1 END, who2 FROM story_beat WHERE who2 IS NOT NULL AND who2 IS NOT who1",
     ]
 
     private static let migration5DropStatements = [

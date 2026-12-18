@@ -69,8 +69,33 @@ public final class Sim {
     /// The canon over the store, on the clock's calendar now (the canon keeps no state of its own).
     private var canon: Canon { Canon(store: canonStore, seed: currentsSeed, theme: .appalachian, calendar: clock.calendar) }
 
-    private func takeBeat(cue: Cue, at: Date) -> (id: String, short: String)? {
-        StoryLocal.take(canon: canon, cue: cue, at: at).map { ($0.id, $0.short) }
+    /// Takes the due beat and resolves what it draws (nil cast when it draws nothing): its live figures as people, things, its place and a
+    /// crowd of seeded onlookers, each with its kit (no per-beat counts; the Stage draws what fits). The caller shows it for the beat's
+    /// cue slot (road, arrive or stay).
+    private func takeBeat(cue: Cue, at: Date) -> TakenBeat? {
+        let c = canon
+        guard let b = StoryLocal.take(canon: c, cue: cue, at: at) else { return nil }
+        return TakenBeat(id: b.id, short: b.short, kind: b.kind, duration: b.duration, cast: Self.cast(of: b, canon: c))
+    }
+
+    static func cast(of b: StoryBeat, canon c: Canon) -> StageCast? {
+        let entities = c.entities()
+        func live(_ id: String) -> CanonEntity? { entities.first { $0.id == id && $0.state != .gone } }
+        let named = b.who.compactMap(live)
+        let people = named.filter { $0.role == .figure }
+        let things = named.filter { $0.role == .thing }
+        let placeEntity = (b.place.flatMap(live).flatMap { $0.role == .place ? $0 : nil }) ?? named.first { $0.role == .place }
+        let crowdCount = max(0, b.crowd)
+        var kits: [String: Kit] = [:]
+        for e in people + things + (placeEntity.map { [$0] } ?? []) { kits[e.id] = c.kit(of: e) }
+        let grounded = StoryGate.ground(kits, members: Set(kits.keys)).kits
+        func stage(_ e: CanonEntity) -> StageKit { let k = grounded[e.id]!; return StageKit(id: e.id, kit: k.json, rests: k.rests.text) }
+        let crowd = (0..<crowdCount).map { i -> StageKit in
+            let k = KitDerive.crowd(beat: b.id, index: i)
+            return StageKit(id: "\(b.id)#\(i)", kit: k.json, rests: k.rests.text)
+        }
+        guard !people.isEmpty || !things.isEmpty || !crowd.isEmpty || placeEntity != nil else { return nil }
+        return StageCast(beat: b.id, people: people.map(stage), things: things.map(stage), crowd: crowd, place: placeEntity.map(stage), order: b.who.filter { id in (people + things).contains { $0.id == id } })
     }
 
     /// Moves the sim onto the world's canon store (the app starts with the in-memory one, before the world is open): the currents are
@@ -153,7 +178,7 @@ public final class Sim {
 
 /// The story's beat source: asks the sim for a due beat and keeps nothing itself.
 private final class LocalBeatSource: StoryBeatSource {
-    private let take: (Cue, Date) -> (id: String, short: String)?
-    init(_ take: @escaping (Cue, Date) -> (id: String, short: String)?) { self.take = take }
-    func takeBeat(cue: Cue, at: Date) -> (id: String, short: String)? { take(cue, at) }
+    private let take: (Cue, Date) -> TakenBeat?
+    init(_ take: @escaping (Cue, Date) -> TakenBeat?) { self.take = take }
+    func takeBeat(cue: Cue, at: Date) -> TakenBeat? { take(cue, at) }
 }

@@ -10,6 +10,8 @@
 //   wait      s: seconds to move on, firing each wake in order; beat: seconds between store re-writes (records re-stamped).
 //   jump      to: set the clock to a local time (no wakes fire).
 //   print     tag: a step line now.
+//   story     file: the replies the loader returns for that name, each applied to the sim (no Slack names are stored), then a line
+//             "story applied=<n> admitted=<count>".
 //   section   name: handed to the section handler (the rule sections that need the app).
 
 import Foundation
@@ -36,6 +38,7 @@ public final class SimDay {
     let out: (String) -> Void
     let fixture: (String) -> Fixture?
     let section: (String, [String: Any]) -> Void
+    let replies: (String) -> [DirectorReply]
     var raw: [String: [String: Any]] = [:]
     var changed = false
     var lastDebug = ""
@@ -43,13 +46,15 @@ public final class SimDay {
     /// `out` takes one line; `fixture` reads a fixture store by the script's file name; `section` runs a named section
     /// after its "-- name" line (it prints through the same sink).
     public init(clock: ManualSimClock, sim: Sim, out: @escaping (String) -> Void,
-                fixture: @escaping (String) -> Fixture?, section: @escaping (String, [String: Any]) -> Void) {
+                fixture: @escaping (String) -> Fixture?, section: @escaping (String, [String: Any]) -> Void,
+                replies: @escaping (String) -> [DirectorReply] = { _ in [] }) {
         self.clock = clock
         self.sim = sim
         start = clock.now
         self.out = out
         self.fixture = fixture
         self.section = section
+        self.replies = replies
         sim.onEvent { [unowned self] e in if case .storyChanged = e { changed = true } }
     }
 
@@ -125,6 +130,10 @@ public final class SimDay {
             step(o["tag"] as? String ?? "jump")
         case "print":
             step(o["tag"] as? String ?? "print")
+        case "story":
+            let list = replies(o["file"] as? String ?? "")
+            let admitted = list.reduce(0) { $0 + sim.applyReply($1, slackHit: { _ in false }).admitted.count }
+            out("story applied=\(list.count) admitted=\(admitted)")
         case "section":
             let name = o["name"] as? String ?? ""
             out("-- \(name)")

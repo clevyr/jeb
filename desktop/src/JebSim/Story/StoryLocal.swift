@@ -78,7 +78,7 @@ public enum StoryLocal {
     /// The earliest planned beat for the cue that is due by `now` on its local day, marked shown and returned. Nil when none is due.
     public static func take(canon: Canon, cue: Cue, at now: Date) -> StoryBeat? {
         let day = dateKey(of: now, calendar: canon.calendar)
-        guard var b = canon.beats(day: day).first(where: { $0.state == .planned && $0.cue == cue && $0.at <= now }) else { return nil }
+        guard var b = canon.beats(day: day).first(where: { $0.state == .planned && $0.cue.slot == cue.slot && $0.at <= now }) else { return nil }
         b.state = .shown
         return canon.saveBeat(b) ? b : nil
     }
@@ -111,29 +111,29 @@ public enum StoryLocal {
         var newcomers = 0   // at most Limits.newcomersPerRun a run; farewells are not capped
         var touched = Set(booked.flatMap(\.who))
         let cueFlip = draw.below(2)
-        func look(_ e: CanonEntity) -> String? { e.role == .figure ? e.look : nil }
         func line(_ list: [LocalLine], _ e: CanonEntity?) -> LocalLine? {
             guard !list.isEmpty else { return nil }
             return list[draw.below(list.count)].filled(name: e?.name ?? "", kind: e?.kind ?? "")
         }
-        func propose(_ kind: BeatKind, who: [String], _ l: LocalLine, look: String?, see: [String]) {
+        func propose(_ kind: BeatKind, who: [String], _ l: LocalLine, see: [String]) {
             let i = drafts.count
             let cue: Cue = (i + cueFlip) % 2 == 0 ? .road : .arrive
             let p = BeatProposal(id: canon.newBeatID(), kind: kind, who: who, cue: cue, at: now.addingTimeInterval(Double(i) * beatSpacing), duration: beatSeconds,
-                                 line: l.line, short: l.short, look: look, crowd: 0, origin: .local)
+                                 line: l.line, short: l.short, crowd: 0, origin: .local,
+                                 kits: who.compactMap { id in entity(id).map { ProposalKit(entity: id, kit: canon.kit(of: $0)) } })
             drafts.append(Draft(proposal: p, see: see))
         }
 
         // a. What the sweep brought: farewells, returns, sprouts.
         for e in entities where e.state == .leaving && !farewelled.contains(e.id) {
-            if let l = line(StoryLocalPool.lines(.farewell, role: e.role), e) { propose(.farewell, who: [e.id], l, look: look(e), see: []) }
+            if let l = line(StoryLocalPool.lines(.farewell, role: e.role), e) { propose(.farewell, who: [e.id], l, see: []) }
         }
         let live = currents.live(now: now)
         for c in live {
             for link in currents.entities(of: c.id) {
                 guard let e = entity(link.entity), e.state == .dormant, !touched.contains(e.id) else { continue }
                 if let l = line(StoryLocalPool.lines(.return, role: e.role), e) {
-                    propose(.return, who: [e.id], l, look: look(e), see: [e.id])
+                    propose(.return, who: [e.id], l, see: [e.id])
                     touched.insert(e.id)
                 }
             }
@@ -146,7 +146,7 @@ public enum StoryLocal {
             var list = StoryLocalPool.sprout(kind: p.kind, named: target != nil)
             if list.isEmpty { list = StoryLocalPool.sprout(kind: "mood", named: target != nil) }
             guard let l = line(list, target) else { continue }
-            propose(.moment, who: target.map { [$0.id] } ?? [], l, look: target.flatMap(look), see: target.map { $0.state == .leaving ? [] : [$0.id] } ?? [])
+            propose(.moment, who: target.map { [$0.id] } ?? [], l, see: target.map { $0.state == .leaving ? [] : [$0.id] } ?? [])
             if let t = target { touched.insert(t.id) }
         }
 
@@ -176,7 +176,7 @@ public enum StoryLocal {
             if let here = linked.first(where: { $0.state == .here || $0.state == .new }) {
                 figure = here
                 if !touched.contains(here.id), let l = line(StoryLocalPool.lines(.moment, role: here.role), here) {
-                    propose(.moment, who: [here.id], l, look: look(here), see: [here.id])
+                    propose(.moment, who: [here.id], l, see: [here.id])
                     touched.insert(here.id)
                 }
             } else if let dormant = linked.first(where: { $0.state == .dormant }) {
@@ -184,13 +184,13 @@ public enum StoryLocal {
             } else if hasReading && newcomers < Limits.newcomersPerRun {
                 let rows = StoryLocalPool.cast(c.kind)
                 let row = rows[draw.below(rows.count)]
-                if let e = canon.create(role: row.role, kind: row.kind, trait: row.trait, look: row.look, origin: .local, now: now) {
+                if let e = canon.create(role: row.role, kind: row.kind, trait: row.trait, kit: nil, origin: .local, now: now) {
                     newcomers += 1
                     entities = canon.entities()
                     currents.link(entity: e.id, current: c.id, weightMilli: 600)
                     figure = e
                     touched.insert(e.id)
-                    if let l = line(StoryLocalPool.lines(.meet, role: e.role), e) { propose(.meet, who: [e.id], l, look: look(e), see: [e.id]) }
+                    if let l = line(StoryLocalPool.lines(.meet, role: e.role), e) { propose(.meet, who: [e.id], l, see: [e.id]) }
                 }
             }
 
@@ -215,7 +215,7 @@ public enum StoryLocal {
         let admitted = Set(result.admitted)
         for d in drafts where admitted.contains(d.proposal.id) {
             let p = d.proposal
-            let beat = StoryBeat(id: p.id, day: day, at: p.at, duration: p.duration, kind: p.kind, who: p.who, cue: p.cue, line: p.line, short: p.short, author: .local)
+            let beat = StoryBeat(id: p.id, day: day, at: p.at, duration: p.duration, kind: p.kind, who: p.who, cue: p.cue, line: p.line, short: p.short, author: .local, crowd: p.crowd)
             guard canon.saveBeat(beat) else { continue }
             out.beats.append(beat)
             for id in d.see { canon.see(id, now: now) }

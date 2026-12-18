@@ -84,10 +84,12 @@ public struct StoryBeat: Equatable {
     public let short: String              // the bubble line, 48 characters or fewer
     public let author: CanonAuthor
     public var state: BeatState
+    public let crowd: Int                 // unnamed onlookers drawn with the beat, 0 or more
+    public let place: String?             // the entity id of the place it is set in (drawn as a backdrop), when it has one
     public init(id: String, day: String, at: Date, duration: TimeInterval, kind: BeatKind, who: [String], cue: Cue, line: String, short: String,
-                author: CanonAuthor, state: BeatState = .planned) {
+                author: CanonAuthor, state: BeatState = .planned, crowd: Int = 0, place: String? = nil) {
         self.id = id; self.day = day; self.at = at; self.duration = duration; self.kind = kind; self.who = who; self.cue = cue
-        self.line = line; self.short = short; self.author = author; self.state = state
+        self.line = line; self.short = short; self.author = author; self.state = state; self.crowd = crowd; self.place = place
     }
 }
 
@@ -211,6 +213,31 @@ public final class Canon {
         return store.saveEntity(e) ? e : nil
     }
 
+    /// Makes an entity from a kit a director proposed, or from none: the kit is admitted by the gate's rule 4a (else a kit is derived from
+    /// the new id, the kind and the trait) and kept as look grammar 2. Nil (nothing saved) as for `create(role:kind:trait:look:...)`.
+    public func create(role: EntityRole, kind: String, trait: String, kit: Kit?, origin: EntityOrigin = .director, now: Date) -> CanonEntity? {
+        guard Self.isKind(kind), (1...48).contains(trait.count) else { return nil }
+        let id = store.mintID(prefix: "e")
+        guard let name = Naming.name(seed: seed, theme: theme, role: role, id: id, taken: { [store] in store.nameTaken($0) }) else { return nil }
+        let admitted = StoryGate.admitKit(kit).kit ?? KitDerive.derive(id: id, kind: kind, role: role, trait: trait)
+        let e = CanonEntity(id: id, role: role, name: name, kind: kind, trait: trait, look: KitLook.encode(admitted), origin: origin, state: .new, madeAt: now, seenAt: now)
+        return store.saveEntity(e) ? e : nil
+    }
+
+    /// Rewrites the `on:<ref>` of a just-made entity's kit to the id the ref resolved to (the director maps a reply's refs once every newcomer exists).
+    /// Nothing changes when the entity or its kit is missing or the kit does not rest on `ref`.
+    func relink(_ id: String, from ref: String, to target: String) {
+        guard let e = entity(id) else { return }
+        var kit = self.kit(of: e)
+        guard case .on(let r) = kit.rests, r == ref else { return }
+        kit.rests = .on(target)
+        store.saveEntity(CanonEntity(id: e.id, role: e.role, name: e.name, kind: e.kind, trait: e.trait, look: KitLook.encode(kit), origin: e.origin, state: e.state,
+                                     anchor: e.anchor, daysSeen: e.daysSeen, madeAt: e.madeAt, seenAt: e.seenAt, goneAt: e.goneAt))
+    }
+
+    /// The kit an entity draws: its stored look read as grammar 2 or 1, or derived when the look holds none the bible admits.
+    public func kit(of e: CanonEntity) -> Kit { KitLook.read(e.look, id: e.id, kind: e.kind, role: e.role, trait: e.trait) }
+
     /// Notes an entity seen at `now`: new becomes here, a leaving or dormant one comes back to here, and the days-seen count goes up once
     /// per distinct local day. Two days make an anchor. A gone entity stays gone. Returns the entity as saved.
     @discardableResult
@@ -311,7 +338,7 @@ public final class Canon {
     /// Keeps a beat (or its new state). False when its text, who or day is out of shape, or the store refuses it.
     @discardableResult
     public func saveBeat(_ b: StoryBeat) -> Bool {
-        guard b.who.count <= 2, (1...140).contains(b.line.count), (1...48).contains(b.short.count), b.day.count == 10 else { return false }
+        guard (1...140).contains(b.line.count), (1...48).contains(b.short.count), b.day.count == 10, b.crowd >= 0 else { return false }
         return store.saveBeat(b)
     }
 

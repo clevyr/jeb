@@ -1,0 +1,49 @@
+derive e0000000000a1 | mule | figure | stubborn as a fencepost -> {"ears":"upright","form":"beast","main":"dirt","rests":"ground","shape":"quadruped","size":"m","tail":"long","trim":"wood"}
+derive e0000000000a2 | cart | thing | squeaks on every turn -> {"base":"square","features":["wheel"],"form":"object","main":"wood","material":"wood","pulled_by":{"ears":"upright","form":"beast","main":"dirt","rests":"ground","shape":"quadruped","size":"m","tail":"long","trim":"wood"},"rests":"ground","size":"m","top":"flat","trim":"grey"}
+derive e0000000000a3 | wagon | thing | a red wagon with green trim -> {"base":"wide","features":["wheel"],"form":"object","main":"red","material":"wood","pulled_by":{"ears":"upright","form":"beast","main":"dirt","rests":"ground","shape":"quadruped","size":"m","tail":"long","trim":"wood"},"rests":"ground","size":"l","top":"canvas","trim":"green"}
+derive e0000000000a4 | chapel | place | white and quiet -> {"base":"tall","features":["steeple","door","window","bell"],"form":"building","main":"white","material":"wood","rests":"ground","size":"m","top":"pointed","trim":"wood"}
+derive e0000000000a5 | fire | thing | burns low and steady -> {"base":"flame","form":"light","main":"amber","rests":"ground","size":"m","trim":"red"}
+derive e0000000000a6 | spring | place | cool, clear and easy to miss -> {"base":"spout","form":"water","main":"denim","rests":"ground","size":"s","trim":"white"}
+derive e0000000000a7 | creek | place | runs loud after rain -> {"base":"stream","form":"water","main":"denim","rests":"ground","size":"m","trim":"white"}
+derive e0000000000a8 | well | place | deep and old -> {"base":"round","features":["steeple"],"form":"building","main":"stone","material":"stone","rests":"ground","size":"s","top":"flat","trim":"wood"}
+derive e0000000000a9 | mill | place | grinds corn on Saturdays -> {"base":"tall","features":["wheel","door","window"],"form":"building","main":"corn","material":"wood","rests":"ground","size":"l","top":"gabled","trim":"stone"}
+derive e0000000000b1 | barn | place | leans a little -> {"base":"wide","features":["door","window"],"form":"building","main":"red","material":"wood","rests":"ground","size":"l","top":"gabled","trim":"white"}
+derive e0000000000b2 | store | place | sells nails and gossip -> {"base":"wide","features":["sign","door","window","porch"],"form":"building","main":"wood","material":"wood","rests":"ground","size":"m","top":"flat","trim":"white"}
+derive e0000000000b3 | fiddler | figure | plays for whoever listens -> {"build":"broad","form":"person","hair":"curly","hat":"brim","lower":"overalls","main":"pine","rests":"ground","size":"s","skin":"deep","trim":"green"}
+derive e0000000000b4 | tinker | figure | fixes what the farm breaks -> {"build":"slim","form":"person","hair":"curly","hat":"cap","held":"tool","lower":"skirt","main":"grey","rests":"ground","size":"s","skin":"deep","trim":"wood"}
+derive e0000000000b5 | peddler | figure | sells whatever the road provides -> {"beard":"mustache","build":"broad","form":"person","hair":"short","hat":"brim","held":"bundle","lower":"trousers","main":"red","rests":"ground","size":"m","skin":"pale","trim":"pine"}
+derive e0000000000b6 | hired hand | figure | works from sunup to dark -> {"build":"broad","form":"person","hair":"short","hat":"brim","held":"tool","lower":"overalls","main":"dirt","rests":"ground","size":"m","skin":"brown","trim":"copper"}
+derive e0000000000b7 | lamplighter | figure | keeps the lantern burning -> {"build":"broad","form":"person","hair":"braid","hat":"cap","held":"lantern","lower":"trousers","main":"wood","rests":"ground","size":"m","skin":"brown","trim":"corn"}
+derive e0000000000b8 | lantern | thing | burns low and steady -> {"base":"lamp","form":"light","main":"yellow","rests":"ground","size":"s","trim":"copper"}
+derive e0000000000b9 | weathervane | thing | points wherever the wind says -> {"base":"tall","form":"object","main":"copper","material":"metal","rests":"ground","size":"s","top":"pointed","trim":"grey"}
+derive e0000000000c1 | crossroads | place | where the folks all pass through -> {"base":"path","form":"ground","main":"dirt","rests":"ground","size":"m","trim":"stone"}
+derive e0000000000c2 | postmaster | figure | knows everybody's business -> {"build":"tall","form":"person","hair":"long","hat":"cap","held":"bundle","lower":"trousers","main":"yellow","rests":"ground","size":"m","skin":"brown","trim":"stone"}
+derive e0000000000c3 | storyteller | figure | spins a yarn out of nothin' -> {"beard":"long","build":"stocky","form":"person","hair":"long","hat":"bonnet","lower":"skirt","main":"red","rests":"ground","size":"s","skin":"brown","trim":"grey"}
+derive e0000000000c4 | hen | figure | gray and gold feathers -> {"ears":"round","form":"beast","horns":"long","main":"grey","rests":"ground","shape":"bird","size":"s","tail":"short","trim":"yellow"}
+derive e0000000000c5 | drover | figure | walks the long road home -> {"build":"tall","form":"person","hair":"long","hat":"brim","held":"staff","lower":"skirt","main":"stone","rests":"ground","size":"l","skin":"pale","trim":"green"}
+derive e0000000000c6 | stranger | figure | a blue coat and a yellow hat -> {"beard":"long","build":"slim","form":"person","hair":"long","hat":"brim","held":"tool","lower":"skirt","main":"denim","rests":"ground","size":"l","skin":"deep","trim":"yellow"}
+derive e0000000000c7 | stranger | figure |  -> {"build":"stocky","form":"person","hair":"bald","hat":"brim","held":"staff","lower":"skirt","main":"red","rests":"ground","size":"m","skin":"pale","trim":"denim"}
+derive e0000000000c8 | mule | place | no hint for a place -> {"base":"patch","form":"ground","main":"grey","rests":"ground","size":"s","trim":"amber"}
+derive e0000000000c9 | odd thing | thing | nobody can say -> {"base":"glow","form":"light","main":"corn","rests":"ground","size":"l","trim":"wood"}
+derive e0000000000d1 | odd place | place | off the map -> {"base":"round","features":["smoke","window","sign"],"form":"building","main":"green","material":"cloth","rests":"ground","size":"m","top":"pointed","trim":"pine"}
+derive e0000000000d2 | ox cart | thing | slow and sure -> {"base":"square","features":["wheel"],"form":"object","main":"wood","material":"wood","pulled_by":{"ears":"upright","form":"beast","main":"dirt","rests":"ground","shape":"quadruped","size":"m","tail":"long","trim":"wood"},"rests":"ground","size":"m","top":"flat","trim":"grey"}
+derive e0000000000d3 | pond | place | still and green -> {"base":"pond","form":"water","main":"green","rests":"ground","size":"l","trim":"pine"}
+upgrade hand-work -> {"build":"stocky","form":"person","hair":"short","hat":"brim","held":"tool","lower":"overalls","main":"denim","rests":"ground","size":"m","skin":"tan","trim":"wood"}
+upgrade hand-work-0 -> {"build":"tall","form":"person","hair":"short","hat":"cap","lower":"overalls","main":"green","rests":"ground","size":"m","skin":"pale","trim":"wood"}
+upgrade hand-work-1 -> {"build":"slim","form":"person","hair":"long","hat":"bonnet","lower":"skirt","main":"white","rests":"ground","size":"m","skin":"tan","trim":"denim"}
+upgrade hand-work-2 -> {"build":"stocky","form":"person","hair":"curly","held":"lantern","lower":"trousers","main":"purple","rests":"ground","size":"m","skin":"brown","trim":"wood"}
+upgrade hand-work-3 -> {"build":"broad","form":"person","hair":"short","hat":"cap","held":"tool","lower":"trousers","main":"amber","rests":"ground","size":"m","skin":"deep","trim":"wood"}
+upgrade hand-work-4 -> {"build":"stocky","form":"person","hair":"braid","hat":"brim","lower":"overalls","main":"corn","rests":"ground","size":"m","skin":"brown","trim":"dirt"}
+upgrade hand-work-5 -> {"beard":"long","build":"slim","form":"person","hair":"bald","lower":"trousers","main":"pine","rests":"ground","size":"m","skin":"pale","trim":"white"}
+upgrade opal -> {"build":"slim","form":"person","hair":"braid","hat":"bonnet","held":"basket","lower":"skirt","main":"purple","rests":"ground","size":"m","skin":"pale","trim":"white"}
+upgrade cow -> {"ears":"floppy","form":"beast","horns":"short","main":"white","rests":"ground","shape":"quadruped","size":"m","tail":"tuft","trim":"dirt"}
+upgrade revenuer -> {"beard":"mustache","build":"tall","form":"person","hair":"short","hat":"brim","lower":"trousers","main":"grey","rests":"ground","size":"m","skin":"pale","trim":"stone"}
+upgrade bear -> {"ears":"round","form":"beast","main":"wood","rests":"ground","shape":"quadruped","size":"l","tail":"short","trim":"dirt"}
+upgrade turkey -> {"form":"beast","main":"wood","rests":"ground","shape":"bird","size":"s","tail":"tuft","trim":"copper"}
+upgrade groundhog -> {"ears":"round","form":"beast","main":"dirt","rests":"ground","shape":"small","size":"s","tail":"short","trim":"wood"}
+upgrade hen -> {"form":"beast","main":"amber","rests":"ground","shape":"bird","size":"s","tail":"short","trim":"copper"}
+upgrade pup -> {"ears":"floppy","form":"beast","main":"corn","rests":"ground","shape":"quadruped","size":"s","tail":"long","trim":"white"}
+upgrade no-such-look -> {"build":"stocky","form":"person","hair":"short","hat":"brim","held":"tool","lower":"overalls","main":"denim","rests":"ground","size":"m","skin":"tan","trim":"wood"}
+crowd b0000000000c1 #0 -> {"beard":"short","build":"tall","form":"person","hair":"bald","hat":"brim","lower":"overalls","main":"purple","rests":"ground","size":"l","skin":"pale","trim":"white"}
+crowd b0000000000c1 #1 -> {"build":"broad","form":"person","hair":"curly","hat":"brim","lower":"trousers","main":"green","rests":"ground","size":"m","skin":"deep","trim":"corn"}
+crowd b0000000000c1 #2 -> {"beard":"mustache","build":"stocky","form":"person","hair":"curly","held":"lantern","lower":"overalls","main":"red","rests":"ground","size":"m","skin":"tan","trim":"yellow"}

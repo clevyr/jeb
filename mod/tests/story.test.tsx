@@ -8,6 +8,8 @@ import {
   parseStoryReply,
   ringWith,
   STORY_DAILY_CAP,
+  STORY_KIT_VOCAB,
+  storyKitJson,
   STORY_PROMPT_V,
   STORY_TOKEN_CAP,
   storyPromptOf,
@@ -20,6 +22,8 @@ import {
   STORY_BANNED,
   STORY_CONTRACT_AT,
   STORY_DECLINED_CONTRACT,
+  STORY_KIT_VECTORS,
+  STORY_KIT_VOCAB as CONTRACT_KIT_VOCAB,
   STORY_REPLY_CONTRACT,
   STORY_REPLY_NEWCOMER,
   STORY_RING_CONTRACT,
@@ -99,8 +103,12 @@ test('ST3 malformed replies built from the contract fail with a fixed word', () 
     at: mutate(r => (r.summary = 'Orrin @ the road.')),
     whoUnknown: mutate(r => (r.beats[0].who = ['e9999999999zz'])),
     whoRefUnknown: mutate(r => (r.beats[0].who = ['n1'])),
-    whoThree: mutate(r => (r.beats[0].who = ['e0123456789ab', 'e0123456789ab', 'e0123456789ab'])),
-    cue: mutate(r => (r.beats[0].cue = 'sky')),
+    whoDup: mutate(r => (r.beats[0].who = ['e0123456789ab', 'e0123456789ab'])),
+    cue: mutate(r => (r.beats[0].cue = 'sky"')),
+    cueUrl: mutate(r => (r.beats[0].cue = 'see http://x.com')),
+    cueLong: mutate(r => (r.beats[0].cue = 'a'.repeat(33))),
+    cueEmpty: mutate(r => (r.beats[0].cue = '')),
+    cueNotText: mutate(r => (r.beats[0].cue = 4)),
     beatKind: mutate(r => (r.beats[0].kind = 'brawl')),
     longLine: mutate(r => (r.beats[0].line = 'a'.repeat(141))),
     longShort: mutate(r => (r.beats[0].short = 'a'.repeat(49))),
@@ -135,26 +143,90 @@ test('ST3 malformed replies built from the contract fail with a fixed word', () 
   expect(check(undefined).ok).toBe(false)
 })
 
-test('ST4 an unknown look is dropped and the rest of the reply is kept', () => {
+test('ST3b a beat may name any number of people, once each', () => {
+  const ids = ['e0123456789ab', 'e0123456789ac', 'e0123456789ad', 'e0123456789ae', 'e0123456789af']
+  const base = JSON.parse(STORY_ASK_CONTRACT)
+  const wide = askOf(JSON.stringify({ ...base, cast: ids.map((id, i) => ({ id, kind: 'peddler', name: `Orrin${'abcde'[i]}`, role: 'figure' })) }), STORY_CONTRACT_AT + 10)!
+  const r = reply()
+  r.beats[0].who = ids
+  const checked = validateStoryReply(r, wide)
+  expect(checked.ok).toBe(true)
+  expect(checked.ok && checked.reply.beats[0].who).toEqual(ids)
+  r.beats[0].who = [...ids, ids[0]]
+  const dup = validateStoryReply(r, wide)
+  expect(dup.ok).toBe(false)
+  expect(!dup.ok && dup.why).toBe('who')
+})
+
+test('ST4 an invalid kit is dropped and the rest of the reply is kept', () => {
   const r = newcomerReply()
-  r.newcomers[0].look = 'astronaut'
+  r.newcomers[0].kit = { form: 'dragon', main: 'denim', size: 'm', trim: 'wood' }
   const checked = check(r)
   expect(checked.ok).toBe(true)
   const n = checked.ok ? checked.reply.newcomers[0] : undefined
   expect(n).toEqual({ kind: 'tinker', ref: 'n1', role: 'figure', trait: 'mends anything but his own cart' })
   expect(checked.ok && checked.reply.beats.length).toBe(1)
-  for (const look of ['hand-work', 'hand-work-0', 'hand-work-5', 'opal', 'cow', 'revenuer', 'bear', 'turkey', 'groundhog', 'hen', 'pup']) {
-    const k = newcomerReply()
-    k.newcomers[0].look = look
-    const ok = check(k)
-    expect(ok.ok && ok.reply.newcomers[0]?.look, look).toBe(look)
-  }
   const gone = newcomerReply()
-  delete gone.newcomers[0].look
+  delete gone.newcomers[0].kit
   expect(check(gone).ok).toBe(true)
-  const notText = newcomerReply()
-  notText.newcomers[0].look = 7
-  expect(check(notText).ok).toBe(false)
+  for (const notKit of [7, 'revenuer', null, [1, 2]]) {
+    const odd = newcomerReply()
+    odd.newcomers[0].kit = notKit
+    const c = check(odd)
+    expect(c.ok && c.reply.newcomers[0]?.kit, String(notKit)).toBeUndefined()
+  }
+  const oldLook = newcomerReply()
+  oldLook.newcomers[0].look = 'revenuer'
+  expect(check(oldLook).ok).toBe(false)
+  // every shared vector: admitted ones come back as the app's canonical kit, replaced ones are dropped
+  for (const [name, input, outcome] of STORY_KIT_VECTORS) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(input)
+    } catch {
+      parsed = undefined
+    }
+    expect(storyKitJson(parsed), name).toBe(outcome === 'derived' ? undefined : outcome)
+  }
+})
+
+test('ST4c a free cue and a crowd of 40 validate; on: may name a cast id', () => {
+  const r = newcomerReply()
+  r.beats[0].cue = 'by the creek'
+  r.beats[0].crowd = 40
+  const c = check(r)
+  expect(c.ok && c.reply.beats[0]).toMatchObject({ cue: 'by the creek', crowd: 40 })
+  const kit = newcomerReply()
+  kit.newcomers[0].kit.rests = 'on:e0123456789ab'
+  expect(check(kit).ok).toBe(true)
+})
+
+test('ST4b a beat may carry a place and a crowd; bad ones reject the reply', () => {
+  const ok = newcomerReply()
+  ok.beats[0].place = 'e0123456789ab'
+  ok.beats[0].crowd = 3
+  const c = check(ok)
+  expect(c.ok && c.reply.beats[0]).toMatchObject({ place: 'e0123456789ab', crowd: 3 })
+  const named = newcomerReply()
+  named.beats[0].place = 'n1'
+  expect(check(named).ok).toBe(true)
+  for (const [name, mutate] of [
+    ['unknown place', (r: Record<string, any>) => (r.beats[0].place = 'e999999999999')],
+    ['place not text', (r: Record<string, any>) => (r.beats[0].place = 4)],
+    ['negative crowd', (r: Record<string, any>) => (r.beats[0].crowd = -1)],
+    ['crowd past 99', (r: Record<string, any>) => (r.beats[0].crowd = 100)],
+    ['float crowd', (r: Record<string, any>) => (r.beats[0].crowd = 1.5)],
+  ] as const) {
+    const r = newcomerReply()
+    mutate(r)
+    expect(check(r).ok, name).toBe(false)
+  }
+})
+
+test('CP6 the kit vocabulary the prompt prints equals the contract, byte for byte', () => {
+  expect(STORY_KIT_VOCAB).toBe(CONTRACT_KIT_VOCAB)
+  expect(storyPromptOf(STORY_ASK_CONTRACT, '')).toContain(CONTRACT_KIT_VOCAB)
+  expect(JSON.stringify(JSON.parse(STORY_KIT_VOCAB))).toBe(STORY_KIT_VOCAB)
 })
 
 test('ST5 a reply over the byte cap is rejected before it is parsed', () => {
@@ -193,7 +265,7 @@ test('SH6 the prompt is a function of the ask file only', () => {
   expect(/\$\.|Date|random|process\./.test(source)).toBe(false)
   expect(storySystemPrompt()).toContain('Showrunner')
   expect(storySystemPrompt()).toContain('Continuity')
-  expect(STORY_PROMPT_V).toBe(1)
+  expect(STORY_PROMPT_V).toBe(2)
   expect(STORY_TOKEN_CAP).toBe(900)
   const prompt = storyPromptOf(STORY_ASK_CONTRACT, '')
   for (const rule of ['seeds', 'work', 'homage', 'lyrics', 'surprise', 'past', 'kind']) {

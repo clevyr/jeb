@@ -7,6 +7,11 @@
 // at one texture pixel per scene pixel (for the parity fixtures: JEB_STORE_PATH a
 // fixture store, JEB_NOW its moment, JEB_BENCH_PNG the picture: with JEB_BENCH=0.01 and
 // JEB_BENCH_FREEZE=1 that is one PNG of a given moment, as `jebctl screenshot --fixture` runs it).
+// The bench has no world, so it reads the store's `story` ring and applies each reply to the in-memory canon at once (declines ignored):
+// the ask ids are not matched against any written ask (story-engine 3.10). JEB_BENCH_AGO=<seconds> (with JEB_NOW) builds the sim that
+// many seconds before JEB_NOW, ingests, then moves its clock to JEB_NOW before the scene is built, so a frozen fixture shows a trip
+// that started that long ago (about 11 s: on the road with its line up; about 19 s: arrived). The `stage cast` line prints what the Stage budget chose
+// of the beat's cast (drawn over named people, things and crowd, and the place's form; "-" for none).
 // Shooter is the one PNG path: the bench's pictures and the app's Save Screenshot.
 
 import AppKit
@@ -99,10 +104,19 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
     let pxW = unit ? layout.width : Int(screen.frame.width * s), pxH = unit ? layout.height : Int(screen.frame.height * s)
     guard let shooter = Shooter(width: pxW, height: pxH) else { log("bench: no Metal device or texture"); exit(1) }
     let renderer = shooter.renderer, root = shooter.root
-    let sim = makeSim()
+    // JEB_BENCH_AGO: the sim lives on its own manual clock, set back from JEB_NOW while the story is applied and the records ingested.
+    let ago = appConfig.fixedNow != nil ? env["JEB_BENCH_AGO"].flatMap(Double.init) : nil
+    let benchClock = ago.flatMap { a in appConfig.fixedNow.map { ManualSimClock(now: $0.addingTimeInterval(-a), calendar: Calendar.current) } }
+    let sim = benchClock.map { makeSim(clock: $0) } ?? makeSim()
+    // The story ring the model wrote, in ring order: each reply is applied (no ask ids are matched, no Slack names are known).
+    let ringSource = StoreSource(); _ = ringSource.refresh()
+    if let ring = ringSource.slices.story {
+        for entry in StoryReply.parse(ring) { if case .reply(let r) = entry { _ = sim.applyReply(r, slackHit: { _ in false }) } }
+    }
     sim.ingest(.areas(areas))
     sim.ingest(.farm(farm))
     sim.ingest(.live(live))
+    if let c = benchClock, let now = appConfig.fixedNow { c.advance(to: now) }
     let scene = FarmScene(art: art, layout: layout, farm: farm, live: live, snapshot: { sim.snapshot(isNight: $0) }, in: root)
     quiet {
         let k = unit ? 1 : CGFloat(layout.scale)
@@ -117,6 +131,7 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
     let place = scene.placeCount
     print("area theme \(scene.areaThemed ? 1 : 0) placed \(scene.areaPlaced)")
     print("geometry scene \(layout.width) \(layout.height) farm \(scene.valley.farmX) \(scene.valley.road) \(scene.valley.farmWidth) place \(scene.placeKind) roots \(place.roots) farm \(place.farm) camp \(place.camp) road \(place.road)")
+    print("stage cast \(scene.stageDebug)")
     // The story as a scripted day or a fixture sees it (JEB_BENCH_STORY=1): one line a step, flushed.
     let t0 = CACurrentMediaTime()
     func step(_ tag: String) {
@@ -225,11 +240,17 @@ private func readFixture(_ path: String) -> SimDay.Fixture? {
     return (live, areas)
 }
 
+/// The replies in a fixture store's `story` ring, in ring order (declines left out).
+private func readReplies(_ path: String) -> [DirectorReply] {
+    guard let data = FileManager.default.contents(atPath: path), let ring = storeSlices(data)?.story else { return [] }
+    return StoryReply.parse(ring).compactMap { if case .reply(let r) = $0 { return r } else { return nil } }
+}
+
 /// A fixture store parsed for the pure sections (JebSim/Dev/SimSections.swift), split the way the app reads the store.
 private func readStoreParts(_ path: String) -> SimStoreParts? {
     guard let data = FileManager.default.contents(atPath: path), let parts = storeSlices(data) else { return nil }
     func object(_ b: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] }
-    return (parts.farm.flatMap(object), parts.live.mapValues { (try? JSONSerialization.jsonObject(with: $0)) ?? NSNull() }, parts.areas.flatMap(object))
+    return (parts.farm.flatMap(object), parts.live.mapValues { (try? JSONSerialization.jsonObject(with: $0)) ?? NSNull() }, parts.areas.flatMap(object), parts.story != nil)
 }
 
 /// A section: the pure ones (looks, days, moon, parse) run in JebSim; the audit needs the art and stays here.
@@ -255,7 +276,8 @@ func runSimDay(script path: String, art: Art) -> Never {
     simClock = clock
     let sections = SimSections(calendar: cal, out: { print($0) }, listDir: { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }, readStore: readStoreParts)
     let day = SimDay(clock: clock, sim: makeSim(clock: clock), out: { print($0) },
-                     fixture: { readFixture(root + "/" + $0) }, section: { simSection($0, $1, root: root, sections: sections) })
+                     fixture: { readFixture(root + "/" + $0) }, section: { simSection($0, $1, root: root, sections: sections) },
+                     replies: { readReplies(root + "/" + $0) })
     for op in (o["ops"] as? [Any] ?? []).compactMap({ $0 as? [String: Any] }) { day.op(op) }
     exit(0)
 }

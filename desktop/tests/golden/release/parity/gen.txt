@@ -6,7 +6,7 @@ JEB_MOD=$REPO/mod TZ=America/New_York /usr/bin/python3 -I <copy of desktop/src/t
 0
 
 ## stdout
-97 fixtures; stores written, no $T/ptools/src/modcopy/tests (make a modcopy to write the band's test)
+103 fixtures; stores written, no $T/ptools/src/modcopy/tests (make a modcopy to write the band's test)
 
 ## stderr
 (empty)
@@ -94,12 +94,18 @@ ridges-home.store.json  sha256 5b69ba99a7f3f698608b7b1c75962a838ac401f25cdd18e22
 ridges-jan.store.json  sha256 d79502f339d550054f7bc1f60715af5f0a56f9cdbb571ffe07cab805006d2f11  1523 bytes  tracked desktop/src/fixtures/ridges-jan.store.json: same bytes
 ridges-jul.store.json  sha256 b72f518a1bcdb69d419e2c174531d84851c3a4b0837113b168618c9c0ad0d9f9  1523 bytes  tracked desktop/src/fixtures/ridges-jul.store.json: same bytes
 ridges-night.store.json  sha256 9d2bcc567fcf8f24586ca7dcd13d93deea3d394fc8faba66f75bbc8f27602d66  1523 bytes  tracked desktop/src/fixtures/ridges-night.store.json: same bytes
-smoke.json  sha256 fb43c7c11bf26d47109023da1cb7ae08ca249f733f9593fc1cd4dcb100141cc5  10081 bytes  tracked desktop/src/fixtures/smoke.json: same bytes
+smoke.json  sha256 70cb1690a141e23c788b195f1bd7ba0763dd0ae0b62af03df047691b6eb0bbbc  10871 bytes  tracked desktop/src/fixtures/smoke.json: same bytes
 story-1.store.json  sha256 99979091d5f8c826fcc3a8260a9e8de9ade0267bbc52eb8e0bb9cc990bbebe98  1408 bytes  tracked desktop/src/fixtures/story-1.store.json: same bytes
 story-2.store.json  sha256 bcfa875d27b5c145afc1964738b95a39332fbc0067d81a46272209e4c8d658ca  1411 bytes  tracked desktop/src/fixtures/story-2.store.json: same bytes
 story-3.store.json  sha256 51cb4301a823063e7a520e77dd60aca800ec947b858f6588a4724a31ca7d4738  1409 bytes  tracked desktop/src/fixtures/story-3.store.json: same bytes
 story-4.store.json  sha256 99ab4ab53af603d7810ee97b79d40b26c9a685687bb74c52027d42f410b8b58e  1408 bytes  tracked desktop/src/fixtures/story-4.store.json: same bytes
 story-5.store.json  sha256 d97b58180dc2bec75f563a271349936a95db569a1ea3f7b7f8c9dd30d558eec2  1412 bytes  tracked desktop/src/fixtures/story-5.store.json: same bytes
+story-arrive.store.json  sha256 a4d3929691b3387d82c66b335aaa9c3623b9821dede7aac2be87de0bc0241869  2504 bytes  tracked desktop/src/fixtures/story-arrive.store.json: same bytes
+story-declined.store.json  sha256 0f9307575afef6ad0cd9bc1996269a5fb9a283a35d9ee1c617b8995f88f0120a  1489 bytes  tracked desktop/src/fixtures/story-declined.store.json: same bytes
+story-home.store.json  sha256 8e57b92ace45dd00a5a8af61ef0f4c4af5e053fa9ac9eec6d5d911ae2bb99f2c  2306 bytes  tracked desktop/src/fixtures/story-home.store.json: same bytes
+story-meet.store.json  sha256 3915fc1f6af48e02a53891bbd8e465b0e5c576cca5975f53883826617cd309a4  2454 bytes  tracked desktop/src/fixtures/story-meet.store.json: same bytes
+story-place.store.json  sha256 772883522a4a4bcc36efbb02a32729c430e080739e9f64fbb715295c65223f61  1953 bytes  tracked desktop/src/fixtures/story-place.store.json: same bytes
+story-setpiece.store.json  sha256 9b0f131f769ee804e71ef03495da048f9ef6781298f9a961bfe4547c9aae7195  3283 bytes  tracked desktop/src/fixtures/story-setpiece.store.json: same bytes
 thanksgiving.store.json  sha256 313651fb9d0b84a00dbca6a7a876ea8c730de87e298225b74a641ba7f5b316ca  1355 bytes  tracked desktop/src/fixtures/thanksgiving.store.json: same bytes
 truck-butter.store.json  sha256 2f49852b8e675bb743a23c0cc662bcb0e115f41788273b19aa2497334a923e65  1420 bytes  tracked desktop/src/fixtures/truck-butter.store.json: same bytes
 truck-home.store.json  sha256 d053423206654de3f7b437dcecbb23fa13e5ad6bbef6d2829b9c027da06eeaa5  1417 bytes  tracked desktop/src/fixtures/truck-home.store.json: same bytes

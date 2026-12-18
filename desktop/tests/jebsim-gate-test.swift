@@ -61,20 +61,30 @@ func runGateTests(_ check: (String, Bool) -> Void) {
         GateContext(now: t0, live: l ?? live, leaving: leaving, fit: fit, booked: booked)
     }
     func beat(_ id: String, _ kind: BeatKind = .meet, who: [String] = ["e1"], cue: Cue = .road, at: Double = 0, duration: Double = 60,
-              line: String = "Orrin waves Jeb down to talk about the honey run.", short: String = "Honey run, Jeb?", look: String? = nil,
+              line: String = "Orrin waves Jeb down to talk about the honey run.", short: String = "Honey run, Jeb?", crowd: Int = 0, place: String? = nil, kits: [ProposalKit] = [],
               origin: ProposalOrigin = .haiku) -> BeatProposal {
-        BeatProposal(id: id, kind: kind, who: who, cue: cue, at: t0.addingTimeInterval(at), duration: duration, line: line, short: short, look: look, crowd: 0, origin: origin)
+        BeatProposal(id: id, kind: kind, who: who, cue: cue, at: t0.addingTimeInterval(at), duration: duration, line: line, short: short, crowd: crowd, origin: origin, place: place, kits: kits)
     }
     func why(_ r: GateResult, _ id: String) -> GateWhy? { r.rejected.first { $0.id == id }?.why }
 
     let ok = StoryGate.admit([beat("a")], ctx())
-    check("G-G0 a clean beat is admitted", ok == GateResult(admitted: ["a"], rejected: [], droppedLooks: []))
+    check("G-G0 a clean beat is admitted", ok == GateResult(admitted: ["a"], rejected: [], fixes: []))
 
     // G-G1: the cue is free
     let g1 = StoryGate.admit([beat("a"), beat("b", at: 30), beat("c", cue: .arrive, at: 30), beat("d", at: 60)], ctx())
     check("G-G1 an overlapping beat on the same cue is rejected, another cue and a later start are free", g1.admitted == ["a", "c", "d"] && why(g1, "b") == .cueBusy)
     let g1b = StoryGate.admit([beat("a", at: 10)], ctx(booked: [(cue: .road, at: t0, duration: 60)]))
     check("G-G1 a booked beat holds its cue", why(g1b, "a") == .cueBusy)
+
+    // G-G1a: the cue is free text, checked like the other text; rule 1 compares slots
+    check("G-G1a a free cue is admitted", StoryGate.admit([beat("a", cue: Cue("by the creek"))], ctx()).admitted == ["a"])
+    check("G-G1a a cue with a URL is rejected as cueText", why(StoryGate.admit([beat("a", cue: Cue("see http://x.com"))], ctx()), "a") == .cueText(.url))
+    check("G-G1a an empty cue and a cue over 32 characters are rejected as cueText",
+          why(StoryGate.admit([beat("a", cue: Cue(""))], ctx()), "a") == .cueText(.empty) && why(StoryGate.admit([beat("a", cue: Cue(String(repeating: "x", count: 33)))], ctx()), "a") == .cueText(.tooLong))
+    check("G-G1a a cue with a banned word is banned", why(StoryGate.admit([beat("a", cue: Cue("the damn creek"))], ctx()), "a") == .banned("damn"))
+    let g1c = StoryGate.admit([beat("a", cue: Cue("by the creek")), beat("b", cue: Cue("at the fence"), at: 30), beat("c", cue: .road, at: 30)], ctx())
+    check("G-G1 two different stay cues overlapping are cueBusy (they share the stay slot); road with stay is admitted", g1c.admitted == ["a", "c"] && why(g1c, "b") == .cueBusy)
+    check("G-G1 the camp and home cues are stay cues too", Cue.camp.slot == .stay && Cue.home.slot == .stay && Cue.road.slot == .road && Cue.arrive.slot == .arrive && Cue("by the creek").slot == .stay)
 
     // G-G2: every who is live
     let g2 = StoryGate.admit([beat("a", who: ["e1", "e9"]), beat("b", who: ["e2"], cue: .arrive)], ctx())
@@ -87,9 +97,60 @@ func runGateTests(_ check: (String, Bool) -> Void) {
     let g3b = StoryGate.admit([beat("a", .meet, who: ["e1"])], ctx(leaving: ["e1"]))
     check("G-G3 a leaver with no farewell is not the gate's concern", g3b.admitted == ["a"])
 
-    // G-G4: an unknown look is dropped, the beat stays
-    let g4 = StoryGate.admit([beat("a", look: "hen"), beat("b", cue: .arrive, look: "unicorn"), beat("c", at: 100, look: nil)], ctx())
-    check("G-G4 an unknown look is dropped and listed, the beat is admitted", g4.admitted == ["a", "b", "c"] && g4.droppedLooks == ["b"] && g4.rejected.isEmpty)
+    // G-G4a/b/c (rule 4, 3.10a): kits use the bible's vocabulary; a beat's cast stays within the caps; rests are grounded
+    let hen = KitUpgrade.fromGrammar1("hen"), cow = KitUpgrade.fromGrammar1("cow")
+    let dragon = Kit(form: "dragon", size: "m", main: "red", trim: "wood")
+    let g4a = StoryGate.admit([beat("a", kits: [ProposalKit(entity: "e1", kit: hen)]), beat("b", cue: .arrive, kits: [ProposalKit(entity: "e1", kit: dragon)]),
+                               beat("c", at: 100, kits: [ProposalKit(entity: "e1", kit: nil)]), beat("d", who: [], cue: .arrive, at: 100, kits: [])], ctx())
+    check("G-G4a a kit in the vocabulary passes, one outside it or none is replaced (a derived kit is drawn), and the beat is admitted",
+          g4a.admitted == ["a", "b", "c", "d"] && g4a.rejected.isEmpty && g4a.fixes == [GateFix(beat: "b", entity: "e1", why: .kitReplaced), GateFix(beat: "c", entity: "e1", why: .kitReplaced)])
+    let g4aOrigins = [ProposalOrigin.haiku, .local, .addon].map { o in StoryGate.admit([beat("a", kits: [ProposalKit(entity: "e1", kit: dragon)], origin: o)], ctx()) }
+    check("G-G4a the rule reads no origin: Haiku, local and an add-on proposals give equal results", g4aOrigins[0] == g4aOrigins[1] && g4aOrigins[1] == g4aOrigins[2] && g4aOrigins[0].fixes.count == 1)
+
+    // No fixed counts (rule 4b is gone): a crowd of 12 and a place are admitted, and nothing says overDensity
+    let g4b = StoryGate.admit([beat("a", who: ["e1", "e2"], crowd: 12, place: "e3")], ctx())
+    check("G-G4b a crowd of 12 with two named and a place is admitted (no per-beat count is limited)", g4b.admitted == ["a"] && g4b.rejected.isEmpty)
+    check("G-G4b the place of a beat must be live", why(StoryGate.admit([beat("a", place: "e9")], ctx()), "a") == .notLive("e9"))
+
+    let airBeast = Kit(form: "beast", size: "s", main: "grey", trim: "white", parts: ["shape": "bird"], rests: .air("high"))
+    var airPerson = KitUpgrade.fromGrammar1("hand-work"); airPerson.rests = .air("low")
+    var onCart = KitUpgrade.fromGrammar1("hand-work"); onCart.rests = .on("e2")
+    var onGone = KitUpgrade.fromGrammar1("hand-work"); onGone.rests = .on("e9")
+    var onSelf = KitUpgrade.fromGrammar1("hand-work"); onSelf.rests = .on("e1")
+    var cartKit = KitDerive.derive(id: "e2", kind: "cart", role: .thing, trait: ""); cartKit.rests = .ground
+    func fix(_ kits: [ProposalKit], who: [String]) -> [GateFix] { StoryGate.admit([beat("a", who: who, kits: kits)], ctx()).fixes }
+    check("G-G4c a bird may rest in the air (no fix)", fix([ProposalKit(entity: "e1", kit: airBeast)], who: ["e1"]).isEmpty)
+    check("G-G4c a person in the air is grounded", fix([ProposalKit(entity: "e1", kit: airPerson)], who: ["e1"]) == [GateFix(beat: "a", entity: "e1", why: .grounded)])
+    check("G-G4c on a thing in the same beat passes", fix([ProposalKit(entity: "e1", kit: onCart), ProposalKit(entity: "e2", kit: cartKit)], who: ["e1", "e2"]).isEmpty)
+    check("G-G4c on a thing that is not in the beat, or on itself, is grounded",
+          fix([ProposalKit(entity: "e1", kit: onGone)], who: ["e1"]) == [GateFix(beat: "a", entity: "e1", why: .grounded)] && fix([ProposalKit(entity: "e1", kit: onSelf)], who: ["e1"]) == [GateFix(beat: "a", entity: "e1", why: .grounded)])
+    var onPerson = cartKit; onPerson.rests = .on("e3")
+    check("G-G4c on a figure in the same beat is kept (any role may carry or be carried)", fix([ProposalKit(entity: "e2", kit: onPerson), ProposalKit(entity: "e3", kit: hen)], who: ["e2", "e3"]).isEmpty)
+    var chainA = cartKit; chainA.rests = .on("e2")
+    var chainB = cartKit; chainB.rests = .on("e3")
+    let cycle = StoryGate.admit([beat("a", who: ["e2", "e3"], kits: [ProposalKit(entity: "e2", kit: chainB), ProposalKit(entity: "e3", kit: chainA)])], ctx()).fixes
+    check("G-G4c two entities resting on each other are both grounded", cycle == [GateFix(beat: "a", entity: "e2", why: .grounded), GateFix(beat: "a", entity: "e3", why: .grounded)])
+    // a three-link chain: lantern on crate on cart, cart on the ground, all kept
+    let live4 = ["e1": "Orrin", "e2": "Mabel", "e3": "Wick", "e4": "Tess"]
+    var lantern = cartKit; lantern.rests = .on("e2")
+    var crate = cartKit; crate.rests = .on("e3")
+    let cart = cartKit
+    let three = StoryGate.admit([beat("a", who: ["e1", "e2"], place: "e3", kits: [ProposalKit(entity: "e1", kit: lantern), ProposalKit(entity: "e2", kit: crate), ProposalKit(entity: "e3", kit: cart)])], ctx(live: live4)).fixes
+    check("G-G4c a chain of three (lantern on crate on cart, the cart on the ground) is kept whole", three.isEmpty)
+    func at(_ k: Kit, _ r: Kit.Rests) -> Kit { var m = k; m.rests = r; return m }
+    let ground3 = StoryGate.ground(["a": at(lantern, .on("b")), "b": at(crate, .on("c")), "c": cart], members: ["a", "b", "c"])
+    check("G-G4c ground(): the chain keeps its on: links", ground3.grounded.isEmpty && ground3.kits["a"]?.rests == .on("b") && ground3.kits["b"]?.rests == .on("c"))
+    let tail = StoryGate.ground(["a": at(cart, .on("b")), "b": at(cart, .on("c")), "c": at(cart, .on("b"))], members: ["a", "b", "c"])
+    check("G-G4c ground(): every member of a cycle is grounded, and so is a tail that runs into it", tail.grounded == ["a", "b", "c"])
+    let missing = StoryGate.ground(["a": at(cart, .on("b")), "b": at(cart, .on("zz"))], members: ["a", "b"])
+    check("G-G4c ground(): a target that is not in the beat grounds its holder and whatever rests on that holder", missing.grounded == ["a", "b"])
+    let noKit = StoryGate.ground(["a": at(cart, .on("b"))], members: ["a", "b"])
+    check("G-G4c ground(): a target in the beat with no kit grounds the holder", noKit.grounded == ["a"])
+    let onPlace = StoryGate.admit([beat("a", who: ["e1"], place: "e2", kits: [ProposalKit(entity: "e1", kit: onCart), ProposalKit(entity: "e2", kit: cartKit)])], ctx()).fixes
+    check("G-G4c on: the beat's place is kept", onPlace.isEmpty)
+    check("G-G4c the pure helpers: admitKit grounds air for a person, and ground() keeps a legal rest",
+          StoryGate.admitKit(airPerson).kit?.rests == .ground && StoryGate.admitKit(airPerson).why == .grounded && StoryGate.admitKit(cow).why == nil
+          && StoryGate.ground(["e1": airBeast], members: ["e1"]).grounded.isEmpty)
 
     // G-G5: text fits
     let g5 = StoryGate.admit([
@@ -147,7 +208,7 @@ func runGateTests(_ check: (String, Bool) -> Void) {
     check("G-G8 a clean beat is admitted", g8.admitted == ["c"])
 
     // G-G9: on-stage density
-    check("G-G9 the bible allows two beats on stage", StyleBible.maxOnStage == 2 && StyleBible.version == 1)
+    check("G-G9 the bible allows two beats on stage", StyleBible.maxOnStage == 2 && StyleBible.version == 2)
     let g9 = StoryGate.admit([beat("a", cue: .arrive, at: 50)], ctx(booked: [(cue: .road, at: t0, duration: 100), (cue: .road, at: t0, duration: 100)]))
     check("G-G9 a third overlapping beat is rejected", why(g9, "a") == .crowded)
     let g9b = StoryGate.admit([beat("a", cue: .arrive, at: 200)], ctx(booked: [(cue: .road, at: t0, duration: 100), (cue: .road, at: t0, duration: 100)]))
@@ -176,7 +237,7 @@ func runGateTests(_ check: (String, Bool) -> Void) {
 
     // G-G11: origin is never read
     let batch = { (o: ProposalOrigin) -> GateResult in
-        StoryGate.admit([beat("a", look: "unicorn", origin: o), beat("b", cue: .arrive, line: "Orrin will sell honey.", origin: o), beat("c", who: ["e9"], at: 100, origin: o),
+        StoryGate.admit([beat("a", kits: [ProposalKit(entity: "e1", kit: dragon)], origin: o), beat("b", cue: .arrive, line: "Orrin will sell honey.", origin: o), beat("c", who: ["e9"], at: 100, origin: o),
                          beat("d", .teaser, who: [], cue: .arrive, at: 100, line: "Mabel is near.", short: "Hmm", origin: o)], ctx())
     }
     let fromHaiku = batch(.haiku), fromLocal = batch(.local), fromAddon = batch(.addon)
@@ -185,5 +246,5 @@ func runGateTests(_ check: (String, Bool) -> Void) {
     check("G-G11 the same proposals from Haiku, local and an add-on give equal results", equal && shape)
 
     // StyleBible
-    check("G-B1 the look allowlist is the stock figures", StyleBible.looks == ["hand-work", "hand-work-0", "hand-work-1", "hand-work-2", "hand-work-3", "hand-work-4", "hand-work-5", "opal", "cow", "revenuer", "bear", "turkey", "groundhog", "hen", "pup"])
+    check("G-B1 the bible is version 2: the stock look allowlist is gone, the kit vocabulary and the caps are in", StyleBible.version == 2 && StyleBible.kitForms.count == 7 && StyleBible.kitSizes == ["l", "m", "s"])
 }

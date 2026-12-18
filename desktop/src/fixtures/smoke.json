@@ -693,5 +693,59 @@
   "place": "home",
   "since": 400,
   "env": {}
+ },
+ {
+  "name": "story-meet",
+  "now": 1792609200000,
+  "place": "home",
+  "since": 400,
+  "env": {
+   "JEB_BENCH_AGO": "11"
+  }
+ },
+ {
+  "name": "story-place",
+  "now": 1792609200000,
+  "place": "home",
+  "since": 400,
+  "env": {
+   "JEB_BENCH_AGO": "11"
+  }
+ },
+ {
+  "name": "story-setpiece",
+  "now": 1792609200000,
+  "place": "home",
+  "since": 400,
+  "env": {
+   "JEB_BENCH_AGO": "11"
+  }
+ },
+ {
+  "name": "story-arrive",
+  "now": 1792609200000,
+  "place": "home",
+  "since": 400,
+  "env": {
+   "JEB_BENCH_AGO": "19"
+  }
+ },
+ {
+  "name": "story-home",
+  "now": 1792609200000,
+  "place": "home",
+  "since": 400,
+  "env": {
+   "JEB_BENCH_AGO": "5"
+  }
+ },
+ {
+  "name": "story-declined",
+  "now": 1792609200000,
+  "place": "home",
+  "since": 400,
+  "env": {
+   "JEB_BENCH_AGO": "11"
+  }
  }
 ]

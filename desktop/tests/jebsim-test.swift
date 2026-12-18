@@ -139,7 +139,7 @@ if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"] {
             guard let d = FileManager.default.contents(atPath: path), let store = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
             var live: [String: Any] = [:]
             for (k, v) in store where k.hasPrefix("live:") { live[String(k.dropFirst(5))] = v }
-            return (store["farm"] as? [String: Any], live, store["areas"] as? [String: Any])
+            return (store["farm"] as? [String: Any], live, store["areas"] as? [String: Any], store["story"] != nil)
         })
         let day = SimDay(clock: clock, sim: sim, out: { lines.append($0) }, fixture: { rel in
             guard let d = FileManager.default.contents(atPath: repo + "/desktop/" + rel), let store = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
@@ -290,5 +290,7 @@ runLocalTests(check)
 runSpotlightTests(check)
 runCadenceTests(check)
 runDirectorTests(check)
+runKitTests(check)
+runStageTests(check)
 
 exit(failed ? 1 : 0)

@@ -62,7 +62,7 @@ final class Camp {
 
     /// Draws the camp for the record `r` (and the story's line, if one is up); only the parts whose inputs changed are rebuilt.
     /// `theme` is the area the record names, when it is read: its props and beats' sprites stand in the camp (the land is the scene's).
-    func update(farm: Farm, record r: LiveRecord, line: String?, theme: AreaTheme? = nil) {
+    func update(farm: Farm, record r: LiveRecord, line: String?, cast storyCast: StageCast? = nil, slot: CueSlot = .stay, theme: AreaTheme? = nil) {
         let night = scene.isNight, now = scene.now
         let clock = bandClock(for: r, scene: scene, stable: &stable)
         let ck = "\(clock.frame0)|\(Int(clock.at * 10))|\(clock.period)|\(clock.frozen)"
@@ -133,6 +133,8 @@ final class Camp {
             return [strip.flipbook(clock: clock, count: 2, z: 9) { f in ("fire", f, g.stillX + 3, GROUND - 6) },
                     strip.flipbook(clock: clock, count: 2, z: 9) { f in ("steam", f, g.stillX + 7, 0) }].compactMap { $0 }
         }
+        // The story beat's cast (and its place as a backdrop), left of Blue, in the yard.
+        strip.storyCast(storyCast, region: StageRegion(slot: slot, x0: g.patchEnd + 2, x1: g.blueX - 6), bottom: FOOT)
         // His bubble: the story's line, else the record's own while he is talking.
         let said = line ?? (r.showsBubble(now: now) ? r.line : nil)
         strip.part("bubble", key: "\(said ?? "")|\(line == nil ? r.dim : false)") { [self] in

@@ -1,0 +1,3 @@
+geometry place road roots 1 farm 0 camp 0 road 1
+stage cast p0/0 t0/0 c0/0 place=ground
+step t=T start cast=1/1 tree=1/1 roots=1 farm=0 camp=0 road=1 sessions=1 place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 cast=p0t0c0@place line=A crossroads by the creek.

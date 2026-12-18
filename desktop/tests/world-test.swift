@@ -86,17 +86,17 @@ do {
     let home = freshHome()
     let s = WorldStore(home: home, now: clock)
     check("1 fresh open", describe(s.open()), "ready")
-    check("1 user_version", try? s.scalar("PRAGMA user_version"), "6")
+    check("1 user_version", try? s.scalar("PRAGMA user_version"), "7")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
     check("1 tables", tables.joined(separator: ","), WorldSchema.tableNames.sorted().joined(separator: ","))
-    check("1 table count", String(tables.count), "24")
-    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000")
+    check("1 table count", String(tables.count), "25")
+    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000")
     check("1 world.db mode", mode(home + "/world.db"), "600")
     check("1 world.lock mode", mode(home + "/world.lock"), "600")
     check("1 journal_mode", try? s.scalar("PRAGMA journal_mode"), "wal")
     check("1 foreign_keys", try? s.scalar("PRAGMA foreign_keys"), "1")
     check("1 quick_check", s.quickCheckResult, "ok")
-    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=6\nmigration_log=1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
+    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=7\nmigration_log=1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
     s.close()
     check("1 closed", s.isOpen ? "open" : "closed", "closed")
 }
@@ -108,7 +108,7 @@ do {
     _ = a.open(); a.close()
     let b = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("6a reopen", describe(b.open()), "ready")
-    check("6a migration_log still six rows", try? b.scalar("SELECT count(*) FROM migration_log"), "6")
+    check("6a migration_log still seven rows", try? b.scalar("SELECT count(*) FROM migration_log"), "7")
     check("6a log time unchanged", try? b.scalar("SELECT at FROM migration_log WHERE version = 1"), "1780000000")
     g("6a reopen", "migration_log rows=1 at=1780000000")
     b.close()
@@ -133,7 +133,7 @@ do {
     probe.close()
     let again = WorldStore(home: home, now: clock)
     check("7 later normal open", describe(again.open()), "ready")
-    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "6")
+    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "7")
     g("7 rollback", "outcome=\(describe(outcome))\nuser_version after failure=0\ntables after failure=0\nlater open=ready")
     again.close()
 }
@@ -297,7 +297,7 @@ do {
     var lines: [String] = []
     let s = WorldStore(home: home, now: clock, sources: WorldImport.sources + [fixtureSource("good.json", .mirror), fixtureSource("gone.json", .mirror)], log: { lines.append($0) })
     check("4 open", describe(s.open()), "ready")
-    check("4 user_version", try? s.scalar("PRAGMA user_version"), "6")
+    check("4 user_version", try? s.scalar("PRAGMA user_version"), "7")
     check("4 import_log", importLog(s), "gone.json|missing|0|1780000000|0;good.json|imported|1|1780000000|0;story.json|skipped|0|1780000000|0")
     check("4 log line", lines.joined(separator: ";"), "skipped story.json: not the expected story shape")
     check("4 only the good rows", chronicle(s), "2026-01-01|fixture|good.json-0|0")
@@ -456,7 +456,7 @@ do {
         sqlite3_finalize(st)
         sqlite3_close(h)
     }
-    check("16 backup user_version", ver, "6")
+    check("16 backup user_version", ver, "7")
     check("16 backup entity row", rowsSeen, "f1")
     g("16 backup", "result=\(describe(r))\nmode=\(mode(file))\ndir mode=\(mode(home + "/backups"))\nbackup user_version=\(ver)\nbackup row=\(rowsSeen)")
     s.close()
@@ -592,7 +592,7 @@ do {
     let s = WorldStore(home: home, now: clock, log: { lines.append($0) })
     check("20 open", describe(s.open()), "ready")
     check("20 lastRecovery", describe(s.lastRecovery), "fresh")
-    check("20 user_version", try? s.scalar("PRAGMA user_version"), "6")
+    check("20 user_version", try? s.scalar("PRAGMA user_version"), "7")
     check("20 empty entity", try? s.scalar("SELECT count(*) FROM entity"), "0")
     check("20 log line", lines.joined(separator: ";"), "Jeb's world could not be restored, so it starts fresh")
     check("20 world.db mode", mode(home + "/world.db"), "600")
@@ -844,10 +844,10 @@ let nowS = Int64(1_780_000_000)
 do {
     let s = WorldStore(home: freshHome(), now: clock)
     check("W-M2 open", describe(s.open()), "ready")
-    check("W-M2 user_version", try? s.scalar("PRAGMA user_version"), "6")
+    check("W-M2 user_version", try? s.scalar("PRAGMA user_version"), "7")
     let t = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('connector','connector_value','observed_seq') ORDER BY name")) ?? []).compactMap { $0[0] }
     check("W-M2 tables", t.joined(separator: ","), "connector,connector_value,observed_seq")
-    check("W-M2 migration_log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000")
+    check("W-M2 migration_log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000")
     let textInt = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 'soon', 1)")
     let badVia = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'nope', 'x', 1, 1)")
     let badSource = fails(s, "INSERT INTO connector_value(plugin, kind, source, at) VALUES ('a', 'k', 'nope', 1)")
@@ -862,7 +862,7 @@ do {
     yes("W-M2 negative numbers fail", negN != nil && negAt != nil && negFresh != nil && negChanged != nil)
     check("W-M2 null n is allowed", fails(s, "INSERT INTO connector_value(plugin, kind, source, n, at) VALUES ('a', 'k', 'observe', NULL, 0)"), nil)
     check("W-M2 good rows", fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 1, 1)"), nil)
-    g("W-M2 fresh", "user_version=6\ntables=\(t.joined(separator: ","))\ntext into INTEGER=\(textInt != nil ? "rejected" : "ok")\nbad via=\(badVia != nil ? "rejected" : "ok")\nbad source=\(badSource != nil ? "rejected" : "ok")\nnegative numbers=\(negN != nil && negAt != nil && negFresh != nil && negChanged != nil ? "rejected" : "ok")")
+    g("W-M2 fresh", "user_version=7\ntables=\(t.joined(separator: ","))\ntext into INTEGER=\(textInt != nil ? "rejected" : "ok")\nbad via=\(badVia != nil ? "rejected" : "ok")\nbad source=\(badSource != nil ? "rejected" : "ok")\nnegative numbers=\(negN != nil && negAt != nil && negFresh != nil && negChanged != nil ? "rejected" : "ok")")
     s.close()
 }
 
@@ -877,14 +877,14 @@ do {
     v1.close()
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("W-M2u reopen", describe(s.open()), "ready")
-    check("W-M2u version", try? s.scalar("PRAGMA user_version"), "6")
+    check("W-M2u version", try? s.scalar("PRAGMA user_version"), "7")
     let facts = (try? s.rows("SELECT plugin, kind, at, e1, n FROM raw_fact"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
     let jobs = (try? s.rows("SELECT plugin, job, crashes FROM job_state"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
     check("W-M2u raw_fact intact", facts, "sim|presence|1779999000|away|2")
     check("W-M2u job_state intact", jobs, "sim|presence|3")
     check("W-M2u new tables", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE name IN ('connector','connector_value','observed_seq')"), "3")
-    check("W-M2u log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000")
-    g("W-M2u v1 to v5", "version=6\nraw_fact=\(facts ?? "nil")\njob_state=\(jobs ?? "nil")\nmigration_log=1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000")
+    check("W-M2u log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000;7@1790000000")
+    g("W-M2u v1 to v5", "version=7\nraw_fact=\(facts ?? "nil")\njob_state=\(jobs ?? "nil")\nmigration_log=1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000;7@1790000000")
     s.close()
 }
 
@@ -901,7 +901,7 @@ do {
     _ = s.open()
     let cols = ((try? s.rows("SELECT name FROM pragma_table_info('slack_name') ORDER BY cid")) ?? []).compactMap { $0[0] }
     check("WS1 columns", cols.joined(separator: ","), "id,kind,name,saved_at,named_at,left_at,checked_at")
-    check("WS1 version", try? s.scalar("PRAGMA user_version"), "6")
+    check("WS1 version", try? s.scalar("PRAGMA user_version"), "7")
     check("WS1 checked_at is required", try? s.scalar("SELECT \"notnull\" FROM pragma_table_info('slack_name') WHERE name = 'checked_at'"), "1")
     check("WS1 left_at is nullable", try? s.scalar("SELECT \"notnull\" FROM pragma_table_info('slack_name') WHERE name = 'left_at'"), "0")
     check("WS1 empty", try? s.scalar("SELECT count(*) FROM slack_name"), "0")
@@ -920,11 +920,11 @@ do {
     v2.close()
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("WS2 reopen", describe(s.open()), "ready")
-    check("WS2 version", try? s.scalar("PRAGMA user_version"), "6")
+    check("WS2 version", try? s.scalar("PRAGMA user_version"), "7")
     check("WS2 v2 rows intact", try? s.scalar("SELECT (SELECT count(*) FROM connector) || '|' || (SELECT trait FROM entity WHERE name = 'Jebbie')"), "1|jeb")
     check("WS2 slack_name exists and empty", try? s.scalar("SELECT count(*) FROM slack_name"), "0")
     check("WS2 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 3"), "1790000000")
-    g("WS2 v2 to v5", "version=6\nrows kept=1|jeb\nslack_name=0")
+    g("WS2 v2 to v5", "version=7\nrows kept=1|jeb\nslack_name=0")
     s.close()
 }
 
@@ -1005,11 +1005,11 @@ do {
     v3.close()
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("WS7 reopen", describe(s.open()), "ready")
-    check("WS7 version", try? s.scalar("PRAGMA user_version"), "6")
+    check("WS7 version", try? s.scalar("PRAGMA user_version"), "7")
     let rows = ((try? s.rows("SELECT id, named_at, checked_at FROM slack_name ORDER BY id")) ?? []).map { $0.map { $0 ?? "nil" }.joined(separator: "|") }
     check("WS7 checked_at is backfilled from named_at", rows.joined(separator: " ; "), "\(chan)|1500|1500 ; \(person)|2500|2500")
     check("WS7 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 4"), "1790000000")
-    g("WS7 v3 to v4", "version=6\nrows=\(rows.joined(separator: " ; "))")
+    g("WS7 v3 to v4", "version=7\nrows=\(rows.joined(separator: " ; "))")
     s.close()
 }
 
@@ -1438,7 +1438,7 @@ func count(_ s: WorldStore, _ table: String) -> String { (try? s.scalar("SELECT 
 func rowsText(_ s: WorldStore, _ sql: String) -> String {
     ((try? s.rows(sql)) ?? []).map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
 }
-let storyTableNames = ["story_meta", "entity", "entity_current", "local_name", "current", "interpretation", "plant", "story_beat", "story_log",
+let storyTableNames = ["story_meta", "entity", "entity_current", "local_name", "current", "interpretation", "plant", "story_beat", "story_beat_who", "story_log",
                        "story_thread", "story_ask", "story_want", "entity_archive"]
 
 // W-M5 a v4 database with townsfolk and local_name rows migrates to 5
@@ -1459,11 +1459,11 @@ do {
     check("W-M5 v4 version", try? v4.scalar("PRAGMA user_version"), "4")
     v4.close()
     var lines: [String] = []
-    let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) }, migrations: Array(WorldSchema.migrations.prefix(5)), log: { lines.append($0) })   // 4 to 5 only: migration 6 has its own case (W-M6)
+    let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) }, migrations: Array(WorldSchema.migrations.prefix(5)), log: { lines.append($0) })   // 4 to 5 only: migrations 6 and 7 have their own cases (W-M6, W-M7)
     check("W-M5 reopen", describe(s.open()), "ready")
     check("W-M5 version", try? s.scalar("PRAGMA user_version"), "5")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
-    check("W-M5 tables", tables.joined(separator: ","), WorldSchema.tableNames.filter { $0 != "current_share" }.sorted().joined(separator: ","))
+    check("W-M5 tables", tables.joined(separator: ","), WorldSchema.tableNames.filter { $0 != "current_share" && $0 != "story_beat_who" }.sorted().joined(separator: ","))
     check("W-M5 townsfolk gone", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'townsfolk' OR name = 'townsfolk_character_once'"), "0")
     check("W-M5 old local_name gone, new one empty", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('local_name')"), "entity_id,name")
     check("W-M5 local_name rows", count(s, "local_name"), "0")
@@ -1655,19 +1655,19 @@ do {
     s.close()
 }
 
-// W-E7 a database newer than version 6 is left alone
+// W-E7 a database newer than version 7 is left alone
 do {
     let home = freshHome()
     let prep = WorldStore(home: home, now: clock, migrations: [])
     _ = prep.open()
-    try? prep.execute("PRAGMA user_version = 7")
+    try? prep.execute("PRAGMA user_version = 8")
     prep.close()
     let s = WorldStore(home: home, now: clock)
-    check("W-E7 outcome", describe(s.open()), "tooNew(7)")
-    check("W-E7 user_version unchanged", try? s.scalar("PRAGMA user_version"), "7")
+    check("W-E7 outcome", describe(s.open()), "tooNew(8)")
+    check("W-E7 user_version unchanged", try? s.scalar("PRAGMA user_version"), "8")
     check("W-E7 no tables made", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table'"), "0")
     check("W-E7 not writable", s.isWritable ? "writable" : "read-only", "read-only")
-    g("W-E7 newer than 6", "outcome=tooNew(7)\nuser_version=7\ntables=0\nwrites=rejected")
+    g("W-E7 newer than 7", "outcome=tooNew(8)\nuser_version=8\ntables=0\nwrites=rejected")
     s.close()
 }
 
@@ -1684,12 +1684,12 @@ do {
     try? story5.link(entity: e, current: c, weight: 400, since: fixedNow)
     v5.close()
     var lines: [String] = []
-    let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) }, log: { lines.append($0) })
+    let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) }, migrations: Array(WorldSchema.migrations.prefix(6)), log: { lines.append($0) })
     check("W-M6 reopen", describe(s.open()), "ready")
     check("W-M6 version", try? s.scalar("PRAGMA user_version"), "6")
     check("W-M6 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 6"), "1790000000")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
-    check("W-M6 tables", tables.joined(separator: ","), WorldSchema.tableNames.sorted().joined(separator: ","))
+    check("W-M6 tables", tables.joined(separator: ","), WorldSchema.tableNames.filter { $0 != "story_beat_who" }.sorted().joined(separator: ","))
     check("W-M6 share table columns", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('current_share')"), "current_id,source,milli")
     check("W-M6 current columns", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('current')"), "id,kind,strength_milli,half_life_s,born_at,fed_at,faded_at,as_of,read_milli")
     check("W-M6 old rows kept, new columns at 0", rowsText(s, "SELECT id = '\(c)', kind, strength_milli, as_of, read_milli FROM current"), "1|busy|800|0|0")
@@ -1699,6 +1699,37 @@ do {
     check("W-M6 a share goes with its current", { try? s.execute("INSERT INTO current_share(current_id, source, milli) VALUES (?, 'slack', 900)", [.text(c)]); try? s.execute("DELETE FROM current WHERE id = ?", [.text(c)]); return count(s, "current_share") }(), "0")
     check("W-M6 no migration problems logged", lines.filter { $0.contains("fail") }.joined(), "")
     g("W-M6 v5 to v6", "version=6\ntables=\(tables.joined(separator: ","))\ncurrent columns=as_of,read_milli added, existing rows at 0\nrows kept=1 entity, 1 current, 1 link\nshare CHECKs=bad source and over 1000 refused")
+    s.close()
+}
+
+// W-M7 a v6 database with a beat holding who1 and who2 migrates to 7: both names land in story_beat_who in order, and the old columns stay
+do {
+    let home = freshHome()
+    let v6 = WorldStore(home: home, now: clock, migrations: Array(WorldSchema.migrations.prefix(6)))
+    _ = v6.open()
+    check("W-M7 v6 version", try? v6.scalar("PRAGMA user_version"), "6")
+    check("W-M7 v6 has no story_beat_who", try? v6.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'story_beat_who'"), "0")
+    let story6 = StoryStore(store: v6)
+    let a = (try? story6.insertEntity(origin: "director", role: "figure", name: "Orrin", kind: "miller", trait: "slow", now: fixedNow)) ?? "none"
+    let b = (try? story6.insertEntity(origin: "director", role: "place", name: "Spring", kind: "spring", trait: "cool", now: fixedNow)) ?? "none"
+    for (id, w1, w2) in [("b0000000000b1", "'\(a)'", "'\(b)'"), ("b0000000000b2", "'\(b)'", "NULL"), ("b0000000000b3", "NULL", "NULL"), ("b0000000000b4", "'\(a)'", "'\(a)'")] {
+        try? v6.execute("INSERT INTO story_beat(id, day, at, dur_s, kind, who1, who2, line, short, author) VALUES ('\(id)', '2026-05-28', 1, 10, 'meet', \(w1), \(w2), 'Orrin waves.', 'Hi', 'local')")
+    }
+    v6.close()
+    var lines: [String] = []
+    let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_800_000_000) }, log: { lines.append($0) })
+    check("W-M7 reopen", describe(s.open()), "ready")
+    check("W-M7 version", try? s.scalar("PRAGMA user_version"), "7")
+    check("W-M7 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 7"), "1800000000")
+    check("W-M7 columns", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('story_beat_who')"), "beat_id,ord,entity_id")
+    check("W-M7 who1 and who2 are copied in order, once each", rowsText(s, "SELECT beat_id, ord, entity_id = '\(a)', entity_id = '\(b)' FROM story_beat_who ORDER BY beat_id, ord"),
+          "b0000000000b1|0|1|0;b0000000000b1|1|0|1;b0000000000b2|0|0|1;b0000000000b4|0|1|0")
+    check("W-M7 the old columns stay", try? s.scalar("SELECT count(*) FROM pragma_table_info('story_beat') WHERE name IN ('who1', 'who2')"), "2")
+    check("W-M7 the same entity twice in a beat is refused", fails(s, "INSERT INTO story_beat_who(beat_id, ord, entity_id) VALUES ('b0000000000b1', 2, '\(a)')") != nil ? "refused" : "ok", "refused")
+    check("W-M7 a negative position and an unknown entity are refused", "\(fails(s, "INSERT INTO story_beat_who(beat_id, ord, entity_id) VALUES ('b0000000000b3', -1, '\(a)')") != nil),\(fails(s, "INSERT INTO story_beat_who(beat_id, ord, entity_id) VALUES ('b0000000000b3', 0, 'e0000000000zz')") != nil)", "true,true")
+    check("W-M7 who rows go with their beat", { try? s.execute("DELETE FROM story_beat WHERE id = 'b0000000000b1'"); return count(s, "story_beat_who") }(), "2")
+    check("W-M7 no migration problems logged", lines.filter { $0.contains("fail") }.joined(), "")
+    g("W-M7 v6 to v7", "version=7\nstory_beat_who=beat_id, ord, entity_id; primary key (beat_id, ord), unique (beat_id, entity_id), ord >= 0, cascade with the beat\nwho1 then who2 copied as ord 0 and 1; a repeated who2 and empty columns skipped\nwho1 and who2 stay, unread")
     s.close()
 }
 
@@ -1719,6 +1750,21 @@ do {
     let ent = a!
     check("CA7 stored new", rowsText(w.store, "SELECT role, kind, trait, state, anchor, days_seen, made_at, seen_at FROM entity WHERE id = '\(ent.id)'"), "figure|miller|slow to anger|new|0|0|\(Int(t.timeIntervalSince1970))|\(Int(t.timeIntervalSince1970))")
     check("CA7 the look is stored as JSON and read back as the look", "\(rowsText(w.store, "SELECT look FROM entity WHERE id = '\(ent.id)'"))|\(canon.loadEntities().first?.look ?? "?")", "{\"bible_v\":1,\"grammar_v\":1,\"source\":\"apron\"}|apron")
+    // CA7' a kit entity: the stored look is the kit's grammar 2 JSON as is, and it reads back the same
+    let tinkerKit = Kit(form: "person", size: "m", main: "denim", trim: "wood", parts: ["build": "stocky", "hat": "brim"])
+    let kitEnt = engine.create(role: .figure, kind: "tinker", trait: "mends pots", kit: tinkerKit, now: t)!
+    let storedKit = rowsText(w.store, "SELECT look FROM entity WHERE id = '\(kitEnt.id)'")
+    check("CA7' a kit entity's stored look is the kit's grammar 2 JSON, unwrapped", storedKit, KitLook.encode(tinkerKit))
+    check("CA7' the stored look reads back as the same kit", "\(canon.loadEntities().first { $0.id == kitEnt.id }?.look == KitLook.encode(tinkerKit))|\(engine.kit(of: kitEnt) == tinkerKit)", "true|true")
+    check("CA7' the look is within the column's 2 to 512 characters", rowsText(w.store, "SELECT length(look) BETWEEN 2 AND 512 FROM entity WHERE id = '\(kitEnt.id)'"), "1")
+    // CA9 a grammar 1 row (a wrapped stock id) reads as the upgraded kit, and the stored bytes stay as they were
+    let oldLook = "{\"bible_v\":1,\"grammar_v\":1,\"source\":\"revenuer\"}"
+    _ = try? w.story.insertEntity(origin: "local", role: "figure", name: "Old Timer", kind: "revenuer", trait: "stern", look: oldLook, id: "e00000000009a", now: t)
+    let oldRead = canon.loadEntities().first { $0.id == "e00000000009a" }!
+    check("CA9 a grammar 1 row reads as its stock id and upgrades to the stock kit", "\(oldRead.look)|\(engine.kit(of: oldRead) == KitUpgrade.fromGrammar1("revenuer"))", "revenuer|true")
+    check("CA9 the stored row is not rewritten by a read or a save", rowsText(w.store, "SELECT look FROM entity WHERE id = 'e00000000009a'"), oldLook)
+    _ = canon.saveEntity(oldRead)
+    check("CA9 saving the entity again leaves the stored bytes alone", rowsText(w.store, "SELECT look FROM entity WHERE id = 'e00000000009a'"), oldLook)
     engine.see(ent.id, now: t)
     engine.see(ent.id, now: t + day)
     check("CA7 seen on two days: here, an anchor, 2 days, seen_at moved", rowsText(w.store, "SELECT state, anchor, days_seen, seen_at FROM entity WHERE id = '\(ent.id)'"), "here|1|2|\(Int(t.timeIntervalSince1970) + 86_400)")
@@ -1729,7 +1775,7 @@ do {
     engine.sweep(now: t + 3 * day)
     engine.sweep(now: t + 4 * day)
     check("CA7 a non-anchor goes leaving then gone, gone_at written", rowsText(w.store, "SELECT state, gone_at FROM entity WHERE id = '\(b.id)'"), "gone|\(Int(t.timeIntervalSince1970) + 4 * 86_400)")
-    check("CA7 loadEntities reads both back with their lifecycle", canon.loadEntities().map { "\($0.role.rawValue):\($0.state.rawValue):\($0.daysSeen):\($0.goneAt != nil)" }.sorted().joined(separator: ","), "figure:dormant:2:false,place:gone:1:true")
+    check("CA7 loadEntities reads both back with their lifecycle", canon.loadEntities().filter { $0.id == ent.id || $0.id == b.id }.map { "\($0.role.rawValue):\($0.state.rawValue):\($0.daysSeen):\($0.goneAt != nil)" }.sorted().joined(separator: ","), "figure:dormant:2:false,place:gone:1:true")
 
     // currents, shares, read_milli and as_of
     let cur = Currents(seed: 3)
@@ -1789,16 +1835,27 @@ do {
     let who2 = engine.create(role: .place, kind: "spring", trait: "cool and clear", look: "hand-work", now: t)!
     let beat = StoryBeat(id: "b0000000000a1", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: [ent.id, who2.id], cue: .arrive, line: "Jeb met the miller by the spring.", short: "Jeb meets the miller.", author: .local)
     let early = StoryBeat(id: "b0000000000a0", day: beatDay, at: beatAt - 1200, duration: 90, kind: .moment, who: [], cue: .road, line: "A cart rattled past.", short: "A cart rattles past.", author: .local)
-    check("CA8 saveBeat takes a new beat and the row holds its day, time, kind, entities, cue and state", "\(canon.saveBeat(beat))|" + rowsText(w.store, "SELECT id, day, at, dur_s, kind, who1 = '\(ent.id)', who2 = '\(who2.id)', cue, line, short, author, state FROM story_beat WHERE id = 'b0000000000a1'"),
+    check("CA8 saveBeat takes a new beat and the row holds its day, time, kind, entities, cue and state", "\(canon.saveBeat(beat))|" + rowsText(w.store, "SELECT id, day, at, dur_s, kind, who1 IS NULL AND who2 IS NULL, (SELECT group_concat(entity_id) FROM (SELECT entity_id FROM story_beat_who WHERE beat_id = story_beat.id ORDER BY ord)) = '\(ent.id),\(who2.id)', cue, line, short, author, state FROM story_beat WHERE id = 'b0000000000a1'"),
           "true|b0000000000a1|\(beatDay)|\(Int(beatAt.timeIntervalSince1970))|90|meet|1|1|arrive|Jeb met the miller by the spring.|Jeb meets the miller.|local|planned")
     _ = canon.saveBeat(early)
-    check("CA8 loadBeats(day:) reads the day's beats by time then id, with their entities and cue", canon.loadBeats(day: beatDay).map { "\($0.id):\($0.kind.rawValue):\($0.cue.rawValue):\($0.who.count):\($0.state.rawValue)" }.joined(separator: ","), "b0000000000a0:moment:road:0:planned,b0000000000a1:meet:arrive:2:planned")
+    check("CA8 loadBeats(day:) reads the day's beats by time then id, with their entities and cue", canon.loadBeats(day: beatDay).map { "\($0.id):\($0.kind.rawValue):\($0.cue.text):\($0.who.count):\($0.state.rawValue)" }.joined(separator: ","), "b0000000000a0:moment:road:0:planned,b0000000000a1:meet:arrive:2:planned")
     check("CA8 loadBeats equals the beat saved", canon.loadBeats(day: beatDay).last == beat ? "equal" : "differs", "equal")
     var shown = beat
     shown.state = .shown
     check("CA8 saving a known beat updates its state, the rest of the row is untouched", "\(canon.saveBeat(shown))|" + rowsText(w.store, "SELECT state, line, count(*) FROM story_beat WHERE id = 'b0000000000a1'"), "true|shown|Jeb met the miller by the spring.|1")
     check("CA8 another day has none, and an unknown entity or a too long line is refused", "\(canon.loadBeats(day: "2026-05-29").count)|\(canon.saveBeat(StoryBeat(id: "b0000000000a2", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: ["e0000000000zz"], cue: .road, line: "x", short: "x", author: .local)))|\(canon.saveBeat(StoryBeat(id: "b0000000000a3", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: [], cue: .road, line: String(repeating: "a", count: 141), short: "x", author: .local)))|\(count(w.store, "story_beat"))", "0|false|false|2")
-    g("CA8 beat rows", "saved=new beat inserted with who1 and who2 as entity ids, cue as text, state planned; read back equal, by day, ordered by time then id\nstate=a known beat only changes state\nrefused=unknown entity (foreign key), line over 140")
+    var five: [String] = []
+    for i in 0..<5 { if let e = engine.create(role: .figure, kind: "miller", trait: "trait \(i)", look: "apron", now: t) { five.append(e.id) } }
+    let wide = StoryBeat(id: "b0000000000a7", day: "2026-05-30", at: beatAt + 300, duration: 90, kind: .setpiece, who: five, cue: .road, line: "Five met on the lane.", short: "Five meet.", author: .haiku)
+    check("CA8 a beat naming 5 entities is saved and read back in order", "\(five.count)|\(canon.saveBeat(wide))|" + (canon.loadBeats(day: "2026-05-30").first { $0.id == "b0000000000a7" }?.who == five ? "same" : "differs") + "|" + rowsText(w.store, "SELECT count(*), max(ord) FROM story_beat_who WHERE beat_id = 'b0000000000a7'") + "|" + rowsText(w.store, "SELECT who1 IS NULL, who2 IS NULL FROM story_beat WHERE id = 'b0000000000a7'"), "5|true|same|5|4|1|1")
+    let crowded = StoryBeat(id: "b0000000000a4", day: beatDay, at: beatAt + 600, duration: 90, kind: .setpiece, who: [], cue: .road, line: "Folks gathered on the lane.", short: "Folks gather.", author: .haiku, crowd: 3)
+    check("CA8 a beat's crowd is saved and read back (3 for a crowd, 0 by default)", "\(canon.saveBeat(crowded))|" + canon.loadBeats(day: beatDay).map { "\($0.id):\($0.crowd)" }.joined(separator: ",") + "|" + rowsText(w.store, "SELECT crowd FROM story_beat WHERE id = 'b0000000000a4'"), "true|b0000000000a0:0,b0000000000a1:0,b0000000000a4:3|3")
+    let freeBeat = StoryBeat(id: "b0000000000a5", day: beatDay, at: beatAt + 1200, duration: 90, kind: .moment, who: [], cue: Cue("by the creek"), line: "Folks sat by the creek.", short: "Folks sit.", author: .local)
+    _ = canon.saveBeat(freeBeat)
+    _ = fails(w.store, "INSERT INTO story_beat(id, day, at, dur_s, kind, cue, line, short, author, state, crowd) VALUES ('b0000000000a6', '\(beatDay)', \(Int64(beatAt.timeIntervalSince1970) + 1800), 90, 'moment', 'camp', 'Folks sat at camp.', 'Folks sit.', 'local', 'planned', 0)")
+    let freeRead = canon.loadBeats(day: beatDay).filter { $0.id == "b0000000000a5" || $0.id == "b0000000000a6" }
+    check("CA8 a free cue round-trips as text, and an old camp row reads back as a stay cue", freeRead.map { "\($0.cue.text):\($0.cue.slot)" }.joined(separator: ","), "by the creek:stay,camp:stay")
+    g("CA8 beat rows", "saved=new beat inserted with its entity ids in order in story_beat_who (who1 and who2 left empty), cue as text, state planned; read back equal, by day, ordered by time then id\nstate=a known beat only changes state\nrefused=unknown entity (foreign key), line over 140")
     w.close()
 }
 
@@ -1819,6 +1876,7 @@ do {
     let st = w.store
     try? st.execute("INSERT INTO local_name(entity_id, name) VALUES (?, 'Orrin the Miller')", [.text(e1)])
     try? st.execute("INSERT INTO story_beat(id, day, at, dur_s, kind, who1, line, short, author) VALUES ('b1', '2026-05-28', 1, 10, 'meet', ?, 'Orrin waves.', 'Hi', 'local')", [.text(e1)])
+    try? st.execute("INSERT INTO story_beat_who(beat_id, ord, entity_id) VALUES ('b1', 0, ?)", [.text(e1)])
     try? st.execute("INSERT INTO story_log(day, at, summary) VALUES ('2026-05-28', 1, 'a quiet day')")
     try? st.execute("INSERT INTO story_ask(id, day, slot, made_at) VALUES ('a1', '2026-05-28', 'am', 1)")
     try? st.execute("INSERT INTO story_want(kind, note, first_at, last_at) VALUES ('prop', 'a honey jar', 1, 1)")
@@ -1830,12 +1888,12 @@ do {
     w.save(plugin: "sim", job: "presence", JobRecord(lastRun: nil, lastOutcome: nil, crashes: 2, parked: false, version: nil))
     w.flush()
     let seedBefore = try? st.scalar("SELECT v FROM story_meta WHERE k = 'world_seed'")
-    let cleared = ["entity", "entity_current", "local_name", "current", "interpretation", "plant", "story_beat", "story_log", "story_thread", "story_ask", "story_want", "entity_archive", "current_share"]
-    check("W-N1 story filled", cleared.map { count(st, $0) }.joined(separator: ","), "2,1,1,1,1,1,1,1,1,1,1,1,1")
+    let cleared = ["entity", "entity_current", "local_name", "current", "interpretation", "plant", "story_beat_who", "story_beat", "story_log", "story_thread", "story_ask", "story_want", "entity_archive", "current_share"]
+    check("W-N1 story filled", cleared.map { count(st, $0) }.joined(separator: ","), "2,1,1,1,1,1,1,1,1,1,1,1,1,1")
     check("W-N1 epoch before", String(w.worldEpoch), "1")
     let result = w.newWorld()
     check("W-N1 result", "\(result)", "done(epoch: 2, backup: \"world-\(dayA).db.lzma\")")
-    check("W-N1 story tables empty", cleared.map { count(st, $0) }.joined(separator: ","), "0,0,0,0,0,0,0,0,0,0,0,0,0")
+    check("W-N1 story tables empty", cleared.map { count(st, $0) }.joined(separator: ","), "0,0,0,0,0,0,0,0,0,0,0,0,0,0")
     check("W-N1 epoch incremented", String(w.worldEpoch), "2")
     check("W-N1 other meta kept", rowsText(st, "SELECT k, v FROM story_meta WHERE k <> 'world_seed' ORDER BY k"), "bible_v|1;grammar_v|1;theme|appalachian;world_epoch|2")
     check("W-N1 seed kept", try? st.scalar("SELECT v FROM story_meta WHERE k = 'world_seed'"), seedBefore ?? "?")
@@ -1987,18 +2045,27 @@ do {
         }
         let ok = StoryReply.parse(shaped(wants: 8, departs: 12))
         if case .reply(let r)? = ok.first {
-            check("R1b no look and no payload parse to the defaults", "\(r.newcomers.first?.look ?? "?")|\(r.plants.first?.payload ?? "?")|\(r.wants.count)|\(r.departs.count)", "|{}|8|12")
+            check("R1b no look and no payload parse to the defaults", "\(r.newcomers.first?.kit == nil ? "" : "kit")|\(r.plants.first?.payload ?? "?")|\(r.wants.count)|\(r.departs.count)", "|{}|8|12")
         } else { yes("R1b the mod-valid reply parses", false) }
         check("R1b one past the wants cap is refused", "\(StoryReply.parse(shaped(wants: 9)).count)", "0")
     }
 
+    // R1c: a beat names any number of entities, each once.
+    do {
+        let ids = (0..<5).map { "e012345678\(["9a", "9b", "9c", "9d", "9e"][$0])0" }.map { String($0.prefix(13)) }
+        func withWho(_ list: [String]) -> Data { ring([reply.replacingOccurrences(of: "\"who\":[\"e0123456789ab\"]", with: "\"who\":[" + list.map { "\"\($0)\"" }.joined(separator: ",") + "]")]) }
+        var five = 0
+        if case .reply(let r)? = StoryReply.parse(withWho(ids)).first { five = r.beats.first?.who.count ?? 0 }
+        check("R1c a beat naming 5 entities parses with all 5", "\(five)", "5")
+        check("R1c a beat naming one entity twice is refused", "\(StoryReply.parse(withWho([ids[0], ids[0]])).count)", "0")
+    }
     // R1: the contract reply lands in the story tables and the ask row is answered.
     do {
         let (w, apply) = fresh()
         let n = w.takeStoryReplies(ring([reply]), now: at, calendar: utc, apply: apply)
         check("R1 one reply was acted on", "\(n)", "1")
-        check("R1 the beat is saved for Orrin, planned, by the model", rows(w, "SELECT day, kind, who1, who2, cue, line, short, state, author FROM story_beat"),
-              "2026-05-28|meet|e0123456789ab|nil|road|Orrin waves Jeb down to talk about the honey run.|Honey run, Jeb?|planned|haiku")
+        check("R1 the beat is saved for Orrin, planned, by the model", rows(w, "SELECT day, kind, who1, who2, (SELECT group_concat(entity_id) FROM story_beat_who WHERE beat_id = story_beat.id), cue, line, short, state, author FROM story_beat"),
+              "2026-05-28|meet|nil|nil|e0123456789ab|road|Orrin waves Jeb down to talk about the honey run.|Honey run, Jeb?|planned|haiku")
         check("R1 the gist is kept against the busy current", rows(w, "SELECT gist, author FROM interpretation"), "a busy stretch, so honey for the road|haiku")
         check("R1 the summary is in the log", rows(w, "SELECT day, summary FROM story_log"), "2026-05-28|Orrin asks about the honey run.")
         check("R1 the thread is open", rows(w, "SELECT title, state FROM story_thread"), "the honey run|open")
@@ -2016,10 +2083,45 @@ do {
         _ = w.takeStoryReplies(ring([newcomer]), now: at, calendar: utc, apply: apply)
         let made = rows(w, "SELECT id, name, kind, origin, look FROM entity WHERE id <> 'e0123456789ab'")
         let parts = made.components(separatedBy: "|")
-        yes("R1 a newcomer is one new entity, named by the generator, origin director", parts.count == 5 && parts[1] != "tinker" && !parts[1].isEmpty && parts[2] == "tinker" && parts[3] == "director" && parts[4].contains("revenuer"))
-        check("R1 the beat's who is the new id", rows(w, "SELECT who1 FROM story_beat"), parts[0])
+        yes("R1 a newcomer is one new entity, named by the generator, origin director", parts.count == 5 && parts[1] != "tinker" && !parts[1].isEmpty && parts[2] == "tinker" && parts[3] == "director" && parts[4] == "{\"b\":2,\"g\":2,\"kit\":{\"build\":\"stocky\",\"form\":\"person\",\"hat\":\"brim\",\"main\":\"denim\",\"rests\":\"ground\",\"size\":\"m\",\"trim\":\"wood\"},\"src\":\"kit\"}")
+        check("R1 the beat's who is the new id", rows(w, "SELECT entity_id FROM story_beat_who"), parts[0])
         check("R1 the plant targets the new id", rows(w, "SELECT kind, target_entity, state FROM plant"), "mood|\(parts[0])|hidden")
         check("R1 a null thread leaves no open thread", rows(w, "SELECT count(*) FROM story_thread WHERE state = 'open'"), "0")
+        w.close()
+    }
+    // R-kit: a reply's kit is kept as the newcomer's look; an invalid kit gives a derived one (the newcomer and the beat stand); a beat's place
+    // lands in place_entity; a crowd is applied whole (no per-beat count).
+    do {
+        let (w, apply) = fresh()
+        _ = w.takeStoryReplies(ring([newcomer.replacingOccurrences(of: "\"form\":\"person\"", with: "\"form\":\"dragon\"")]), now: at, calendar: utc, apply: apply)
+        let looks = rows(w, "SELECT look FROM entity WHERE id <> 'e0123456789ab'")
+        yes("R-kit an invalid kit keeps the newcomer and the beat, with a derived grammar 2 kit", looks.hasPrefix("{\"b\":2,\"g\":2,\"kit\":{") && !looks.contains("dragon") && rows(w, "SELECT count(*) FROM story_beat") == "1")
+        yes("R-kit the derived kit is a kit the bible admits", looks.components(separatedBy: "\"kit\":").last.map { String($0.dropLast(",\"src\":\"kit\"}".count)) }.flatMap { Kit.parse($0) } != nil)
+        w.close()
+    }
+    do {
+        let (w, apply) = fresh()
+        let two = "{\"beats\":[{\"cue\":\"arrive\",\"crowd\":9,\"kind\":\"moment\",\"line\":\"A tinker settles by the hill and folk gather.\",\"place\":\"n2\",\"short\":\"Folk gather.\",\"who\":[\"n1\"]}],\"departs\":[],\"id\":\"a0123456789ab\",\"interpretations\":[],\"newcomers\":[{\"kind\":\"tinker\",\"ref\":\"n1\",\"role\":\"figure\",\"trait\":\"mends pots\"},{\"kind\":\"hill\",\"kit\":{\"base\":\"mound\",\"form\":\"ground\",\"main\":\"green\",\"size\":\"l\",\"trim\":\"dirt\"},\"ref\":\"n2\",\"role\":\"place\",\"trait\":\"windy\"}],\"plants\":[],\"summary\":\"A tinker by the hill.\",\"thread\":null,\"v\":1,\"wants\":[]}"
+        _ = w.takeStoryReplies(ring([two]), now: at, calendar: utc, apply: apply)
+        let hill = rows(w, "SELECT id FROM entity WHERE role = 'place'")
+        check("R-kit the beat's place lands in place_entity", rows(w, "SELECT place_entity = '\(hill)', cue FROM story_beat"), "1|arrive")
+        check("R-kit a crowd of 9 is kept whole", rows(w, "SELECT crowd FROM story_beat"), "9")
+        yes("R-kit the place entity keeps the reply's kit", rows(w, "SELECT look FROM entity WHERE id = '\(hill)'").contains("\"base\":\"mound\""))
+        w.close()
+    }
+    // a free cue and a crowd of 40 are taken in; the cue is stored as text
+    do {
+        let (w, apply) = fresh()
+        let free = newcomer.replacingOccurrences(of: "{\"cue\":\"arrive\",", with: "{\"cue\":\"by the creek\",\"crowd\":40,")
+        check("R-cue a free cue and a crowd of 40 are accepted", "\(w.takeStoryReplies(ring([free]), now: at, calendar: utc, apply: apply))", "1")
+        check("R-cue the beat holds the free cue as text and the crowd of 40", rows(w, "SELECT cue, crowd FROM story_beat"), "by the creek|40")
+        w.close()
+    }
+    // a bad place or crowd rejects the entry, as any wrong field does
+    for (name, bad) in [("a place of the wrong shape", "\"place\":\"N2\","), ("a negative crowd", "\"crowd\":-1,"), ("a crowd past 99", "\"crowd\":100,")] {
+        let (w, apply) = fresh()
+        let broken = newcomer.replacingOccurrences(of: "{\"cue\":\"arrive\",", with: "{\"cue\":\"arrive\"," + bad)
+        check("R-kit \(name) is refused", "\(w.takeStoryReplies(ring([broken]), now: at, calendar: utc, apply: apply))", "0")
         w.close()
     }
     // R2: unknown, stale, answered, local and declined rows are ignored.

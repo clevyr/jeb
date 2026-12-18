@@ -92,7 +92,7 @@ struct StoryCurrentRow: Equatable {
 }
 
 struct StoryBeatRow: Equatable {
-    var id: String, day: String, at: Int64, durS: Int, kind: String, who1: String?, who2: String?, cue: String?, line: String, short: String, author: String, state: String
+    var id: String, day: String, at: Int64, durS: Int, kind: String, who: [String], cue: String?, line: String, short: String, author: String, state: String, crowd: Int = 0, placeEntity: String? = nil
 }
 
 struct StoryLinkRow: Equatable { var entityID: String, currentID: String, weight: Int }
@@ -101,7 +101,7 @@ struct StoryLinkRow: Equatable { var entityID: String, currentID: String, weight
 final class StoryStore {
     static let legacyLook = "{\"source\":\"stock\",\"grammar_v\":1,\"bible_v\":1}"
     static let interpretationLife: Int64 = 14 * 86_400
-    static let storyTables = ["entity_current", "local_name", "interpretation", "plant", "story_beat", "story_log", "story_thread", "story_ask",
+    static let storyTables = ["entity_current", "local_name", "interpretation", "plant", "story_beat_who", "story_beat", "story_log", "story_thread", "story_ask",
                               "story_want", "entity_archive", "current_share", "current", "entity"]   // child tables first: foreign keys are on
 
     let store: WorldStore
@@ -294,10 +294,15 @@ final class StoryStore {
         guard StoryText.isID(b.id, prefix: "b") else { throw StoryError(message: "bad beat id") }
         guard (1...140).contains(b.line.count), StoryText.isClean(b.line), (1...48).contains(b.short.count), StoryText.isClean(b.short) else { throw StoryError(message: "bad beat text") }
         guard Self.beatStates.contains(b.state) else { throw StoryError(message: "bad beat state") }
-        try store.execute("""
-            INSERT INTO story_beat(id, day, at, dur_s, kind, who1, who2, cue, line, short, author, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, [.text(b.id), .text(b.day), .int(b.at), .int(Int64(b.durS)), .text(b.kind), b.who1.map { .text($0) } ?? .null, b.who2.map { .text($0) } ?? .null,
-                  b.cue.map { .text($0) } ?? .null, .text(b.line), .text(b.short), .text(b.author), .text(b.state)])
+        try store.transaction { db in
+            try db.exec("""
+                INSERT INTO story_beat(id, day, at, dur_s, kind, cue, line, short, author, state, crowd, place_entity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, [.text(b.id), .text(b.day), .int(b.at), .int(Int64(b.durS)), .text(b.kind),
+                      b.cue.map { .text($0) } ?? .null, .text(b.line), .text(b.short), .text(b.author), .text(b.state), .int(Int64(b.crowd)), b.placeEntity.map { .text($0) } ?? .null])
+            for (ord, entity) in b.who.enumerated() {
+                try db.exec("INSERT INTO story_beat_who(beat_id, ord, entity_id) VALUES (?, ?, ?)", [.text(b.id), .int(Int64(ord)), .text(entity)])
+            }
+        }
     }
 
     func setBeatState(_ id: String, _ state: String) throws {
@@ -311,11 +316,12 @@ final class StoryStore {
     func beats(day: String) -> [StoryBeatRow] { beats(where: "day = ?", [.text(day)]) }
 
     private func beats(where clause: String, _ args: [SQLValue]) -> [StoryBeatRow] {
-        guard let rows = try? store.rows("SELECT id, day, at, dur_s, kind, who1, who2, cue, line, short, author, state FROM story_beat WHERE \(clause) ORDER BY at, id", args) else { return [] }
+        guard let rows = try? store.rows("SELECT id, day, at, dur_s, kind, cue, line, short, author, state, crowd, place_entity FROM story_beat WHERE \(clause) ORDER BY at, id", args) else { return [] }
         return rows.compactMap { r in
             guard r.count == 12, let id = r[0], let day = r[1], let at = r[2].flatMap({ Int64($0) }), let dur = r[3].flatMap({ Int($0) }), let kind = r[4],
-                  let line = r[8], let short = r[9], let author = r[10], let state = r[11] else { return nil }
-            return StoryBeatRow(id: id, day: day, at: at, durS: dur, kind: kind, who1: r[5], who2: r[6], cue: r[7], line: line, short: short, author: author, state: state)
+                  let line = r[6], let short = r[7], let author = r[8], let state = r[9] else { return nil }
+            let who = ((try? store.rows("SELECT entity_id FROM story_beat_who WHERE beat_id = ? ORDER BY ord", [.text(id)])) ?? []).compactMap { $0[0] }
+            return StoryBeatRow(id: id, day: day, at: at, durS: dur, kind: kind, who: who, cue: r[5], line: line, short: short, author: author, state: state, crowd: r[10].flatMap { Int($0) } ?? 0, placeEntity: r[11])
         }
     }
 

@@ -3,10 +3,11 @@
 // `nameTaken` is the privacy backstop: it answers yes or no from the saved Slack names (any row, ignoring case) and the live
 // entities, and nothing else leaves. All SQL stays in StoryStore.swift.
 //
-// An entity's `look` is kept in the table's `look` column as JSON, `{"bible_v":1,"grammar_v":1,"source":"<look>"}`, and read back
-// out of it. A saved current keeps its per-source shares in current_share; its stored strength is the shares' sum (at most 1000)
+// An entity's `look` is kept in the table's `look` column. A grammar 2 look (a kit, `{"b":2,"g":2,"kit":{...},"src":"kit"}`) is stored as it
+// is; a grammar 1 stock id is stored wrapped, `{"bible_v":1,"grammar_v":1,"source":"<look>"}`, and a row in that shape is read back as the
+// stock id (the kit reader upgrades it without rewriting the row). A saved current keeps its per-source shares in current_share; its stored strength is the shares' sum (at most 1000)
 // as of `as_of`. A current that dropped out of the sim is deleted unless a gist still refers to it. A beat is kept in story_beat
-// (its two entity ids in who1 and who2, its cue as text); a saved beat only ever changes state.
+// (its entity ids in order in story_beat_who, its cue as text); a saved beat only ever changes state.
 
 import Foundation
 import JebSim
@@ -18,13 +19,21 @@ final class WorldCanon: CanonStore {
     // MARK: Entities
 
     private static func lookJSON(_ look: String) -> String {
+        if isKitLook(look) { return look }
         let object: [String: Any] = ["source": look, "grammar_v": 1, "bible_v": 1]
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
         return String(data: data, encoding: .utf8) ?? StoryStore.legacyLook
     }
 
+    /// A look that is already grammar 2 JSON (the kit's own string), which is stored and read as it is.
+    private static func isKitLook(_ look: String) -> Bool {
+        guard look.hasPrefix("{"), let o = (try? JSONSerialization.jsonObject(with: Data(look.utf8))) as? [String: Any] else { return false }
+        return (o["g"] as? Int) == KitLook.grammar && o["kit"] is [String: Any]
+    }
+
     private static func lookSource(_ json: String) -> String {
-        ((try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any])?["source"] as? String ?? "stock"
+        if isKitLook(json) { return json }
+        return ((try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any])?["source"] as? String ?? "stock"
     }
 
     private static func date(_ t: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(t)) }
@@ -86,9 +95,9 @@ final class WorldCanon: CanonStore {
 
     func loadBeats(day: String) -> [StoryBeat] {
         story.beats(day: day).compactMap { r in
-            guard let kind = BeatKind(rawValue: r.kind), let cue = r.cue.flatMap(Cue.init(rawValue:)), let author = CanonAuthor(rawValue: r.author), let state = BeatState(rawValue: r.state) else { return nil }
-            return StoryBeat(id: r.id, day: r.day, at: Self.date(r.at), duration: TimeInterval(r.durS), kind: kind, who: [r.who1, r.who2].compactMap { $0 }, cue: cue,
-                             line: r.line, short: r.short, author: author, state: state)
+            guard let kind = BeatKind(rawValue: r.kind), let cue = r.cue.flatMap({ $0.isEmpty ? nil : Cue($0) }), let author = CanonAuthor(rawValue: r.author), let state = BeatState(rawValue: r.state) else { return nil }
+            return StoryBeat(id: r.id, day: r.day, at: Self.date(r.at), duration: TimeInterval(r.durS), kind: kind, who: r.who, cue: cue,
+                             line: r.line, short: r.short, author: author, state: state, crowd: r.crowd, place: r.placeEntity)
         }
     }
 
@@ -96,8 +105,8 @@ final class WorldCanon: CanonStore {
     func saveBeat(_ b: StoryBeat) -> Bool {
         do {
             if story.beat(b.id) == nil {
-                try story.insertBeat(StoryBeatRow(id: b.id, day: b.day, at: Int64(b.at.timeIntervalSince1970), durS: Int(b.duration), kind: b.kind.rawValue, who1: b.who.first,
-                                                  who2: b.who.count > 1 ? b.who[1] : nil, cue: b.cue.rawValue, line: b.line, short: b.short, author: b.author.rawValue, state: b.state.rawValue))
+                try story.insertBeat(StoryBeatRow(id: b.id, day: b.day, at: Int64(b.at.timeIntervalSince1970), durS: Int(b.duration), kind: b.kind.rawValue, who: b.who,
+                                                  cue: b.cue.text, line: b.line, short: b.short, author: b.author.rawValue, state: b.state.rawValue, crowd: b.crowd, placeEntity: b.place))
             } else {
                 try story.setBeatState(b.id, b.state.rawValue)
             }

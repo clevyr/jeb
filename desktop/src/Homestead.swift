@@ -114,7 +114,7 @@ final class Homestead {
     func tearDown() { strip.clearAll() }
 
     /// Draws the homestead for this farm and these sessions; parts whose inputs did not change stay.
-    func update(farm: Farm, moment m: FarmMoment, home: FrameClock) {
+    func update(farm: Farm, moment m: FarmMoment, home: FrameClock, cast storyCast: StageCast? = nil, slot: CueSlot = .stay) {
         let now = scene.now
         if lastFarm != farm { farmRev += 1; lastFarm = farm }
         let columns = farm.columns(now: now)
@@ -253,6 +253,8 @@ final class Homestead {
         } else {
             for name in ["jeb", "blue", "pup", "fire", "visit"] { strip.clear(name) }
         }
+        // The story beat's cast (and its place as a backdrop), left of Blue, over the farm's own ground.
+        strip.storyCast(storyCast, region: StageRegion(slot: slot, x0: 4, x1: g.blueX - 6), bottom: FOOT)
         // His bubble: the story's line, else the record's own while he is talking.
         let talking = m.lead?.showsBubble(now: now) ?? false
         let said = m.storyLine ?? (talking ? m.lead?.line : nil)

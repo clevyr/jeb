@@ -505,3 +505,87 @@ extension Strip {
         return layers
     }
 }
+
+// MARK: - The story cast (chunk 3.10b)
+
+/// Where a beat's cast may stand on a strip: the slot it plays in, the span of x it may use, and how it reads (which way it faces, whether
+/// the walking frames run).
+struct StageRegion {
+    let slot: CueSlot
+    let x0: Int, x1: Int
+    var faceLeft = false
+    var walking = false
+}
+
+extension Strip {
+    /// Draws what the Stage's budget chooses of `cast` in `region`, feet on band row `bottom`: the place as a backdrop behind the fence, the
+    /// named people and things in `who` order with the crowd round them, a thing on its `rests` (ground, an air band, or on the top of another
+    /// sprite of the beat, in a chain). Every kit is drawn by the one generic painter (Art.useKit). Nothing here writes back to the beat.
+    func storyCast(_ cast: StageCast?, region: StageRegion, bottom: Int) {
+        guard let cast else {
+            clear("story-cast")
+            scene?.stageDebug = "-"
+            return
+        }
+        let room = max(0, region.x1 - region.x0)
+        let pick = StageBudget.choose(cast, slot: region.slot, room: room)
+        scene?.stageDebug = pick.debug(of: cast)
+        let key = "\(cast.beat)|\(region.x0)|\(region.x1)|\(pick.crowd.count)|\(region.faceLeft)|\(region.walking)"
+        part("story-cast", key: key) { [self] in
+            // The slots across the region: half the crowd, the named cast, the rest of the crowd.
+            let half = (pick.crowd.count + 1) / 2
+            let order = Array(pick.crowd.prefix(half)) + pick.named + Array(pick.crowd.dropFirst(half))
+            func resting(_ k: StageKit) -> Kit.Rests { Kit.Rests.parse(k.rests) ?? .ground }
+            let slotted = order.filter { if case .on = resting($0) { return false } else { return true } }
+            let step = max(7, min(18, room / max(1, slotted.count)))
+            let span = step * max(0, slotted.count - 1)
+            let start = region.x0 + max(0, (room - span - 12) / 2)
+            var out: [CALayer] = []
+            var placed: [String: (cx: Int, top: Int)] = [:]   // each drawn sprite's centre and the row of its top
+            func draw(_ k: StageKit, cx: Int, feet: Int, z: CGFloat) {
+                let name = art.useKit(k)
+                let w = art.width(name), h = art.height(name)
+                let moves = Kit.parse(k.kit).map { KitParts.movingForms.contains($0.form) || $0.pulledBy != nil } ?? false
+                let flip = region.faceLeft && moves
+                let x = cx - w / 2, y = feet - h
+                if moves && region.walking && art.frameCount(name) > 1,
+                   let l = flipbook(clock: FrameClock(frame0: 0, at: scene?.worldNow ?? 0, period: 0.4, frozen: false), count: 2, z: z, flip: flip, { f in (name, f, x, y) }) {
+                    out.append(l)
+                } else {
+                    out.append(sprite(name, x: x, y: y, frame: 0, flip: flip, z: z))
+                }
+                placed[k.id] = (cx, y)
+            }
+            if let p = pick.place {
+                draw(p, cx: region.x0 + room / 2, feet: bottom - 1, z: 7.5)
+            }
+            var i = 0
+            var waiting: [StageKit] = []
+            for k in order {
+                switch resting(k) {
+                case .on: waiting.append(k)
+                case .air(let band):
+                    draw(k, cx: start + 6 + i * step + Int(hashOf(k.id) % 5) - 2, feet: bottom - (StyleBible.stageAirLift[band] ?? 8), z: 10.2); i += 1
+                case .ground:
+                    draw(k, cx: start + 6 + i * step + Int(hashOf(k.id) % 5) - 2, feet: bottom, z: 10.2); i += 1
+                }
+            }
+            // A thing on another sprite stands on its top; a chain resolves in rounds, and one whose base is not drawn stands on the ground.
+            var round = 0
+            while !waiting.isEmpty && round <= waiting.count + 1 {
+                round += 1
+                for k in waiting {
+                    guard case .on(let ref) = resting(k) else { continue }
+                    if let base = placed[ref] {
+                        draw(k, cx: base.cx, feet: base.top + 2, z: 10.2 + CGFloat(round) * 0.01)
+                        waiting.removeAll { $0.id == k.id }
+                    } else if round > waiting.count {
+                        draw(k, cx: region.x0 + 6, feet: bottom, z: 10.2)
+                        waiting.removeAll { $0.id == k.id }
+                    }
+                }
+            }
+            return out
+        }
+    }
+}

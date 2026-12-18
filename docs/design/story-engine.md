@@ -1,8 +1,8 @@
 # Story engine and simulation split: design (draft)
 
-Status: Draft. Nothing in this document is built. Everything here is a proposal until the matching pull request lands.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.9 are built; 3.10 onward is a proposal until it lands.
 
-Date: 2026-12-08.
+Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
 This document describes how Jeb's story is produced and how the simulation is separated from the renderer. It covers two pull requests in full (the simulation split and the story engine) and gives the scope of the later ones. Paths are relative to the repository root. Files marked **(new)** do not exist yet. Related design: `docs/design/connectors.md` (world store, Slack observed).
 
@@ -19,7 +19,9 @@ Goals:
 5. **Privacy by construction.** Source names, ids and message content never reach the model. The ask has no field that could carry them.
 6. **Testable without a player.** The whole simulation can run headless on synthetic or recorded player data and a virtual clock, with byte-stable goldens.
 
-Non-goals for the first two pull requests: new art, new Stages, onboarding screens, any change to what the user sees from the existing farm and road scene.
+7. **Draw anything.** Whatever the story invents (a person, a beast, a cart, a chapel, a spring) can be drawn on today's scene without new code for that thing. Appearance is data (a kit, optionally a model-drawn sprite); painting it is one generic path (section 2.14). Owner ruling, 2026-12-18.
+
+Non-goals: for PR 2, any change to what the user sees. For PR 3, a new Stage and onboarding screens; PR 3 changes what the user sees only by drawing the story's cast, places and things on the existing farm and road scene.
 
 ## 2. Architecture
 
@@ -73,7 +75,7 @@ Canon is everything the director keeps: entities, beats, log, thread, interpreta
 
 - **Interpretation:** what a director decided a current meant (a gist of 48 characters or fewer). Kept 14 days. The ask lists them as "do not repeat"; the local director applies a novelty penalty; a current may be reinterpreted, which adds a new gist and keeps the old one until it expires.
 - **Plant:** a hidden, delayed (one to three days), indirect consequence: a changed entity, weather or mood. A plant sprouts into beats. It is visible only in the dev inspector with spoilers on.
-- **Anchor:** an entity that stays. It earns this by being present on two or more days. Non-anchors fade after three days through a two-step departure (leaving, then gone).
+- **Anchor:** an entity that stays. It earns this by being present on two or more days. An anchor unseen for 3 days goes dormant and returns to here when it is seen again. Non-anchors fade after three days through a two-step departure (leaving, then gone).
 
 ### 2.9 Three limit layers
 
@@ -82,7 +84,7 @@ All are configuration constants. There are no caps on what the director may inve
 | Layer | What it bounds | Where it lives |
 |---|---|---|
 | Population | Storage and archiving only | `JebSim/Config/Limits.swift` (new) |
-| On-stage | Per-region performance budget plus a density cap | Style bible (data, enforced by code, changed only by the builder) |
+| On-stage | A density cap on beats at once (rule 9) and a per-region performance budget. There are no per-beat caps: a beat holds any number of named entities and any crowd (the mod's crowd count is a sanity cap of 99). The Stage draws what fits its space and performance budget, and that cut is render-only (the budget is built in 3.10b); nothing is dropped from the saved beat | Style bible (data, enforced by code, changed only by the builder) |
 | Spotlight | Ask size, about 6 KiB: roughly 12 cast, 8 currents, recent canon, chosen by relevance | `JebSim/Config/Limits.swift` (new) |
 
 There is no cap on beats per day. Pacing comes from the on-stage density constant.
@@ -91,10 +93,10 @@ There is no cap on beats per day. Pacing comes from the on-stage density constan
 
 - The ask travels as `story-ask.json` in the app's private home directory: mode 0600, canonical sorted keys, at most 6144 bytes, time to live 1800 seconds, read in the mod through the existing `readAppFile` helper. The reply returns through a store key `story` (ring of three replies with ask ids, at most 16 KiB).
 - `StoryAsk` has no fields for source names or keys. The only names it carries are cast names, and those come from the name generator, never from a source. The ask builder never reads `slack_name`, `local_name` or `entity_current`.
-- Names come from a seeded name generator in JebSim (`JebSim/Story/Naming.swift`, new), with theme tables (Appalachian first). Every entity name, whichever director proposed the entity, is drawn from it; directors propose role, kind, trait and look, never a name. A draw is deterministic per world seed, theme, role and entity id, and is never regenerated.
+- Names come from a seeded name generator in JebSim (`JebSim/Story/Naming.swift`, new), with theme tables (Appalachian first). Every entity name, whichever director proposed the entity, is drawn from it; directors propose role, kind, trait and an optional kit (and, from 3.17, an optional sprite), never a name. A draw is deterministic per world seed, theme, role and entity id, and is never regenerated.
 - Sanitizers run on both sides. A Swift `StoryText` carries the banned-word list in byte parity with the TypeScript side, checked against a shared contract fixture.
 - A generated name that equals a stored Slack display name (ignoring case), or a live entity's name, is skipped and the next draw is taken. This is a backstop; the generator never sees Slack names as input.
-- The reply parser is strict and fails closed. An unknown look is dropped rather than rejecting the whole reply.
+- The reply parser is strict and fails closed. An invalid kit or sprite is dropped (the entity gets a derived kit) rather than rejecting the whole reply.
 
 ### 2.11 Surprise and spoilers
 
@@ -110,6 +112,20 @@ Recording requires `JEB_DEV=1` and `JEB_RECORD=1`, stays on the local machine, a
 
 There is one world per Mac, with no sync. "New world..." resets story state but keeps Jeb, Blue and the farm. Export and import may come later.
 
+### 2.14 Looks: kit and sprite (draw anything)
+
+Owner ruling 2026-12-18: the engine draws anything related to the story without hard-coded support for that thing. Nothing in the gate, the stages or the data lists the things that may exist; the style bible constrains style, not content.
+
+- **Kit.** Every story entity has a kit: a small, stage-neutral appearance record in canonical JSON. `form` (person, beast, building, object, ground, water, light); `size` (s, m, l); `main` and `trim` from the palette; per form a few parts (a person's build, skin, hair, hat, lower, held, beard; a beast's shape, ears, horns, tail; a building's or object's base, top, material and up to 4 features; a cart's `pulled_by` holds a nested beast kit); `rests` (ground; air with a height band; or `on:<ref>` another entity of the beat, any role, in a chain such as a lantern on a crate on a cart; a cycle falls back to ground). About 90 vocabulary values in all, held as data in the style bible.
+- **Parts are data.** Each vocabulary value is a pixel template with anchor points in the style bible's part table. One generic painter (`KitPaint`) composes any kit into an indexed sprite with the ink outline. Adding a part is a data row; no code names a thing.
+- **Derived kits.** A director may propose a kit. When it does not, or the kit is not admitted, `KitDerive` derives one deterministically from the entity id, kind and trait (FNV-1a into SplitMix64): a hint table (data, about 25 rows: mule, cart, chapel, fire, spring...) and colour words in the trait patch it, and the seeded RNG fills the rest. Every kind gets a full kit, so the no-model path (L2) always draws.
+- **Sprite (3.17).** The Haiku director may also draw one raster sprite per reply for a newcomer, in the drops' legend grammar (palette letters only). It passes the picture-safety rules in 3.17 and is stored in `entity_sprite` (migration 8). A sprite is drawn in place of the kit; the kit stays as the fallback and is used whenever the sprite is hidden, missing or rejected.
+- **Fixed at creation.** A look (kit and sprite) is set when the entity is made and never regenerated. Only a plant may change it later (a later PR).
+- **Where.** A beat's cue is free text (up to 32 characters: "road", "arrive", or any short setting such as "by the creek"), with an optional place entity as its backdrop. The Stage maps a cue to a slot: "road" plays on the road, "arrive" on arrival, anything else plays where Jeb is (camp or home), against the place backdrop when the beat has one. Story figures, things and crowds are drawn on the road, at the camp and at home.
+- **No fixed counts.** Nothing limits how many figures, things, places or crowd members a beat names; the Stage's render budget (3.10b) draws the named cast first, then the place, then as much crowd as fits. Nothing guesses a role for an unknown entity. A place is drawn as a backdrop behind the fence while a beat set there is on stage. The arrive cast lingers for the beat's duration, at least 90 seconds.
+- **Who is not a kit.** Jeb, Blue, the farm hands and the drops' visitors keep their stock sprites; they are not story entities.
+- **Storage.** The kit sits in `entity.look` as look grammar 2 (no migration). Grammar 1 rows (a stock look id) are upgraded on read by `KitUpgrade` and never rewritten.
+
 ## 3. Glossary
 
 Terms marked (planned) arrive with the story engine. The long-form glossary lives in `docs/design/glossary.md` (new, written in chunk 2.0).
@@ -122,12 +138,17 @@ Terms marked (planned) arrive with the story engine. The long-form glossary live
 | Current (planned) | A fading, anonymous pool of signals with a kind and strength 0 to 1; the only thing about the player the model sees. |
 | Interpretation (planned) | What a director decided a current meant; kept 14 days. |
 | Plant (planned) | A hidden, delayed, indirect consequence. |
-| Entity (planned) | A story thing with id `e` plus 12 hex. Role (code enum): `figure`, `place` (never drawn in RoadStage) or `thing`. Kind is free text, 1 to 16 characters. |
-| Look | A structured appearance record with a `source` (stock or real material) and grammar and bible versions. |
+| Entity (planned) | A story thing with id `e` plus 12 hex. Role (code enum): `figure`, `place` (drawn as a backdrop) or `thing`. Kind is free text, 1 to 16 characters. |
+| Look | A structured appearance record with a `source` (kit, sprite, or later real material) and grammar and bible versions. Grammar 2 always holds a kit. |
+| Kit | The data appearance record every story entity has: form, size, colours, parts and rests (section 2.14). Proposed by a director or derived. |
+| Part | One kit vocabulary value: a pixel template with anchors in the style bible. Data, not code. |
+| Rests | Where a kit stands: ground, air (with a height band) or on another thing in the beat. Checked by the gate. |
+| Sprite (3.17) | A model-drawn raster picture for one entity, in the drops' legend grammar, kept in `entity_sprite`; the kit is its fallback. |
+| KitPaint | The one generic painter that turns a kit into an indexed sprite for a Stage. |
 | Anchor (planned) | An entity that stays; contrast with passing things that fade. |
 | Canon (planned) | Everything the director keeps. |
 | Beat (planned) | A timed story unit: meet, farewell, return, moment, thread, setpiece (with a crowd count), teaser. Has a full line (140 or fewer) and a short line (48 or fewer). |
-| Cue | Where a beat is placed (road or arrive). Distinct from an anchor. |
+| Cue | Where a beat happens: free text of 1 to 32 characters. Its slot is road ("road"), arrive ("arrive") or stay (anything else, played where Jeb is); a beat may also name a place entity as its setting. Distinct from an anchor. |
 | Thread | One open storyline; a filler-pool entry today, director-made later. |
 | Filler pool | Threads, waysides, coda, reasons and goodbyes: JebSim data used by the local director, always gated. |
 | Director | The proposer of beats and entities: Haiku director (via the mod) or local director (`StoryLocal`). |
@@ -143,7 +164,7 @@ Terms marked (planned) arrive with the story engine. The long-form glossary live
 | Stage | A renderer of snapshots. RoadStage is today's scene and the fallback; ValleyStage is PR 6. |
 | TextFit | The Stage's policy for whether a line fits. |
 | Region (PR 6) | A runtime-data space built from code building blocks; no fixed zones. |
-| Style bible | Data, enforced by code, changed only by the builder: density cap, palette and shape caps. |
+| Style bible | Data, enforced by code, changed only by the builder: on-stage density, palette, kit vocabulary and part table, picture-safety limits. It constrains style, never which things may exist. |
 | Builder | The daily sandboxed Claude described in `creative/brief.md`; one daily build is a builder chapter. |
 | Catch-up chapter (planned) | The past-only beats the local director produces headless after a gap. Not the same as a builder chapter. |
 | World | `world.db`, its API and its backups. |
@@ -177,17 +198,21 @@ Settled decisions, each with its reason.
 
 - Theme is a style-hint enum that seeds the world and does not limit it; Appalachian only in the first version. Reason: the story may go anywhere within the content rules.
 - Content is always safe for work, homage only, with no lyrics or real people. Reason: a public product.
-- Set pieces with crowd counts are supported. Reason: scenes beyond one-to-one meetings.
+- Set pieces with crowd counts are supported; the director gives the count (0 to 99, a sanity cap in the mod; no per-beat cap clamps it) and the local director uses 3. Crowd members are seeded person kits, not hand sprites. Reason: scenes beyond one-to-one meetings, varied crowds.
 - Beats have a full line (140) and a short line (48). Reason: Stages differ in space; the short line fits today's two 30-character bubble lines.
-- Beats have times and durations, and have a cue (road or arrive). Reason: the story must be schedulable and renderer-neutral.
+- Beats have times and durations, and have a cue (free text; its slot is road, arrive or stay). Reason: the story must be schedulable and renderer-neutral, and use more of the screen (owner: "use the upper and lower screen space too").
+- Owner rulings 2026-12-18: (1) the cue is free text (gate rule 1a checks it; the Stage plays "road", "arrive" or else the stay slot); (2) no fixed counts on what a beat holds (people, places, things, crowd), with only a sanity cap of 99 on the crowd in the mod and the Stage's render-only budget; (3) `on:` may chain, any role carrying any role in the same beat, with cycles grounded; (4) nothing guesses a role for an unknown entity, so the gate carries no role map.
+- Owner ruling 2026-12-18: no limit on how many people or entities a beat names. The beat's entities are an ordered list in `story_beat_who` (migration 7), checked for duplicates and for being in the cast or a newcomer ref, with no count cap in the mod, the reply parse, the Director or Canon (the reply token cap and the 16 KiB ring bound a reply). Migration 7 is new rather than an edit to migration 5 because a development `world.db` already ran migration 5; it copies `who1` and `who2` across and leaves those columns in place, unused.
 - There is no cap on beats per day. Reason: pacing belongs to the on-stage density constant.
 - Sources only feed data; no fixed mapping from a source to an entity. Reason: the director decides what data becomes, which avoids a linear, predictable story.
 - No hard-coded limit on how many entities Haiku may invent. Reason: limits belong to the three limit layers.
-- Entities carry a structured look with a `source` field and grammar and bible versions. Reason: later avatar pipelines and migrations need it. Real-material sprites stay local, raster only, never sent to Haiku, and are opt-in.
+- Entities carry a structured look with a `source` field and grammar and bible versions; grammar 2 always holds a kit, and a model-drawn sprite may sit over it (section 2.14). Reason: draw anything without per-thing code (owner ruling 2026-12-18), and later avatar pipelines and migrations need versions. Real-material sprites (later) stay local, raster only, never sent to Haiku, and are opt-in.
+- Model-drawn sprites ship in PR 3 (chunk 3.17), with the kit as the fallback. Reason: the draw-anything ruling overrides the earlier "no Haiku-made art in this PR" answer; the kit keeps the no-model path whole.
+- A look is fixed when the entity is made. Reason: continuity; only a plant may change it later.
 - Entities have a role enum in code and a free-text kind from Haiku. Reason: code needs a closed set; the story does not.
-- Anchors are earned by presence on two or more days; departures take two steps. Reason: continuity and no abrupt disappearances.
+- Anchors are earned by presence on two or more days; an anchor unseen for 3 days goes dormant and returns when seen; departures take two steps. Reason: continuity and no abrupt disappearances.
 - The existing threads, waysides and coda become a gated filler pool in JebSim data. Reason: the local director needs a source of lines that are known to pass the gate.
-- Areas become project-backed places. Reason: they are the closest existing signal to "where Claude is working".
+- Areas feed signals (new area, project shift); there is no fixed mapping from an area to a place. Reason: sources only feed data, and the director decides what a place is.
 - A catch-up chapter covers gaps of 4 hours or more (at most 3 past-only beats); gaps over 7 days give one summary beat. Reason: the world should feel lived in after a long absence.
 - User-facing surfaces show only past and present; teasers must not name an entity or a time. Reason: surprise.
 
@@ -204,7 +229,7 @@ Settled decisions, each with its reason.
 - The ask is a private file with no name or key fields, and the mod prompt is a function of the ask file only. Reason: privacy by construction.
 - Banned words are checked on both sides with a shared contract fixture. Reason: neither side should trust the other.
 - Entity names come from a seeded name generator, not from a director; a generated name that collides with a stored display name is skipped for the next draw. Reason: neither the model nor a source can put a real person's name on a character (owner ruling, 2026-12-15).
-- Reply parsing fails closed; an unknown look is dropped. Reason: strictness for safety, leniency for evolving art.
+- Reply parsing fails closed; an invalid kit or sprite is dropped and a kit is derived, keeping the newcomer. Reason: strictness for safety, leniency for evolving art.
 - Haiku outage is handled by silent local takeover with an inspector flag after three failing days. Reason: no user-facing error for a background feature.
 
 **Data and storage**
@@ -214,9 +239,9 @@ Settled decisions, each with its reason.
 - There is no stored link from a source to an entity; entities link to currents privately. Reason: avoids re-identification and a linear story.
 - World backups run daily and keep 7; a backup runs before any migration. Reason: canon is the data most worth protecting.
 - "New world..." backs up first, empties story tables, bumps a world epoch, and keeps Jeb, Blue, the farm, Slack names, facts, connectors and jobs. After a reset, folk return only if currents re-form and the director recreates them. Reason: a clean restart without losing the farm.
-- Uninstall asks whether to keep or delete the world (default keep; non-interactive means keep). Reason: deleting a user's world must be explicit.
+- Uninstall keeps the world unless `--delete-world` is passed; there is no prompt. Reason: deleting a user's world must be explicit (3.1 ruling).
 - Storage is bounded: gone entities older than 90 days become archive rows, the story log keeps 200 entries, interpretations 14 days, asks 30 days, and a database over 50 MB raises a soft warning in the inspector. Reason: bounded growth without silent data loss.
-- Saved looks record grammar and bible versions, and later versions render or upgrade through JebSim migration functions with per-version goldens. Reason: never silently drop saved art.
+- Saved looks record grammar and bible versions, and later versions render or upgrade through JebSim functions with per-version goldens (grammar 1 stock ids upgrade to kits on read). Reason: never silently drop saved art.
 - One world per Mac, no sync. Reason: simplicity; export may come later.
 
 **Mod and build**
@@ -225,7 +250,7 @@ Settled decisions, each with its reason.
 - The new story files in the mod are pinned and locked for the creative builder. Reason: the builder must not be able to change the privacy boundary.
 - Recording and the inspector are compiled out of releases. Reason: no recorder code ships.
 - Economy systems stay in the mod for now; JebSim moves only the app's existing ports and provides a registry for later economy pieces. Reason: moving authority is a large behaviour change that cannot be byte-identical.
-- Sound is the user's choice, set in onboarding and then in settings; real-material sprites are opt-in and swapped for stock while the screen is shared or recorded. Reason: privacy and consent.
+- Sound is the user's choice, set in onboarding and then in settings; real-material sprites are opt-in and swapped for the entity's kit while the screen is shared or recorded. Reason: privacy and consent.
 
 ## 5. Pull request sequence
 
@@ -233,11 +258,11 @@ Settled decisions, each with its reason.
 |---|---|---|
 | 1 | `feat/connectors-wiring` | Slack connectors (observed Slack, whitelist). |
 | 2 | `feat/connectors-wiring` | Pin behaviour, create JebSim, move existing systems byte-identically, unify schedulers. Goes on the same branch as PR 1, after the Slack work. |
-| 3 | `feat/story-engine` | Migration 5, currents, canon, gate, local and Haiku directors, cadence, privacy, catch-up, dev tools. |
+| 3 | `feat/connectors-wiring` | Migration 5, currents, canon, gate, local and Haiku directors, cadence, privacy, catch-up, dev tools, the story kit and drawn sprites. Same branch as PRs 1 and 2 (owner ruling). |
 | 4 | Slack write-path removal | Retire the unused Slack write topics. |
 | 5 | Onboarding | First-run flow and settings. |
 | 6 | World Studio | Design document first, then the new Stage. |
-| 7 | Later | Avatars, drops merge, cost optimization, native engine, generated art, world export. |
+| 7 | Later | Avatars, drops merge, cost optimization, native engine, larger generated art, world export. |
 
 ## 6. PR 2: the sim-split (no behaviour change)
 
@@ -334,11 +359,11 @@ Merge bar:
 
 Daily backups are deliberately not in this PR. They change `world.db` on-disk behaviour, which would break the no-behaviour-change bar, and the data they protect first appears in migration 5. They ship first in PR 3 (chunk 3.1).
 
-## 7. PR 3: `feat/story-engine`
+## 7. PR 3: story engine (on `feat/connectors-wiring`)
 
 Harnesses: JT extended; world-test (`desktop/tests/world-test.swift`, golden `world-golden.txt`); a new mod test `mod/tests/story.test.tsx` (not locked); a new contract fixture `mod/tests/fixtures/story-contract.ts` holding canonical ask bytes, reply bytes and the banned-word list, read by JT, world-test and story.test.tsx (the same pattern as `mod/tests/fixtures/world-view-contract.ts`); a new golden `desktop/tests/story-golden.txt`; a new golden scenario directory `desktop/tests/golden/runtime/story-beats/`.
 
-Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.8 and 3.9 in parallel, 3.10, then 3.14 (the dev inspector and time skip, moved up so the manual test stop after 3.10 does not wait through real working hours; owner ruling 2026-12-15), then 3.11 to 3.13 and 3.15, then 3.16 last.
+Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.8 and 3.9 in parallel, 3.10a, 3.10b, then 3.14 (the dev inspector and time skip, moved up so the manual test stop after 3.10b does not wait through real working hours; owner ruling 2026-12-15), then 3.11 to 3.13, 3.17, 3.15, then 3.16 last. 3.10a and 3.17 change `story.ts`, so both land before 3.15 pins it.
 
 **3.0 Docs and contract first.** Files: `docs/design/engine.md` (story section and limit constants table); `docs/design/connectors.md` (migration 5 section and a new "Story director" section: ask and reply contract, privacy boundary, cadence, outage); `README.md` (Haiku calls per day 9 to 12); `creative/DESIGN.md`; `docs/design/glossary.md`; the contract fixture skeleton. Tests: none.
 
@@ -357,7 +382,7 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
 **3.2 Migration 5 and the world story API.** Built.
 
 - Files: `desktop/src/World/WorldSchema.swift` (version 5, `migration5`, table names); `desktop/src/World/StoryStore.swift` (new; all story SQL lives here); `World.swift` thin entry points.
-- Migration 5 drops the unused `townsfolk` table, its trigger and `local_name` (any rows are copied into `entity` with origin legacy) and creates:
+- Migration 5 drops the unused `townsfolk` table, its trigger and `local_name`; a row is copied into `entity` with origin legacy only when its name fits the entity name rule, and otherwise skipped and logged. It creates:
   - `story_meta(k, v)`: theme, world seed, world epoch, bible and grammar versions.
   - `entity`: id `e` plus 12 hex; origin (director, local, addon, legacy); plugin; role (figure, place, thing); `name` (2 to 24 characters, write-once by trigger, `^[A-Za-z][A-Za-z .'-]{1,23}$`, unique ignoring case among live rows); `kind` (1 to 16, `^[a-z][a-z -]{0,15}$`); `look` (JSON with source, grammar and bible versions); `trait` (1 to 48, write-once); state (new, here, dormant, leaving, gone); anchor flag, days seen, timestamps. No caps.
   - `entity_current(entity_id, current_id, weight, since)`: the private link, read only by code, never by the ask builder.
@@ -365,15 +390,17 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
   - `current`: id, kind enum, strength in thousandths, half-life, born, fed, faded. No source column; the per-source-kind contribution is stored as enum-only rows in `current_share`, with `as_of` and `read_milli` on the current (migration 6, chunk 3.4).
   - `interpretation`: gist 1 to 48, by haiku or local, expires after 14 days.
   - `plant`: due window of 1 to 3 days, kind, optional target entity, payload up to 256 bytes of JSON, state (hidden, sprouted, dropped).
-  - `story_beat`: day, time, duration, kind, who, place entity, cue, crowd, line (1 to 140), short (1 to 48), author, state (planned, shown, dropped), reason.
+  - `story_beat`: day, time, duration, kind, place entity, cue, crowd, line (1 to 140), short (1 to 48), author, state (planned, shown, dropped), reason. The entities a beat names are an ordered list in `story_beat_who(beat_id, ord, entity_id)` (migration 7): one row per name, `ord` from 0, an entity at most once per beat, rows deleted with their beat. The `who1` and `who2` columns that migration 5 made stay in the table, unread and unwritten (SQLite cannot drop a column that carries a foreign key).
   - `story_log(day, at, summary 1 to 80)`, thinned to 200.
   - `story_thread`: one open at a time, by partial unique index.
   - `story_ask`: id, day, slot (am, pm, event), state (written, answered, declined, expired, local), tries.
   - `story_want`: wanted-art list.
   - `entity_archive`: archived summaries.
   - The text charset rule (printable ASCII without `@#` backtick `<>{}"\`, no URLs, no banned words) is enforced in Swift, not SQL.
-- `World.newWorld()` (chunk 3.2, last item): backs up, then in one transaction empties the story tables and bumps `story_meta.world_epoch`; keeps Slack names, facts, connectors and job state. Jeb, Blue and the farm live in the mod store and are untouched. A "New world..." item in `desktop/src/StatusMenu.swift` calls it. It sits last in 3.2 because the story tables and `story_meta` exist only after migration 5 (owner ruling 2026-12-15).
+- `World.newWorld()` (chunk 3.2, last item): backs up, then in one transaction empties the story tables and bumps `story_meta.world_epoch`; keeps Slack names, facts, connectors and job state. Jeb, Blue and the farm live in the mod store and are untouched. A "New world..." item in `desktop/src/StatusMenu.swift` calls it after an NSAlert confirm whose default button is Cancel. It sits last in 3.2 because the story tables and `story_meta` exist only after migration 5 (owner ruling 2026-12-15).
 - Tests (world-test, rows in `world-golden.txt`): W-M5 (4 to 5 on a fixture: table list, old tables gone, rows copied); W-M5b (CHECKs reject a bad role, name or kind: observes the error); W-E1 (name and trait write-once: the trigger aborts); W-E2 (unique ignoring case); W-E3 (state transitions); W-E4 (`entity_current` round trip); W-E5 (one open thread); W-E6 (interpretation and plant inserts); W-E7 (a database newer than the current version is left alone: 5 here, 6 after chunk 3.4); W-N1 (New world: observes database rows with the story tables empty and the others intact, the backup file and the epoch increment).
+
+- Migration 7 (owner ruling 2026-12-18, no limit on names in a beat): `story_beat_who(beat_id, ord, entity_id)` with primary key `(beat_id, ord)`, unique `(beat_id, entity_id)`, `ord >= 0`, deleted with its beat; each beat's `who1` then `who2` is copied in as `ord` 0 and 1 (a repeat or an empty column skipped). `who1` and `who2` stay in `story_beat`, unread and unwritten. Files: `WorldSchema.swift` (version 7, `migration7`, table names), `StoryStore.swift` (`StoryBeatRow.who` is a list; `insertBeat` writes the beat and its who rows in one transaction; `storyTables` lists `story_beat_who` before `story_beat`), `WorldCanon.swift` (the list maps straight through), `World/StoryReply.swift`, `JebSim/Story/Director.swift`, `JebSim/Story/Canon.swift` and `mod/hooks/story.ts` (the two-name limit removed; a repeated name still rejected). Tests: W-M7 (a v6 database with who1 and who2 migrates: rows in `story_beat_who` at ord 0 and 1, old columns kept, constraints); CA8 (a beat naming 5 entities saves and reads back in order); W-N1 (`newWorld()` empties `story_beat_who`); R1c (a reply with 5 names parses, a repeated name is refused); D1 (a beat naming 4 cast ids is saved with all 4); ST3b in `story.test.tsx` (5 names validate, a repeat fails).
 
 **3.3 Signals and currents.**
 
@@ -397,12 +424,13 @@ Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.
 - CA7: world-test writes and reads canon (observes rows).
 - NM1: a fixed seed, theme, role and id give the golden name; NM2: names match the entity name pattern and are unique ignoring case among live rows; NM3: a draw equal to a stored Slack name or a live name is skipped for the next draw; NM4: over 1,000 draws per role the output stays within the theme tables (no free text).
 
-**3.5 StoryText and StoryGate.** Files: `JebSim/Story/StoryText.swift` (charsets, banned words, URL rule), `StoryGate.swift`, `JebSim/Data/StyleBible.swift` (version 1: on-stage density cap and the look and sprite allowlist). Gate rules:
+**3.5 StoryText and StoryGate.** Files: `JebSim/Story/StoryText.swift` (charsets, banned words, URL rule), `StoryGate.swift`, `JebSim/Data/StyleBible.swift` (version 1: on-stage density cap and a stock look allowlist; version 2 in 3.10a replaces the allowlist with the kit vocabulary and part table). Gate rules (rule 4 as revised by 3.10a):
 
-1. the cue is free
+1. the cue's slot is free: two beats overlapping in time may not share a slot (road, arrive or stay; two different stay cues share the stay slot), compared by slot and not by text
+1a. the cue text passes the sanitizer (1 to 32 characters, charset, no URL); a banned word is reported as rule 8 (`banned`), the rest as `cueText`
 2. every `who` is live
 3. exactly one farewell per leaver
-4. look or sprite is in the allowlist (an unknown look is dropped)
+4. looks and placement: (a) every kit uses only bible vocabulary, else it is replaced by a derived kit; (b) removed: there are no per-beat counts; (c) grounding: `rests` is ground unless the form allows air, and `on:<ref>` is kept when `ref` is another entity of the same beat (any id in `who` or its place, any role) with a kit and following the chain of `on:` links from it never revisits an entity and never reaches a missing one; otherwise the kit falls back to ground. Every entity in a cycle is grounded, and so is any entity whose chain runs into one. As first built in 3.5, rule 4 was a stock look allowlist.
 5. text fits via the Stage's TextFit (RoadStage: short line within two 30-character bubble lines; full line 140 or fewer)
 6. a teaser names no entity and no time word
 7. user-facing beats are past or present only
@@ -421,24 +449,42 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 **3.8 Mod side.**
 
-- Files: `mod/hooks/story.ts` (new; versioned prompt sections Showrunner and Continuity; the prompt is the ask JSON verbatim plus rules: theme seeds and does not limit, safe for work, homage only, no lyrics, surprise; strict parse and validate; banned words; token cap 900; reply fields: summary, newcomers (no fixed count; role, kind, trait and look, never a name; the app names them with the generator), beats 1 to 4, departs, thread, interpretations, plants, wants); `mod/hooks/signals.ts` (a story ask through `askModel` with the default model, one retry with a reason token; `askModel` and the lock updates landed at the start of PR 3); `mod/hooks/register.tsx` (read `story-ask.json` through `readAppFile` and the path helper in `mod/hooks/flags.ts`; reserve from the story budget under the Creative drops switch; write the `story` store key as a ring of 3, 16 KiB at most; write `declined` after two failures); `mod/hooks/flags.ts` (the ask path). The locked tests for the signals exports (`drops.test.tsx`) and the guard export list (`guard.test.tsx`) are updated by the maintainer.
+- Files: `mod/hooks/story.ts` (new; versioned prompt sections Showrunner and Continuity; the prompt is the ask JSON verbatim plus rules: theme seeds and does not limit, safe for work, homage only, no lyrics, surprise; strict parse and validate; banned words; token cap 900; reply fields: summary, newcomers (no fixed count; role, kind, trait and an optional kit (3.10a; first built as a single `look` string), never a name; the app names them with the generator), beats 1 to 4, departs, thread, interpretations, plants, wants); `mod/hooks/signals.ts` (a story ask through `askModel` with the default model, one retry with a reason token; `askModel` and the lock updates landed at the start of PR 3); `mod/hooks/register.tsx` (read `story-ask.json` through `readAppFile` and the path helper in `mod/hooks/flags.ts`; reserve from the story budget under the Creative drops switch; write the `story` store key as a ring of 3, 16 KiB at most; write `declined` after two failures); `mod/hooks/flags.ts` (the ask path). The locked tests for the signals exports (`drops.test.tsx`) and the guard export list (`guard.test.tsx`) are updated by the maintainer.
 - Uninstall: `jebctl uninstall --delete-world` also removes `story-ask.json` (deferred from 3.1 by owner ruling). It never edits the shared plugin store: the `story` key's entries carry ask ids a fresh world does not have, so they are ignored (R2), and `--purge-farm` removes the whole store (owner ruling 2026-12-17).
 - Reply shape (owner rulings 2026-12-17): the `story` key is `{"v":1,"ring":[...]}`, newest last, at most 3 entries and 16 KiB; an entry is a reply or `{"declined":true,"id":...,"v":1}`. A newcomer carries a reply-local `ref` (`n1` to `n9`) that a beat's `who` may use; lines name a newcomer by its kind, and its generated name reaches the model through the next ask's cast. The mod's story budget is `STORY_DAILY_CAP = 3` calls a day, reserved per attempt; the app never asks again for a slot.
-- Tests (`story.test.tsx`): ST1 to ST5 (parse and validate vectors from the contract, including an unknown look dropped and an oversize reply rejected); SH1 (budget reserved per attempt); SH2 (a retry carries only the reason token); SH3 (timeout ends with nothing); SH4 (refusal ends with nothing); SH5 (two failures write `declined`); SH6 (prompt bytes are a function of the ask file only; no host reads); SH7 (the ring keeps 3 entries and at most 16 KiB); SH8 (no ask file, or one past its ttl, means no call); CP5 (the TypeScript banned list equals the contract).
+- Tests (`story.test.tsx`): ST1 to ST5 (parse and validate vectors from the contract, including an unknown look dropped (an invalid kit from 3.10a) and an oversize reply rejected); SH1 (budget reserved per attempt); SH2 (a retry carries only the reason token); SH3 (timeout ends with nothing); SH4 (refusal ends with nothing); SH5 (two failures write `declined`); SH6 (prompt bytes are a function of the ask file only; no host reads); SH7 (the ring keeps 3 entries and at most 16 KiB); SH8 (no ask file, or one past its ttl, means no call); CP5 (the TypeScript banned list equals the contract).
 
-**3.9 Reply intake and outage.** Files: `desktop/src/World/StoryReply.swift` (new; reads the `story` slice through `desktop/src/Store.swift`; strict and fail-closed; the ask id must match; names equal to a stored Slack name are rejected; replies become proposals that pass the gate and are applied to canon); `JebSim/Story/Director.swift` (new; arbitration between Haiku and local, the deadline, outage counting). Tests: R1 (a valid reply creates canon rows); R2 (an unknown or stale ask id is ignored); R3 (malformed or oversize goes to local); R4 (a name collision rejects the name and creates no entity); R5 (a missed deadline gives a local beat); R6 (three consecutive failing days set the inspector outage flag); R7 (no user-facing snapshot field changes on failure, compared with a local-only run); R8 (a duplicate reply is applied once).
+**3.9 Reply intake and outage.** Files: `desktop/src/World/StoryReply.swift` (new; reads the `story` slice through `desktop/src/Store.swift`; strict and fail-closed; the ask id must match; reply text holding a stored Slack name as a whole word, ignoring case, is rejected (a backstop: names come from the generator); replies become proposals that pass the gate and are applied to canon); `JebSim/Story/Director.swift` (new; arbitration between Haiku and local, the deadline, outage counting). Tests: R1 (a valid reply creates canon rows); R2 (an unknown or stale ask id is ignored); R3 (malformed or oversize goes to local); R4 (reply text holding a stored Slack name is rejected and creates no entity); R5 (a missed deadline gives a local beat); R6 (three consecutive failing days set the inspector outage flag); R7 (no user-facing snapshot field changes on failure, compared with a local-only run); R8 (a duplicate reply is applied once).
 
-**3.10 RoadStage renders story beats.** Files: `JebSim/Story/StorySystem.swift` (beats onto trips: arrival line, road line, wayside meet); `desktop/src/Road.swift`, `Cast.swift`, `FarmScene.swift` (figures use stock sprites chosen from the look; places are named, never drawn; setpiece crowds capped by bible density; bubbles use the short line); `Bench.swift` (fixtures with a `story` key); `desktop/src/fixtures/story-*.store.json` (new). Tests: the `runtime/story-beats` golden (print lines and bench step lines); `check.sh --render` on the new fixtures; `jebgates day all`; the L5 filler-path regression.
+**3.10a Story kit and contract.** Goal: every story entity has a data kit (section 2.14), proposed or derived, admitted by the gate, stored and shared with the mod through the contract. No pixels change.
+
+- Files: `JebSim/Story/Kit.swift` (new; the kit, its canonical JSON and `KitUpgrade` from grammar 1); `JebSim/Story/KitDerive.swift` (new); `JebSim/Data/StyleBible.swift` (version 2: kit vocabulary, part table, picture-safety limits for 3.17; the stock allowlist goes); `JebSim/Data/KitHints.swift` (new; the hint table); `StoryGate.swift` (rule 4a to 4c); `Director.swift` (kits for newcomers and setpiece crowds; the crowd count from the reply taken as given); `StoryLocal.swift` and `StoryLocalPool.swift` (local newcomers get derived kits, not stock rows); `World/StoryReply.swift`, `World/WorldCanon.swift` and `World/StoryStore.swift` (look grammar 2 in `entity.look`, read of grammar 1); `mod/hooks/story.ts` (prompt version 2 with the kit vocabulary from the contract; `look` becomes an optional `kit`; the setpiece crowd count); `mod/tests/fixtures/story-contract.ts` (`STORY_KIT_VOCAB`, `STORY_KIT_VECTORS`); this document.
+- Tests: K1 (the Swift vocabulary equals the contract's, byte for byte); K2 (kit vectors: valid kits admitted, invalid ones replaced by the derived kit); K3 (a kit's canonical JSON stays within the look column's 512 bytes); K4 (derive golden, `kit-golden.txt`); K5 (1,000 random kinds and traits all derive admitted kits); K6 (hints and colour words apply); K7 (grammar 1 upgrade golden; rows are not rewritten); G-G4a/b/c (one per sub-rule); D2 (Director gives newcomers and crowds kits; crowd not clamped; a free cue round-trips; on: may name a later newcomer); TS2 to TS6 through Sim; L5 (the filler path is unchanged); CA7 and CA9 (world look JSON round trip and grammar 1 read); R-kit (a reply kit is kept, an invalid one replaced); mod ST4, CP6 (vocabulary equals the contract) and SH6.
+
+**3.10b Stages draw the story cast.** Goal: RoadStage draws any admitted kit, generically, on the road, at the camp and at home; places as backdrops.
+
+- Files: `desktop/src/KitPaint.swift` (new, Foundation only: paints a kit into an indexed sprite at the band's scale with the ink outline, two frames when it moves); `Art.swift` (`useKit`, a cache of at most 24, beside `useArt`); `Road.swift`, `Camp.swift`, `Homestead.swift`, `FarmScene.swift` (the beat's cast drawn from the snapshot: figures, things on their `rests`, the crowd, the place backdrop; the arrive cast lingers for the beat's duration, at least 90 s; bubbles use the short line); `Bench.swift` (fixtures with a `story` ring; `JEB_BENCH_AGO`); `gates/Parity.swift` (`Fixture.story`); `desktop/src/fixtures/story-*.store.json` (new: meet, place, setpiece, arrive, home, declined); the SimDay parse section skips stores holding a `story` ring, so `simday-golden.txt` is unchanged.
+- Tests: P1 (paint golden: bounding boxes, outline and palette names, in the pixel-art check); P2 (crowd members differ from one another and are stable per seed); the `runtime/story-beats` goldens (print lines and bench step lines); `check.sh --render` on the new fixtures; `simday-golden.txt` and `story-golden.txt` unchanged; `jebgates day all`; creative tests; full `check.sh`.
 
 **3.11 Catch-up chapter.** Files: `JebSim/Story/CatchUp.swift` (new); the wake hook in `main.swift`. On launch or wake, a gap of 4 hours or more runs the local director headless over the gap on a fast-forwarded sim lane and produces one past-only chapter of at most 3 beats; a gap over 7 days gives one summary beat. Tests (JT): CC1 (a 3h59 gap gives none); CC2 (a 4-hour gap gives 1 to 3 beats, all dated before now); CC3 (an 8-day gap gives exactly one summary beat); CC4 (deterministic bytes).
 
-**3.12 Storage bounds.** Files: `World/StoryStore.swift` with `thinStory(now:)` called from the existing thinning job. Gone entities older than 90 days become archive rows; the log keeps 200; interpretations 14 days; asks 30 days; over 50 MB raises a soft warning in the inspector snapshot. Tests: W-T1 to W-T4, observing database rows and the warning flag.
+**3.12 Storage bounds.** Files: `World/StoryStore.swift` with `thinStory(now:)` called from the existing thinning job. Gone entities older than 90 days become archive rows; the log keeps 200; interpretations 14 days; asks 30 days; over 50 MB raises a soft warning in the inspector snapshot. The reply's `wants` are written to `story_want` (kind `art`, note = the text; a repeat adds 1 to `n`), so a later builder chapter or PR 7 can draw what the story keeps asking for. Tests: W-T1 to W-T4, observing database rows and the warning flag; W-T5 (a repeated want increments `n`).
 
 **3.13 StoryPlugin add-ons.** Files: `JebSim/Story/StoryPlugin.swift` (the protocol) and a test fixture plugin only. Add-ons never call Haiku; disabling one makes only its entities dormant; core cannot be disabled. Tests: P1 (proposals go through the gate); P2 (disable makes its entities dormant and leaves the rest untouched); P3 (no ask access, by construction: there is no API); P4 (re-enable returns dormant to here).
 
 **3.14 Dev tools.** Files: `desktop/src/StoryInspector.swift` (new; dev-only window: currents, asks, outage, database size, plants; spoilers default off); time skip (sim-lane fast-forward, dev only); `desktop/src/DevRecord.swift` (new; entirely under `#if JEB_DEV_BUILD`, active only with `JEB_DEV=1` and `JEB_RECORD=1`; JSONL of player events and replies in a dev home; replay drives the manual clock); `desktop/src/build.sh` and `dev/run` (pass `-D JEB_DEV_BUILD` for dev builds only); `desktop/simtool/` (new, not shipped: `jebsim day <script>` and `jebsim play --days N --seed S` with a synthetic player and the local director). Tests: D1 (the universal release binary contains no recorder symbol or marker; a `nm`/strings check added to `dev/release/Steps.swift` or `check.sh`); D2 (a replay reproduces identical snapshot lines); D3 (`jebsim play --days 7 --seed 1` matches a golden); D4 (the inspector model defaults to spoilers off and hides plants); D5 (a source scan finds no network API in `DevRecord`).
 
-**3.16 Random visitor easter egg.** A rare, unannounced cameo: a loud, larger-than-life wrestling-legend visitor (the Macho Man tribute the owner asked for) walks onto the stage, says one catchphrase-style line in a bubble and leaves. Nothing triggers it and nothing announces it: a once-per-sim-day draw from the seeded RNG (seeded per day, so goldens and replay stay deterministic; see the determinism decision in section 4) with a low probability, at most one visit a day and a cooldown of several days between visits. The visit never writes canon, never becomes an entity and is not shown in the inspector unless spoilers are on. Files: `JebSim/Story/EasterEggs.swift` (new; a small table of eggs, each with its odds, cooldown, sprite look and line pool, so later eggs are one row); `JebSim/Story/StorySystem.swift` (the daily draw); `desktop/src/Cast.swift` (the visitor figure from stock sprites); `JebSim/Data/StyleBible.swift` (its look on the allowlist). Lines pass StoryGate. Tests (JT): E1 (with a fixed seed the visit lands on the golden day and nowhere else in a 60-day run); E2 (no two visits fall inside the cooldown); E3 (over 10,000 seeded days the visit rate is within the set odds); E4 (every line in the pool passes the gate); E5 (a visit leaves canon, entities and the user-facing snapshot fields unchanged). Open: whether the visitor carries the real wrestler's name or only the catchphrase-style nod (the repo is public; section 10).
+**3.16 Random visitor easter egg.** A rare, unannounced cameo: a loud, larger-than-life wrestling-legend visitor (the Macho Man tribute the owner asked for) walks onto the stage, says one catchphrase-style line in a bubble and leaves. Nothing triggers it and nothing announces it: a once-per-sim-day draw from the seeded RNG (seeded per day, so goldens and replay stay deterministic; see the determinism decision in section 4) with a low probability, at most one visit a day and a cooldown of several days between visits. The visit never writes canon, never becomes an entity and is not shown in the inspector unless spoilers are on. Files: `JebSim/Story/EasterEggs.swift` (new; a small table of eggs, each with its odds, cooldown, kit (or a sprite in the legend grammar) and line pool, so later eggs are one data row); `JebSim/Story/StorySystem.swift` (the daily draw). The visitor is drawn through KitPaint like any story figure; no per-egg code or allowlist row. Lines pass StoryGate. Tests (JT): E1 (with a fixed seed the visit lands on the golden day and nowhere else in a 60-day run); E2 (no two visits fall inside the cooldown); E3 (over 10,000 seeded days the visit rate is within the set odds); E4 (every line in the pool passes the gate); E5 (a visit leaves canon, entities and the user-facing snapshot fields unchanged). Open: whether the visitor carries the real wrestler's name or only the catchphrase-style nod (the repo is public; section 10).
+
+**3.17 Drawn story sprites.** Goal: the Haiku director may draw a newcomer's picture, raster only, with the kit as the fallback.
+
+- Reply: a newcomer may carry an optional `sprite` in the drops' legend grammar (`DropArt`: palette letters and `.`), at most one sprite per reply, sides 6 to 16, 1 or 2 frames, at most 1024 bytes. The story token cap rises from 900 to 1400 to fit it.
+- Picture safety (both sides, shared contract vectors): legend palette only; at least 20% opaque; no frame identical to a stock sprite; a glyph check rejects a sprite in which two or more 3 by 5 windows match a letter or digit of the app's pixel font (no text, no symbols in pictures); the bible's size and colour-count limits. A rejected sprite is dropped and the kit is used; the newcomer is kept.
+- Storage: migration 8 adds `entity_sprite(entity_id primary key, w, h, frames, rows JSON, made_at, hidden)`, written once. Backups run before it as for any migration.
+- Hide: each sprite has a hide flag. The dev inspector shows sprites and can hide one (3.14); the user-facing control arrives with settings in PR 5. A hidden sprite draws the kit.
+- Sprites never leave the Mac and are never sent back to the model; the ask carries kind and trait only.
+- Files: `mod/hooks/story.ts` and the contract (the sprite field and vectors); `World/StoryReply.swift`, `World/WorldSchema.swift` (migration 8), `World/StoryStore.swift`; `JebSim/Story/SpriteCheck.swift` (new; the picture-safety rules); `Art.swift` (a story sprite through the `useArt` path); `StoryInspector.swift` (show and hide).
+- Tests: SP1 (contract vectors: valid sprites kept, each safety rule rejects its vector, on both sides); SP2 (a rejected sprite keeps the newcomer with its kit); SP3 (W-M8: migration 8 table, backup first, write-once); SP4 (a hidden sprite draws the kit: bench step line); SP5 (no ask holds sprite rows); SP6 (the reply token cap); render golden for a fixture with a sprite.
 
 **3.15 Creative pins and locks.** Files: `creative/src/Config.swift` (pin `hooks/story.ts`, the contract fixture and `story.test.tsx`; lock `story.test.tsx`); `creative/brief.md` (the pinned list). Tests: `creative/tests/run.sh`, with a new hostile case where editing `story.ts` is rejected.
 
@@ -446,22 +492,24 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 **PR 4: Slack write-path removal.** Retire the `slack.presence`, `slack.inbox` and `post.result` topics and `jeb.post@1`, which conflict with Jeb being read-only on Slack. Touches `desktop/src/ConnectorWire.swift`, Sanitize and its golden, ConnectorHost and its golden, `plugins/sim` (wire, live scenarios, `plugin.json`, its test) and `docs/design/connectors.md`. An unknown topic becomes `unknown_type`, tested the way an existing townsfolk fixture already is.
 
-**PR 5: Onboarding.** A first-run flow, then the same choices in settings: sound on or off (the banner sound stays off until then), real-material sprites opt-in (off by default), working hours (replacing PR 3's defaults-only key), and the uninstall world choice explained. No story logic.
+**PR 5: Onboarding.** A first-run flow, then the same choices in settings: sound on or off (the banner sound stays off until then), real-material sprites opt-in (off by default), working hours (replacing PR 3's defaults-only key), the uninstall world choice explained, and a user-facing control to hide a drawn story sprite (3.17). No story logic.
 
 **PR 6: World Studio (design document first).**
 
 - ValleyStage, a new pixel 2D Stage, with RoadStage kept as fallback.
 - Regions as runtime data built from code blocks, with no fixed zones; depth layers plus place cuts; seeded kits; a calm camera.
 - Canvas: every screen, one presence control; a bigger stage without fixed size presets.
-- A prop grammar for every entity except Jeb and Blue, with old sprites as authored parts.
-- Style bible version 2 and a checker using pixcheck masks: no text in parts, shape and palette caps, a symbol deny-list.
+- The 3.10 kit grows into the full prop grammar for every entity except Jeb and Blue, with old sprites as authored parts; ValleyStage paints kits and 3.17 sprites through the same data.
+- A place graph: places linked by paths the director can extend (owner Q3); camera per screen (owner Q66).
+- Style bible version 3 and a checker over the part table and drawn sprites: no text in parts, shape and palette caps, a symbol deny-list (extending the 3.17 glyph check).
 - Per-region motion budgets and set-piece bursts.
 - Reduce Motion, Low Power and thermal state scale Stage presence; critical thermal means still frames; the simulation is unaffected.
 - Seeded procedural render goldens in `check.sh --render`, so builder chapters cannot change output silently.
-- JebSim content migration functions and per-version goldens; region dormancy and compaction (unvisited regions go dormant and compact to a seed).
-- Studio role skill files: runtime Set, Prop and Sound; builder Art Director, Game Designer and Tech Artist; a Producer rule in code.
+- JebSim content migration functions and per-version goldens; region dormancy and compaction (a region unvisited for 30 days goes dormant and compacts to a seed).
+- Plant effects on the Stage: weather and mood plants change what the Stage shows (owner Q90).
+- Studio role skill files: runtime Set, Character, Prop and Sound (with Showrunner and Continuity from PR 3); builder Art Director, Game Designer and Tech Artist; a Producer rule in code.
 
-**PR 7: Later.** Avatar and real-material pipeline (raster, local, never sent to the model; stock sprites while the screen is shared or recorded); drops merged into the director; Haiku cost and cap optimization (owns `ASKS_PER_DAY`); a new native engine (SpriteKit or Metal); generated art fed by the wanted-art list; world export and import (maybe).
+**PR 7: Later.** Avatar and real-material pipeline, including app-built sprites from a source such as a Slack avatar (raster, local, never sent to the model; the entity's kit while the screen is shared or recorded); Slack rich input (images and emoji as raster only, never SVG or anything scriptable); plants that change a look; drops merged into the director; Haiku cost and cap optimization (owns `ASKS_PER_DAY` and the reply token cap); a new native engine (SpriteKit or Metal); larger generated art fed by the wanted-art list; world export and import (maybe).
 
 ## 9. Risks
 
@@ -480,4 +528,5 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 - **Stage size.** How large the ValleyStage canvas should be, and what "room to grow" means for it, stays open until the World Studio design document (PR 6).
 - **Easter-egg visitor name (3.16).** Whether the random wrestling-legend visitor uses the real person's name or likeness, or only a catchphrase-style nod with no name or image. The repo is public, so the nod is the default until the owner decides.
+- **Picture safety beyond 3.17.** The 3.17 rules (palette, size, opacity, glyph check, hide control) are the PR 3 bar. Whether drawn sprites also need a model-side review pass, or a user report path, is decided after real sprites have been seen.
 - **Economy authority.** The economy stays computed by the mod for now. Moving authority from the mod to the app is a separate, later decision and pull request, to be made once JebSim's system registry has proven itself.

@@ -65,6 +65,9 @@ public struct Trip {
     public let reason: Reason
     public let leave: String, road: String, arrive: String
     public let wayside: String?   // the act id met on the road (see Act.swift)
+    public let roadCast: StageCast?     // what the road beat draws (nil when it draws nothing)
+    public let arriveCast: StageCast?   // what the arrival beat draws, at the place he arrives
+    let castSeconds: Double             // how long the arrival cast lingers: the beat's duration, at least 90 seconds
     let leaveSeconds: Double, roadSeconds: Double
     public var areaLines = false  // the arrival line is one of the camp's area beats
     public var leaveEnd: Date { start.addingTimeInterval(leaveSeconds) }
@@ -76,9 +79,45 @@ public struct Trip {
 
 /// Where a trip gets a planned beat from (the local director's, through the canon). Nil from `beatSource` leaves the filler as it is.
 public protocol StoryBeatSource: AnyObject {
-    /// The earliest planned beat for `cue` that is due by `at` on its local day, as its id and bubble line. It is marked shown as it is
-    /// taken, so it is not offered again. Nil when none is due.
-    func takeBeat(cue: Cue, at: Date) -> (id: String, short: String)?
+    /// The earliest planned beat for `cue` that is due by `at` on its local day, with its bubble line and what it draws. It is marked
+    /// shown as it is taken, so it is not offered again. Nil when none is due.
+    func takeBeat(cue: Cue, at: Date) -> TakenBeat?
+}
+
+/// One drawn thing of a beat's cast: the entity (or crowd member) id, its kit as canonical JSON, and where it rests
+/// ("ground", "air:<band>" or "on:<entity id>", already grounded by the gate's rule 4c).
+public struct StageKit: Equatable {
+    public let id: String
+    public let kit: String
+    public let rests: String
+    public init(id: String, kit: String, rests: String) { self.id = id; self.kit = kit; self.rests = rests }
+}
+
+/// What a planned beat draws: its live figures (people), things, a crowd of seeded onlookers, and the place it is set in (a backdrop).
+public struct StageCast: Equatable {
+    public let beat: String
+    public let people: [StageKit]
+    public let things: [StageKit]
+    public let crowd: [StageKit]
+    public let place: StageKit?
+    /// The ids of the named people and things in the beat's `who` order (the Stage draws them in this order); empty means people, then things.
+    public let order: [String]
+    public init(beat: String, people: [StageKit], things: [StageKit], crowd: [StageKit], place: StageKit?, order: [String] = []) {
+        self.beat = beat; self.people = people; self.things = things; self.crowd = crowd; self.place = place; self.order = order
+    }
+    /// The measuring form: ` cast=p2t1c3@place` (people, things, crowd; "@place" when a place is drawn).
+    public var debug: String { "p\(people.count)t\(things.count)c\(crowd.count)" + (place == nil ? "" : "@place") }
+}
+
+/// A planned beat taken: its id, bubble line, kind, how long it holds the stage, and its cast (nil when it draws nothing).
+public struct TakenBeat: Equatable {
+    public let id: String, short: String
+    public let kind: BeatKind
+    public let duration: TimeInterval
+    public let cast: StageCast?
+    public init(id: String, short: String, kind: BeatKind, duration: TimeInterval = 90, cast: StageCast? = nil) {
+        self.id = id; self.short = short; self.kind = kind; self.duration = duration; self.cast = cast
+    }
 }
 
 public enum StoryKind { case home, camp, road }
@@ -102,6 +141,8 @@ public final class StorySystem {
     private var tripCall: Call?                    // the call the trip in flight answers
     private var visitCall: Call?                   // the call this visit answers (none: a seeded place, a goodbye)
     private var lastTrip: Trip?
+    private var stay: (cast: StageCast, short: String, until: Date, key: String)?   // the cast of a camp or home beat, while he stays
+    private var stayLookAt = Date.distantPast
     private var tripCount = 0
     private var tripStarts: [Date] = []            // when each outbound trip started (the hourly limit)
     private var callSeq = 0
@@ -186,7 +227,7 @@ public final class StorySystem {
         if let t = v.trip { if case .camp(let c) = t.to { to = c } else { to = "home" } }
         let waiting = calls.map { "\($0.kind)@\($0.token)" }.joined(separator: ",")
         let areaKey = (v.trip?.to ?? place).camp.flatMap { areaOf(.camp($0))?.key } ?? "-"
-        return "place=\(v.kind == .home ? "home" : v.kind == .camp ? "camp:\(v.token ?? "")" : "road") phase=\(v.phase) queue=\(waiting) to=\(to) reason=\(v.trip.map { "\($0.reason)" } ?? "-") acting=\(v.acting ?? "-") step=\(thread?.step ?? -1) area=\(areaKey) arealines=\(v.trip?.areaLines == true ? 1 : 0) line=\(v.line ?? "-")"
+        return "place=\(v.kind == .home ? "home" : v.kind == .camp ? "camp:\(v.token ?? "")" : "road") phase=\(v.phase) queue=\(waiting) to=\(to) reason=\(v.trip.map { "\($0.reason)" } ?? "-") acting=\(v.acting ?? "-") step=\(thread?.step ?? -1) area=\(areaKey) arealines=\(v.trip?.areaLines == true ? 1 : 0)\(v.cast.map { " cast=\($0.debug)" } ?? "") line=\(v.line ?? "-")"
     }
 
     // MARK: The view
@@ -200,15 +241,17 @@ public final class StorySystem {
             if now < t.leaveEnd {
                 set(t.from); v.phase = .leave; v.line = t.leave; v.goodbye = t.reason == .ended
             } else if now < t.end {
-                v.kind = .road; v.phase = .road
+                v.kind = .road; v.phase = .road; v.cast = t.roadCast
                 if now >= t.lineFrom && now < t.lineTo { v.line = t.road }
             } else {
-                set(t.to); v.phase = .arrive; v.line = t.arrive
+                set(t.to); v.phase = .arrive; v.line = t.arrive; v.cast = t.arriveCast
             }
             return v
         }
         set(place)
         if let t = lastTrip, now < t.end.addingTimeInterval(config.arriveSeconds) { v.phase = .arrive; v.line = t.arrive; v.trip = nil }
+        if let t = lastTrip, let c = t.arriveCast, now < t.end.addingTimeInterval(t.castSeconds) { v.cast = c }
+        else if let s = stay, now < s.until, s.key == stayKey { v.cast = s.cast; v.line = s.short }
         return v
     }
 
@@ -227,8 +270,23 @@ public final class StorySystem {
         updateLead()
         errandCall(now)
         if trip == nil, let (to, reason, call) = decide(now) { begin(to, reason, call, now) }
+        if trip == nil { refreshStay(now) } else { stay = nil }
         let keep = Set(shown.keys).union([place, trip?.from, trip?.to].compactMap { p -> String? in if case .camp(let t)? = p { return t } else { return nil } })
         for t in Array(last.keys) where !keep.contains(t) { last[t] = nil }
+    }
+
+    private var stayKey: String { if case .camp(let t) = place { return "camp:" + t } else { return "home" } }
+
+    /// While he stays at a camp or at home, a due beat cued there (camp or home) gives the view its cast for the beat's duration, at least
+    /// 90 seconds. Looked for at most every 30 seconds; nothing changes when no such beat is due.
+    private func refreshStay(_ now: Date) {
+        if let s = stay, s.key == stayKey, now < s.until { return }
+        stay = nil
+        guard now >= stayLookAt else { return }
+        stayLookAt = now.addingTimeInterval(30)
+        let cue: Cue = { if case .camp = place { return .camp } else { return .home } }()
+        guard let b = beatSource?.takeBeat(cue: cue, at: now), let cast = b.cast else { return }
+        stay = (cast, b.short, now.addingTimeInterval(max(b.duration, 90)), stayKey)
     }
 
     private func visiting(_ t: String) -> Bool {
@@ -486,7 +544,8 @@ public final class StorySystem {
             if arriveBeat == nil, let l = fitLine(a.beats.map(\.line), seed >> 7) { arrive = l; fromArea = true }
             if wayside == nil, roadBeat == nil, (seed >> 11) % 2 == 0, let l = fitLine(a.lore, seed >> 9) { road = l }
         }
-        return Trip(id: tripCount, from: from, to: to, start: now, reason: reason, leave: leave, road: road, arrive: arrive, wayside: wayside?.act, leaveSeconds: config.leaveSeconds, roadSeconds: config.roadSeconds, areaLines: fromArea)
+        return Trip(id: tripCount, from: from, to: to, start: now, reason: reason, leave: leave, road: road, arrive: arrive, wayside: wayside?.act,
+                    roadCast: roadBeat?.cast, arriveCast: arriveBeat?.cast, castSeconds: max(arriveBeat?.duration ?? 0, 90), leaveSeconds: config.leaveSeconds, roadSeconds: config.roadSeconds, areaLines: fromArea)
     }
 
     private func name(of p: Place) -> String {

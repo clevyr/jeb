@@ -1,0 +1,7 @@
+== story-declined
+2026-10-21 14:00:00 +0.000 load story-declined place=home phase=stay queue=event@fx00 to=- reason=- acting=fx00 step=-1 area=- arealines=0 line=-
+story applied=0 admitted=0
+2026-10-21 14:05:00 +300.000 wake * place=home phase=leave queue= to=fx00 reason=event acting=fx00 step=1 area=- arealines=0 line=Heard a ruckus up there. the old fiddle needs new strings.
+2026-10-21 14:05:05 +305.000 wake * place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 line=-
+2026-10-21 14:05:09 +309.500 wake * place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 line=this afternoon is good for tunin'.
+2026-10-21 14:05:10 +310.000 road place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 line=this afternoon is good for tunin'.

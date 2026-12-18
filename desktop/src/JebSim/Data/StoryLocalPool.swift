@@ -21,13 +21,12 @@ public struct LocalLine: Equatable {
     }
 }
 
-/// What to make an entity from: a role, a kind, a trait and a look (never a name; `Naming` gives that).
+/// What to make an entity from: a role, a kind and a trait (never a name; `Naming` gives that, and `KitDerive` gives the kit).
 public struct CastRow: Equatable {
     public let role: EntityRole
     public let kind: String
     public let trait: String
-    public let look: String
-    public init(_ role: EntityRole, _ kind: String, _ trait: String, _ look: String) { self.role = role; self.kind = kind; self.trait = trait; self.look = look }
+    public init(_ role: EntityRole, _ kind: String, _ trait: String) { self.role = role; self.kind = kind; self.trait = trait }
 }
 
 public enum StoryLocalPool {
@@ -54,13 +53,13 @@ public enum StoryLocalPool {
     /// The entities the local director can make for a kind of current, in the order it tries them (a kind is two or more).
     public static func cast(_ kind: CurrentKind) -> [CastRow] {
         switch kind {
-        case .busy: return [CastRow(.figure, "hired hand", "works from sunup to dark", "hand-work-0"), CastRow(.figure, "tinker", "fixes what the farm breaks", "hand-work-3")]
-        case .quiet: return [CastRow(.figure, "fisherman", "patient as a still pond", "hand-work-1"), CastRow(.place, "spring", "cool, clear and easy to miss", "hand-work")]
-        case .late: return [CastRow(.figure, "lamplighter", "keeps the lantern burning", "hand-work-2"), CastRow(.thing, "lantern", "burns low and steady", "hand-work")]
-        case .away: return [CastRow(.figure, "drover", "walks the long road home", "hand-work-4"), CastRow(.place, "crossroads", "where the folks all pass through", "hand-work")]
-        case .together: return [CastRow(.figure, "neighbor", "always brings a covered dish", "opal"), CastRow(.figure, "fiddler", "plays for whoever listens", "hand-work-5")]
-        case .change: return [CastRow(.figure, "peddler", "sells whatever the road provides", "revenuer"), CastRow(.thing, "weathervane", "points wherever the wind says", "hand-work")]
-        case .chatter: return [CastRow(.figure, "postmaster", "knows everybody's business", "opal"), CastRow(.figure, "storyteller", "spins a yarn out of nothin'", "hand-work-1")]
+        case .busy: return [CastRow(.figure, "hired hand", "works from sunup to dark"), CastRow(.figure, "tinker", "fixes what the farm breaks")]
+        case .quiet: return [CastRow(.figure, "fisherman", "patient as a still pond"), CastRow(.place, "spring", "cool, clear and easy to miss")]
+        case .late: return [CastRow(.figure, "lamplighter", "keeps the lantern burning"), CastRow(.thing, "lantern", "burns low and steady")]
+        case .away: return [CastRow(.figure, "drover", "walks the long road home"), CastRow(.place, "crossroads", "where the folks all pass through")]
+        case .together: return [CastRow(.figure, "neighbor", "always brings a covered dish"), CastRow(.figure, "fiddler", "plays for whoever listens")]
+        case .change: return [CastRow(.figure, "peddler", "sells whatever the road provides"), CastRow(.thing, "weathervane", "points wherever the wind says")]
+        case .chatter: return [CastRow(.figure, "postmaster", "knows everybody's business"), CastRow(.figure, "storyteller", "spins a yarn out of nothin'")]
         }
     }
 

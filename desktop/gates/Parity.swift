@@ -81,6 +81,7 @@ struct Fixture {
     var place: String
     var since: Int?
     var areas: Json?
+    var story: Json?    // the store's `story` ring (the model's replies), for the road figures
 }
 
 let BASE: Json = [
@@ -122,8 +123,8 @@ let F: [Fixture] = makeFixtures()
 private func makeFixtures() -> [Fixture] {
     var F: [Fixture] = []
     func fx(_ name: String, _ rows: String, _ now: Int, _ farm: Json = [:], _ live: [Json] = [], _ checks: [Check] = [], env: [String: String] = [:],
-            place: String = "home", since: Int? = nil, areas: Json? = nil) {
-        F.append(Fixture(name: name, rows: rows, now: now, farm: farm, live: live, checks: checks, env: env, place: place, since: since, areas: areas))
+            place: String = "home", since: Int? = nil, areas: Json? = nil, story: Json? = nil) {
+        F.append(Fixture(name: name, rows: rows, now: now, farm: farm, live: live, checks: checks, env: env, place: place, since: since, areas: areas, story: story))
     }
     func farm(_ qs: [String]) -> Check { .sprites("farm", qs) }
     func home(_ qs: [String]) -> Check { .sprites("home", qs) }
@@ -365,6 +366,81 @@ private func makeFixtures() -> [Fixture] {
        [.story([("place", "home"), ("phase", "leave"), ("to", "fx00"), ("reason", "event"), ("area", AK), ("arealines", "1")])],
        since: 400, areas: .object([(AK, area())]))
 
+    // The story cast (3.10): a reply's beat shows its cast: people, things (on their rests), a crowd and a place, drawn from grammar-2 kits by the
+    // generic painter and cut to what the Stage budget fits. The bench applies the store's `story` ring; JEB_BENCH_AGO sets the trip back so the
+    // frozen picture is on the road, 11 s into it, or arrived, 19 s, or (no trip) staying at home. A lone fixture-reply ring, ids "a" + 12 hex, lines
+    // name the kind and never a name. A check names the sim's ` cast=` token (people, things and crowd named, "@place") and the Stage's own
+    // `stage cast` line (what the budget drew over what was named).
+    func ring(_ entries: [Json]) -> Json { ["v": 1, "ring": .array(entries)] }
+    func reply(_ id: String, newcomers: [Json], beat: Json) -> Json {
+        ["beats": [beat], "departs": [], "id": .string(id), "interpretations": [], "newcomers": .array(newcomers), "plants": [], "summary": "A story fixture.",
+         "thread": nil, "v": 1, "wants": []]
+    }
+    func newcomer(_ ref: String, _ role: String, _ kind: String, _ trait: String, kit: Json) -> Json {
+        ["kind": .string(kind), "kit": kit, "ref": .string(ref), "role": .string(role), "trait": .string(trait)]
+    }
+    func person(_ main: String, _ trim: String, _ parts: [(String, String)], size: String = "m", rests: String = "ground") -> Json {
+        var o: [(String, Json)] = [("form", "person"), ("size", .string(size)), ("main", .string(main)), ("trim", .string(trim)), ("rests", .string(rests))]
+        o += parts.map { ($0.0, Json.string($0.1)) }
+        return .object(o)
+    }
+    func trip(_ ago: String?) -> [String: String] { ago.map { ["JEB_BENCH_AGO": $0] } ?? [:] }
+    let TRIP: [Json] = [rec(J - 1000, ["event": ev("bells", 12, 60)])]
+    let tinker = person("green", "wood", [("build", "stocky"), ("skin", "tan"), ("hair", "short"), ("hat", "brim"), ("lower", "overalls"), ("held", "lantern")])
+    let mule: Json = ["form": "beast", "main": "dirt", "rests": "ground", "shape": "quadruped", "size": "m", "tail": "long", "trim": "white"]
+    let cart: Json = ["base": "wide", "features": ["wheel"], "form": "object", "main": "wood", "material": "wood", "pulled_by": mule, "rests": "ground", "size": "m", "top": "flat", "trim": "grey"]
+    fx("story-meet", "A6", J, [:], TRIP,
+       [.story([("place", "road"), ("phase", "road"), ("cast", "p1t1c0"), ("stage", "p1/1 t1/1 c0/0 place=-"), ("line", "A tinker tips his hat.")])],
+       env: trip("11"), since: 400,
+       story: ring([reply("a000000000a01", newcomers: [newcomer("n1", "figure", "tinker", "tips his hat to every dog", kit: tinker),
+                                                       newcomer("n2", "thing", "cart", "rattles on every lane", kit: cart)],
+                          beat: ["cue": "road", "kind": "meet", "line": "A tinker and his cart stop on the lane and he tips his hat to Jeb and Blue.", "short": "A tinker tips his hat.", "who": ["n1", "n2"]])]))
+    fx("story-place", "A6", J, [:], TRIP,
+       [.story([("place", "road"), ("phase", "road"), ("cast", "p0t0c0@place"), ("stage", "p0/0 t0/0 c0/0 place=ground"), ("line", "A crossroads by the creek.")])],
+       env: trip("11"), since: 400,
+       story: ring([reply("a000000000a02", newcomers: [newcomer("n1", "place", "crossroads", "where three lanes meet",
+                                                                  kit: ["base": "path", "form": "ground", "main": "dirt", "rests": "ground", "size": "l", "trim": "green"])],
+                          beat: ["cue": "road", "kind": "moment", "line": "The lane runs on to a crossroads by the creek.", "short": "A crossroads by the creek.", "who": ["n1"]])]))
+    // Five named (three people, a crate and a lantern on the crate), a barn behind and a crowd of 30: the road's budget draws all five, the barn and 8 of the crowd.
+    let crateKit: Json = ["base": "square", "form": "object", "main": "wood", "material": "wood", "rests": "ground", "size": "s", "top": "flat", "trim": "amber"]
+    let lanternKit: Json = ["base": "lamp", "form": "light", "main": "amber", "rests": "on:n4", "size": "s", "trim": "yellow"]
+    let barnKit: Json = ["base": "wide", "features": ["door", "window", "smoke", "chimney"], "form": "building", "main": "red", "material": "wood", "rests": "ground", "size": "l", "top": "gabled", "trim": "white"]
+    fx("story-setpiece", "A6", J, [:], TRIP,
+       [.story([("place", "road"), ("phase", "road"), ("cast", "p3t2c30@place"), ("stage", "p3/3 t2/2 c8/30 place=building"), ("line", "A fiddler draws a crowd.")])],
+       env: trip("11"), since: 400,
+       story: ring([reply("a000000000a03", newcomers: [
+                            newcomer("n1", "figure", "fiddler", "plays for anyone who stops", kit: person("purple", "white", [("build", "slim"), ("skin", "pale"), ("hair", "braid"), ("hat", "bonnet"), ("lower", "skirt")])),
+                            newcomer("n2", "figure", "caller", "calls the dance", kit: person("amber", "denim", [("build", "broad"), ("skin", "deep"), ("hair", "bald"), ("beard", "long"), ("lower", "trousers")])),
+                            newcomer("n3", "figure", "dancer", "never sits down", kit: person("red", "stone", [("build", "tall"), ("skin", "brown"), ("hair", "curly"), ("lower", "overalls")], size: "s")),
+                            newcomer("n4", "thing", "crate", "holds the fiddle", kit: crateKit),
+                            newcomer("n5", "thing", "lantern", "swings from the crate", kit: lanternKit),
+                            newcomer("n6", "place", "barn", "the dance is held in it", kit: barnKit)],
+                          beat: ["cue": "road", "kind": "setpiece", "line": "A fiddler plays at the barn and folks gather round.", "short": "A fiddler draws a crowd.",
+                                 "who": ["n1", "n2", "n3", "n4", "n5"], "place": "n6", "crowd": 30])]))
+    let peddlerKit = person("denim", "red", [("build", "stocky"), ("skin", "pale"), ("hair", "long"), ("hat", "bonnet"), ("lower", "skirt"), ("held", "basket")])
+    let donkey: Json = ["ears": "upright", "form": "beast", "main": "grey", "rests": "ground", "shape": "quadruped", "size": "m", "tail": "tuft", "trim": "dirt"]
+    let gate: Json = ["base": "wide", "form": "building", "main": "wood", "rests": "ground", "size": "s", "top": "flat", "trim": "stone"]
+    fx("story-arrive", "A6", J, [:], TRIP,
+       [.story([("place", "camp:fx00"), ("phase", "arrive"), ("cast", "p2t0c2@place"), ("stage", "p2/2 t0/0 c2/2 place=building"), ("line", "A peddler waits at the gate.")])],
+       env: trip("19"), since: 400,
+       story: ring([reply("a000000000a04", newcomers: [newcomer("n1", "figure", "peddler", "sells ribbon", kit: peddlerKit),
+                                                       newcomer("n2", "figure", "donkey", "carries the ribbon", kit: donkey),
+                                                       newcomer("n3", "place", "gate", "the camp's gate", kit: gate)],
+                          beat: ["cue": "arrive", "kind": "moment", "line": "A peddler waits at the camp gate with a tray of ribbon.", "short": "A peddler waits at the gate.", "who": ["n1", "n2"], "place": "n3", "crowd": 2])]))
+    // A stay cue (any text that is not road or arrive) plays at home, with no trip: the figure, a hawk in the air, and a spring as the backdrop.
+    let hawk: Json = ["form": "beast", "main": "dirt", "rests": "air:mid", "shape": "bird", "size": "m", "tail": "short", "trim": "white"]
+    let spring: Json = ["base": "pond", "form": "water", "main": "denim", "rests": "ground", "size": "m", "trim": "white"]
+    fx("story-home", "A6", J, [:], [],
+       [.story([("place", "home"), ("phase", "stay"), ("cast", "p2t0c0@place"), ("stage", "p2/2 t0/0 c0/0 place=water"), ("line", "A woman watches a hawk.")])],
+       env: trip("5"), since: 400,
+       story: ring([reply("a000000000a06", newcomers: [newcomer("n1", "figure", "woman", "watches the sky", kit: person("white", "denim", [("build", "slim"), ("skin", "tan"), ("hair", "long"), ("lower", "skirt")])),
+                                                       newcomer("n2", "figure", "hawk", "circles the field", kit: hawk),
+                                                       newcomer("n3", "place", "spring", "cool and clear", kit: spring)],
+                          beat: ["cue": "by the creek", "kind": "moment", "line": "A woman by the creek watches a hawk circle the field.", "short": "A woman watches a hawk.", "who": ["n1", "n2"], "place": "n3"])]))
+    fx("story-declined", "A6", J, [:], TRIP,
+       [.story([("place", "road"), ("phase", "road"), ("cast", "-"), ("stage", "-")])],
+       env: trip("11"), since: 400, story: ring([["declined": true, "id": "a000000000a05", "v": 1]]))
+
     let CAMP_FIXTURES: Set<String> = ["hands", "workflow", "mates", "visit-arrive", "visit-deal", "visit-opal", "visit-tractor", "visit-mail", "ev-neighbor",
                                       "ev-neighbor-walk", "cows", "rain", "rain-all", "dry"]
     for i in F.indices where CAMP_FIXTURES.contains(F[i].name) { F[i].place = "fx00" }
@@ -377,6 +453,7 @@ func storeOf(_ f: Fixture) -> (store: Json, farm: Json) {
     var store: Json = ["farm": farm]
     for (i, r) in f.live.enumerated() { store.set(String(format: "live:fx%02d", i), r) }
     if let a = f.areas { store.set("areas", a) }
+    if let st = f.story { store.set("story", st) }
     return (store, farm)
 }
 
@@ -615,6 +692,9 @@ private func compareOne(_ at: Places, _ f: Fixture, _ bandPic: (w: Int, h: Int, 
     if let st = search(#"step t=\S+ start cast=(\d+)/(\d+) tree=(\d+)/(\d+) .*? place=(\S+) phase=(\S+) queue=(\S*) to=(\S+) reason=(\S+) acting=(\S+)"#, geo) {
         for (k, v) in zip(["jeb", "blue", "jebAll", "blueAll", "place", "phase", "queue", "to", "reason", "acting"], st.dropFirst()) { story[k] = v }
     }
+    story["cast"] = search(#" cast=(p\d+t\d+c\d+\S*) "#, geo)?[1] ?? "-"
+    if let ln = search(#" line=(.*)"#, geo) { story["line"] = ln[1] }
+    story["stage"] = search(#"stage cast (.*)"#, geo)?[1] ?? "-"
     if let ar = search(#" area=(\S+) arealines=(\d) "#, geo) { story["area"] = ar[1]; story["arealines"] = ar[2] }
     let at0 = search(#"area theme (\d) placed (\d+)"#, geo)
     // Every fixture: one place root, only that place's strip, at most one Jeb and one Blue (in the tree too).

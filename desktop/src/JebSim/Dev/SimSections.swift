@@ -5,8 +5,9 @@
 import Foundation
 
 /// The parts of a store file a section reads, already parsed: the farm object, each live record (a value that is not
-/// an object stays as is) and the areas object.
-public typealias SimStoreParts = (farm: [String: Any]?, live: [String: Any], areas: [String: Any]?)
+/// an object stays as is), the areas object, and whether the store holds a `story` ring (the parse section skips those: they are the
+/// story fixtures, read by their own runners).
+public typealias SimStoreParts = (farm: [String: Any]?, live: [String: Any], areas: [String: Any]?, story: Bool)
 
 /// One value as one line, in a fixed order (dictionaries and sets sorted), whatever the type.
 public func simDescribe(_ v: Any) -> String {
@@ -128,6 +129,7 @@ public struct SimSections {
         let names = listDir(dir).filter { $0.hasSuffix(".store.json") }.sorted()
         for n in names {
             guard let parts = readStore(dir + "/" + n) else { out("\(n): unreadable"); continue }
+            if parts.story { continue }
             out("fixture \(n)")
             if let o = parts.farm { out("  \(simDescribe(Farm(o)))") }
             for t in parts.live.keys.sorted() {

@@ -31,7 +31,7 @@ private func canonDump(_ store: InMemoryCanonStore, worldSeed: UInt64, cal: Cale
     out += "== beats\n"
     for d in days {
         for b in store.loadBeats(day: d) {
-            out += "\(d) \(stamp(b.at, cal)) +\(Int(b.duration))s \(b.kind.rawValue) \(b.cue.rawValue) who=\(b.who.joined(separator: ",")) \(b.state.rawValue) \(b.author.rawValue) | \(b.line) | \(b.short)\n"
+            out += "\(d) \(stamp(b.at, cal)) +\(Int(b.duration))s \(b.kind.rawValue) \(b.cue.text) who=\(b.who.joined(separator: ",")) \(b.state.rawValue) \(b.author.rawValue) | \(b.line) | \(b.short)\n"
         }
     }
     out += "== currents\n" + currents
@@ -138,9 +138,9 @@ private func threeDays(catchUp: Bool, worldSeed: UInt64) -> String {
 }
 
 private final class StubBeats: StoryBeatSource {
-    var beats: [Cue: (id: String, short: String)] = [:]
+    var beats: [Cue: TakenBeat] = [:]
     var taken: [String] = []
-    func takeBeat(cue: Cue, at: Date) -> (id: String, short: String)? {
+    func takeBeat(cue: Cue, at: Date) -> TakenBeat? {
         guard let b = beats[cue] else { return nil }
         beats[cue] = nil
         taken.append(b.id)
@@ -207,7 +207,7 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
         var tried = 0
         func gate(_ kind: BeatKind, _ l: LocalLine, who: [String], leaving: Bool, label: String) {
             tried += 1
-            let p = BeatProposal(id: "b00000000a001", kind: kind, who: who, cue: .road, at: t0, duration: 90, line: l.line, short: l.short, look: "hand-work", crowd: 0, origin: .local)
+            let p = BeatProposal(id: "b00000000a001", kind: kind, who: who, cue: .road, at: t0, duration: 90, line: l.line, short: l.short, crowd: 0, origin: .local)
             let r = StoryGate.admit([p], GateContext(now: t0, live: [id: longName], leaving: leaving ? [id] : [], fit: Fit30(), booked: []))
             if r.admitted != [p.id] { failures.append("\(label): \(l.short) -> \(r.rejected.map { "\($0.why)" })") }
         }
@@ -235,8 +235,8 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
         check("L4 six or more gists per kind, each 1 to 48 characters", CurrentKind.allCases.allSatisfy { StoryLocalPool.gists($0).count >= 6 } && allGists.allSatisfy { (1...48).contains($0.count) })
         check("L4 no two pool gists come within the repeat limit", allGists.enumerated().allSatisfy { i, g in allGists.enumerated().allSatisfy { j, o in i == j || Novelty.penalty(g, against: [o]) < StoryLocal.repeatedFrom } })
         let probe = Canon(store: InMemoryCanonStore(seed: 5), seed: 5, theme: .appalachian, calendar: cal)
-        check("L4 every cast row can be made (role, kind, trait) and its look is in the bible; two or more per kind",
-              CurrentKind.allCases.allSatisfy { k in StoryLocalPool.cast(k).count >= 2 && StoryLocalPool.cast(k).allSatisfy { r in StyleBible.looks.contains(r.look) && probe.create(role: r.role, kind: r.kind, trait: r.trait, look: r.look, origin: .local, now: t0) != nil } })
+        check("L4 every cast row can be made (role, kind, trait) with a derived kit the bible admits; two or more per kind",
+              CurrentKind.allCases.allSatisfy { k in StoryLocalPool.cast(k).count >= 2 && StoryLocalPool.cast(k).allSatisfy { r in probe.create(role: r.role, kind: r.kind, trait: r.trait, kit: nil, origin: .local, now: t0).map { probe.kit(of: $0).isAdmitted && $0.look.hasPrefix("{\"b\":2,\"g\":2") } ?? false } })
         check("L4 the plant kinds are tokens", StoryLocalPool.plantKinds.allSatisfy { $0.range(of: "^[a-z][a-z_]{0,23}$", options: .regularExpression) != nil })
 
         // Informational: the old filler lines that would not pass StoryText.check (the filler is left as it is).
@@ -349,8 +349,8 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
         }
         func line(_ s: StorySystem) -> String { s.debug.components(separatedBy: " line=").last ?? "" }
         let stub = StubBeats()
-        stub.beats[.road] = ("b0000000000r1", "Orrin hums a tune.")
-        stub.beats[.arrive] = ("b0000000000a1", "Orrin tips a hat.")
+        stub.beats[.road] = TakenBeat(id: "b0000000000r1", short: "Orrin hums a tune.", kind: .moment)
+        stub.beats[.arrive] = TakenBeat(id: "b0000000000a1", short: "Orrin tips a hat.", kind: .moment)
         let (a, clockA) = drive(stub)
         check("TS1 the trip took its road and its arrival beat at once, and no wayside is met", stub.taken == ["b0000000000r1", "b0000000000a1"] && a.view(now: clockA.now).trip?.wayside == nil)
         clockA.advance(to: t1.addingTimeInterval(311))
@@ -364,5 +364,74 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
         let roadSame = b.debug == plain.debug && line(b) == line(plain) && line(b) != "-"
         clockB.advance(to: t1.addingTimeInterval(320)); clockP.advance(to: t1.addingTimeInterval(320))
         check("TS1 with no due beat the road and arrival filler lines appear, byte for byte as with no source", roadSame && b.debug == plain.debug && line(b) != "-" && empty.taken.isEmpty)
+    }
+
+    // TS2-TS7 (3.10a): the real Sim resolves a due beat into the trip's cast (people, things, crowd, place), each with its kit
+    do {
+        let t1 = Date(timeIntervalSince1970: 1_780_000_000)
+        let day = dateKey(of: t1, calendar: cal)
+        func line(_ s: String) -> String { s.components(separatedBy: " line=").last ?? "" }
+        /// A sim with one entity and one beat saved; the trip starts as in TS1 (an event record, then 5 minutes).
+        func trip(role: EntityRole = .figure, look: String = "hen", state: EntityState = .here, kind: BeatKind = .meet, cue: Cue = .road, crowd: Int = 0, who: Bool = true,
+                  extra: [CanonEntity] = [], whoIDs: [String]? = nil, place: String? = nil) -> (sim: Sim, clock: ManualSimClock, view: StoryView, id: String) {
+            let clock = ManualSimClock(now: t1, calendar: cal)
+            let store = InMemoryCanonStore(seed: 31)
+            let sim = Sim(clock: clock, config: SimConfig(), stateStore: InMemoryStoryStateStore(), textFit: Fit30(), canonStore: store)
+            let e = CanonEntity(id: "e00000000f001", role: role, name: "Marna", kind: "keeper", trait: "feeds the hens", look: look, origin: .local, state: state, madeAt: t1, seenAt: t1)
+            store.saveEntity(e)
+            for x in extra { store.saveEntity(x) }
+            let id = "b0000000000s1"
+            store.saveBeat(StoryBeat(id: id, day: day, at: t1.addingTimeInterval(-60), duration: 90, kind: kind, who: whoIDs ?? (who ? [e.id] : []), cue: cue, line: "Marna waves at Jeb from the lane.", short: "Marna waves hello.", author: .local, crowd: crowd, place: place))
+            sim.ingest(.live(["aa11": LiveRecord(["v": 1, "at": clock.now.timeIntervalSince1970 * 1000, "frame": 0, "event": ["id": "storm", "dur": 60, "t": 10, "v": 1]])!]))
+            clock.advance(to: t1.addingTimeInterval(300))
+            clock.advance(to: t1.addingTimeInterval(311))
+            return (sim, clock, sim.snapshot().story, id)
+        }
+        let hen = KitUpgrade.fromGrammar1("hen")
+        let a = trip()
+        check("TS2 a road beat with a live figure gives the road view that figure's kit (a grammar 1 look is upgraded), grounded, no crowd, and no wayside",
+              a.view.cast == StageCast(beat: a.id, people: [StageKit(id: "e00000000f001", kit: hen.json, rests: "ground")], things: [], crowd: [], place: nil, order: ["e00000000f001"])
+              && a.view.trip?.roadCast == a.view.cast && a.view.trip?.arriveCast == nil && a.view.trip?.wayside == nil)
+        let dbg = a.sim.snapshot().debug
+        check("TS2 the debug line shows cast=p1t0c0 just before line=, and the beat's line", dbg.contains(" cast=p1t0c0 line=") && line(dbg) == "Marna waves hello.")
+        let p = trip(role: .place, look: "hand-work")
+        let pd = p.sim.snapshot().debug
+        check("TS3 a place in who is drawn as the cast's place (its kit), no people, shown as cast=p0t0c0@place, and the line is the beat's short",
+              p.view.cast?.place?.id == "e00000000f001" && p.view.cast?.people.isEmpty == true && pd.contains(" cast=p0t0c0@place line=") && line(pd) == "Marna waves hello.")
+        let spring = CanonEntity(id: "e00000000f002", role: .place, name: "Wick", kind: "spring", trait: "cool", look: KitLook.encode(KitDerive.derive(id: "e00000000f002", kind: "spring", role: .place, trait: "cool")), origin: .local, state: .here, madeAt: t1, seenAt: t1)
+        let withPlace = trip(extra: [spring], place: spring.id)
+        check("TS3 a beat's own place is drawn behind a figure that is in who", withPlace.view.cast?.place?.id == spring.id && withPlace.view.cast?.people.count == 1 && withPlace.sim.snapshot().debug.contains(" cast=p1t0c0@place line="))
+        let u = trip(look: "dragon")
+        check("TS4 a figure whose look is not in the bible draws its derived kit, not nothing", u.view.cast?.people.first?.kit == KitDerive.derive(id: "e00000000f001", kind: "keeper", role: .figure, trait: "feeds the hens").json)
+        let g = trip(state: .gone)
+        check("TS4 a gone figure draws nothing: no cast and no cast= in the debug line", g.view.cast == nil && g.view.trip?.roadCast == nil && !g.sim.snapshot().debug.contains(" cast="))
+        let s5 = trip(kind: .setpiece, crowd: 9)
+        check("TS5 a crowd of 9 with one figure is drawn whole (no per-beat count), each member a seeded person kit",
+              s5.view.cast?.crowd.count == 9 && s5.view.cast?.crowd.enumerated().allSatisfy { $0.element == StageKit(id: "\(s5.id)#\($0.offset)", kit: KitDerive.crowd(beat: s5.id, index: $0.offset).json, rests: "ground") } == true
+              && s5.sim.snapshot().debug.contains(" cast=p1t0c9 line="))
+        let c = trip(kind: .setpiece, crowd: 3, who: false)
+        check("TS5 a crowd with no figures is a crowd-only cast, shown as cast=p0t0c3", c.view.cast?.people.isEmpty == true && c.view.cast?.crowd.count == 3 && c.sim.snapshot().debug.contains(" cast=p0t0c3 line="))
+        let ar = trip(cue: .arrive)
+        check("TS6 an arrive beat is the arrival line, and the road view has no cast yet", ar.view.trip?.arrive == "Marna waves hello." && ar.view.trip?.roadCast == nil && ar.view.cast == nil && ar.view.trip?.arriveCast?.beat == ar.id)
+        ar.clock.advance(to: t1.addingTimeInterval(320))
+        let arrived = ar.sim.snapshot()
+        check("TS6 on arrival the view's cast is the arrival beat's, and cast= shows in the debug line", arrived.story.phase == .arrive && arrived.story.cast?.beat == ar.id && arrived.story.cast?.people.count == 1 && arrived.debug.contains(" cast=p1t0c0 line="))
+        ar.clock.advance(to: t1.addingTimeInterval(320 + 200))
+        check("TS6 the arrival cast lingers for the beat's duration, at least 90 seconds, then goes", ar.sim.snapshot().story.cast == nil || ar.sim.snapshot().story.cast?.beat != ar.id)
+        // TS7: camp and home beats give the stay's cast, for 90 seconds at least
+        do {
+            let clock = ManualSimClock(now: t1, calendar: cal)
+            let store = InMemoryCanonStore(seed: 31)
+            let sim = Sim(clock: clock, config: SimConfig(), stateStore: InMemoryStoryStateStore(), textFit: Fit30(), canonStore: store)
+            store.saveEntity(CanonEntity(id: "e00000000f001", role: .figure, name: "Marna", kind: "keeper", trait: "feeds the hens", look: "hen", origin: .local, state: .here, madeAt: t1, seenAt: t1))
+            store.saveBeat(StoryBeat(id: "b0000000000h1", day: day, at: t1.addingTimeInterval(-60), duration: 30, kind: .moment, who: ["e00000000f001"], cue: .home, line: "Marna waves at Jeb from the lane.", short: "Marna waves hello.", author: .local))
+            sim.tick()
+            let v0 = sim.snapshot()
+            check("TS7 a home beat gives the stay's cast while he is home, shown in the debug line", v0.story.kind == .home && v0.story.cast?.beat == "b0000000000h1" && v0.debug.contains(" cast=p1t0c0 line="))
+            clock.advance(to: t1.addingTimeInterval(80)); sim.tick()
+            check("TS7 a beat that lasts 30 seconds still holds its cast at 80 (the least is 90)", sim.snapshot().story.cast?.beat == "b0000000000h1")
+            clock.advance(to: t1.addingTimeInterval(130)); sim.tick()
+            check("TS7 and the cast is gone after that", sim.snapshot().story.cast == nil && !sim.snapshot().debug.contains(" cast="))
+        }
     }
 }

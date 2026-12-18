@@ -151,10 +151,36 @@ final class Art {
             } }
             frames.append(out)
         }
-        if custom.count >= 16, custom[name] == nil, let drop = custom.keys.sorted().first { custom[drop] = nil; customSig[drop] = nil }
+        let drops = custom.keys.filter { $0.hasPrefix("art:") }.sorted() // the story's kit sprites (`kit:`) have their own limit
+        if drops.count >= 16, custom[name] == nil, let drop = drops.first { custom[drop] = nil; customSig[drop] = nil }
         custom[name] = Sprite(w: w, h: h, frames: frames)
         customSig[name] = a.rows
         for key in cache.keys where key.hasPrefix(name + "#") { cache[key] = nil }
+        return name
+    }
+
+    /// A story kit as a sprite, painted by KitPaint (JebSim/Data/KitParts.swift is its data) and kept by `kit:<hash of the look>`, at most 24, the
+    /// longest unused going first. Where it rests is not part of its look, so two kits that differ only there share one sprite.
+    static let kitCacheMax = 24
+    private var kitOrder: [String] = []
+    func useKit(_ k: StageKit) -> String {
+        var kit = Kit.parse(k.kit) ?? KitUpgrade.fromGrammar1("hand-work")
+        kit.rests = .ground
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in kit.json.utf8 { h = (h ^ UInt64(b)) &* 0x100_0000_01b3 }
+        let name = "kit:" + String(h, radix: 16)
+        if let at = kitOrder.firstIndex(of: name) {
+            kitOrder.remove(at: at)
+        } else {
+            let painted = KitPaint.paint(kit, colours: colours)
+            custom[name] = Sprite(w: painted.w, h: painted.h, frames: painted.frames)
+            if kitOrder.count >= Art.kitCacheMax, let old = kitOrder.first {
+                kitOrder.removeFirst()
+                custom[old] = nil
+                for key in cache.keys where key.hasPrefix(old + "#") { cache[key] = nil }
+            }
+        }
+        kitOrder.append(name)
         return name
     }
 

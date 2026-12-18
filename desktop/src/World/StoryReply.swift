@@ -27,6 +27,8 @@ enum StoryReply {
     /// The list caps of mod/hooks/story.ts (LIST_MAX and CAST_MAX): a reply the mod passed is never dropped here for its counts.
     static let listMax = 8
     static let castMax = 12
+    /// The most a beat's `crowd` may be, as in mod/hooks/story.ts (CROWD_MAX), a sanity cap only: no per-beat count is limited beyond it.
+    static let crowdMax = 99
 
     // MARK: Strict parse
 
@@ -73,10 +75,18 @@ enum StoryReply {
 
         var beats: [DirectorBeat] = []
         for b in beatObjects {
-            guard keys(b, are: ["cue", "kind", "line", "short", "who"]), let cue = (b["cue"] as? String).flatMap(Cue.init(rawValue:)),
+            // `place` (a cast id or a newcomer ref) and `crowd` (0 to 99) are optional; a bad one rejects the entry, as any wrong field does.
+            var allowedKeys: Set<String> = ["cue", "kind", "line", "short", "who"]
+            if b["place"] != nil { allowedKeys.insert("place") }
+            if b["crowd"] != nil { allowedKeys.insert("crowd") }
+            guard keys(b, are: allowedKeys), let cue = (b["cue"] as? String).map(Cue.init),
                   let kind = (b["kind"] as? String).flatMap(BeatKind.init(rawValue:)), let line = b["line"] as? String, let short = b["short"] as? String,
-                  let who = strings(b["who"], max: 2) else { return nil }
-            beats.append(DirectorBeat(kind: kind, cue: cue, line: line, short: short, who: who))
+                  let who = strings(b["who"], max: Int.max), Set(who).count == who.count else { return nil }
+            var place: String?
+            if let p = b["place"] { guard let t = p as? String, isRef(t) || StoryText.isID(t, prefix: "e") else { return nil }; place = t }
+            var crowd: Int?
+            if let c = b["crowd"] { guard let n = int(c), (0...crowdMax).contains(n) else { return nil }; crowd = n }
+            beats.append(DirectorBeat(kind: kind, cue: cue, line: line, short: short, who: who, place: place, crowd: crowd))
         }
         var gists: [DirectorInterpretation] = []
         for g in gistObjects {
@@ -85,10 +95,15 @@ enum StoryReply {
         }
         var newcomers: [DirectorNewcomer] = []
         for n in newObjects {
-            // `look` is optional: the mod drops a look outside the style bible, and the director falls back to its default.
-            guard keys(n, are: n["look"] == nil ? ["kind", "ref", "role", "trait"] : ["kind", "look", "ref", "role", "trait"]), let ref = n["ref"] as? String, isRef(ref), let role = (n["role"] as? String).flatMap(EntityRole.init(rawValue:)),
-                  let kind = n["kind"] as? String, let look = n["look"] == nil ? "" : n["look"] as? String, let trait = n["trait"] as? String else { return nil }
-            newcomers.append(DirectorNewcomer(ref: ref, role: role, kind: kind, trait: trait, look: look))
+            // `kit` is optional and never a reason to reject the reply: one the strict kit parser refuses leaves the newcomer without a kit,
+            // and the director derives one from its id, kind and trait.
+            guard keys(n, are: n["kit"] == nil ? ["kind", "ref", "role", "trait"] : ["kind", "kit", "ref", "role", "trait"]), let ref = n["ref"] as? String, isRef(ref),
+                  let role = (n["role"] as? String).flatMap(EntityRole.init(rawValue:)), let kind = n["kind"] as? String, let trait = n["trait"] as? String else { return nil }
+            var kit: Kit?
+            if let raw = n["kit"], JSONSerialization.isValidJSONObject(raw), let bytes = try? JSONSerialization.data(withJSONObject: raw), let text = String(data: bytes, encoding: .utf8) {
+                kit = Kit.parse(text)
+            }
+            newcomers.append(DirectorNewcomer(ref: ref, role: role, kind: kind, trait: trait, kit: kit))
         }
         var plants: [DirectorPlant] = []
         for p in plantObjects {

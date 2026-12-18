@@ -86,7 +86,7 @@ private func writeStore(_ at: Places, _ path: String, _ records: Json, _ aged: J
     if rename(tmp, path) != 0 { fail("could not write \(path)") }
 }
 
-private let STEP = try! NSRegularExpression(pattern: #"^step t=(\S+) (\S+) cast=(\d+)/(\d+) tree=(\d+)/(\d+) roots=(\d+) farm=(\d+) camp=(\d+) road=(\d+) sessions=(\d+) place=(\S+) phase=(\S+) queue=(\S*) to=(\S+) reason=(\S+) acting=(\S+) step=(-?\d+) area=(\S+) arealines=(\d) line=(.*)"#)
+private let STEP = try! NSRegularExpression(pattern: #"^step t=(\S+) (\S+) cast=(\d+)/(\d+) tree=(\d+)/(\d+) roots=(\d+) farm=(\d+) camp=(\d+) road=(\d+) sessions=(\d+) place=(\S+) phase=(\S+) queue=(\S*) to=(\S+) reason=(\S+) acting=(\S+) step=(-?\d+) area=(\S+) arealines=(\d)(?: cast=\S+)? line=(.*)"#)
 private let KEYS = ["t", "tag", "jeb", "blue", "jebAll", "blueAll", "roots", "farm", "camp", "road", "sessions", "place", "phase", "queue", "to", "reason", "acting",
                     "step", "area", "arealines", "line"]
 

@@ -1,0 +1,13 @@
+== story-beats
+2026-10-21 14:00:00 +0.000 load story-meet place=home phase=stay queue=event@fx00 to=- reason=- acting=fx00 step=-1 area=- arealines=0 line=-
+story applied=1 admitted=1
+2026-10-21 14:05:00 +300.000 wake * place=home phase=leave queue= to=fx00 reason=event acting=fx00 step=1 area=- arealines=0 line=Heard a ruckus up there. the old fiddle needs new strings.
+2026-10-21 14:05:00 +300.000 leave place=home phase=leave queue= to=fx00 reason=event acting=fx00 step=1 area=- arealines=0 line=Heard a ruckus up there. the old fiddle needs new strings.
+2026-10-21 14:05:05 +305.000 wake * place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 cast=p1t1c0 line=-
+2026-10-21 14:05:09 +309.500 wake * place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 cast=p1t1c0 line=A tinker tips his hat.
+2026-10-21 14:05:10 +310.000 road place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 cast=p1t1c0 line=A tinker tips his hat.
+2026-10-21 14:05:13 +313.004 wake * place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 cast=p1t1c0 line=-
+2026-10-21 14:05:17 +317.000 wake * place=camp:fx00 phase=arrive queue= to=- reason=- acting=- step=1 area=- arealines=0 line=A string for the fiddle, if you please.
+2026-10-21 14:05:18 +318.000 arrive place=camp:fx00 phase=arrive queue= to=- reason=- acting=- step=1 area=- arealines=0 line=A string for the fiddle, if you please.
+2026-10-21 14:05:23 +323.000 wake * place=camp:fx00 phase=stay queue= to=- reason=- acting=- step=1 area=- arealines=0 line=-
+2026-10-21 14:05:28 +328.000 done place=camp:fx00 phase=stay queue= to=- reason=- acting=- step=1 area=- arealines=0 line=-

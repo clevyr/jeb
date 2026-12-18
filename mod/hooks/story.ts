@@ -9,7 +9,7 @@ import { dateKeyOf, recordOf } from './util'
 // one model call; the prompt is a function of the ask file text and a retry note only. The app does the naming (a newcomer here
 // carries a reply-local ref, never a name) and runs every accepted part through its own gate.
 
-export const STORY_PROMPT_V = 1
+export const STORY_PROMPT_V = 2
 export const STORY_TOKEN_CAP = 900
 // The model: three calls a day, one per attempt (a failed first attempt and its retry take two), counted apart from the drops' and
 // the areas'.
@@ -22,17 +22,14 @@ export const STORY_RING_MAX = 3
 export const STORY_RING_MAX_BYTES = 16_384
 
 const SLOTS = ['am', 'pm', 'event'] as const
-const CUES = ['road', 'arrive'] as const
 const BEAT_KINDS = ['meet', 'farewell', 'return', 'moment', 'thread', 'setpiece', 'teaser'] as const
 const ROLES = ['figure', 'place', 'thing'] as const
 
-// The looks a newcomer may ask for. This mirrors the style bible's allowlist in desktop/src/JebSim/Data/StyleBible.swift; change
-// the two together. An unknown look is dropped (the newcomer is kept without one and the app picks its own), never a reason to
-// reject the reply.
-export const STORY_LOOKS: readonly string[] = [
-  'hand-work', 'hand-work-0', 'hand-work-1', 'hand-work-2', 'hand-work-3', 'hand-work-4', 'hand-work-5',
-  'opal', 'cow', 'revenuer', 'bear', 'turkey', 'groundhog', 'hen', 'pup',
-]
+// The kit vocabulary a newcomer's `kit` is checked against and the prompt prints (docs/design/story-engine.md section 2.14). It equals
+// StyleBible.kitVocabJSON in desktop/src/JebSim/Data/StyleBible.swift and STORY_KIT_VOCAB in the contract fixture, byte for byte
+// (test CP6); change the three together. It is a constant so the prompt stays a function of the ask file.
+export const STORY_KIT_VOCAB =
+  '{"air_forms":["beast","light"],"colours":["amber","copper","corn","denim","dirt","green","grey","pine","purple","red","stone","white","wood","yellow"],"features":["bell","chimney","door","porch","sign","smoke","steeple","wheel","window"],"forms":["beast","building","ground","light","object","person","water"],"max_features":4,"pulled_by":["object"],"rests":["air:high","air:low","air:mid","ground","on:<ref>"],"sizes":["l","m","s"],"slots":{"beast":{"ears":["floppy","round","upright"],"horns":["curved","long","short"],"shape":["bird","crawler","quadruped","small"],"tail":["bushy","long","short","tuft"]},"building":{"base":["round","square","tall","wide"],"material":["brick","cloth","metal","stone","wood"],"top":["canvas","domed","flat","gabled","pointed","thatched"]},"ground":{"base":["field","mound","path","patch"]},"light":{"base":["flame","glow","lamp","spark"]},"object":{"base":["round","square","tall","wide"],"material":["brick","cloth","metal","stone","wood"],"top":["canvas","domed","flat","gabled","pointed","thatched"]},"person":{"beard":["long","mustache","short"],"build":["broad","slim","stocky","tall"],"hair":["bald","braid","curly","long","short"],"hat":["bonnet","brim","cap","hood"],"held":["basket","bundle","lantern","staff","tool"],"lower":["overalls","skirt","trousers"],"skin":["brown","deep","pale","tan"]},"water":{"base":["pond","pool","spout","stream"]}}}'
 
 const ASK_ID_RE = /^a[0-9a-f]{12}$/
 const REF_RE = /^n[1-9]$/
@@ -43,7 +40,9 @@ const NONCE_RE = /^[0-9a-f]{8}$/
 const SAFE_WHY_RE = /^[a-z_]{1,16}$/
 
 const BEATS_MAX = 4
-const WHO_MAX = 2
+// A sanity cap only: the app puts no per-beat count on what a beat holds
+const CROWD_MAX = 99
+const CUE_MAX = 32
 const LINE_MAX = 140
 const SHORT_MAX = 48
 const SUMMARY_MAX = 80
@@ -95,6 +94,110 @@ export const askOf = (text: unknown, nowS: number): StoryAsk | undefined => {
   return { id, slot: slot as StoryAsk['slot'], at, ttl, cast: cast.slice(0, CAST_MAX), currents: currents.slice(0, LIST_MAX) }
 }
 
+// ---- the kit ----
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+type KitVocab = {
+  air_forms: string[]
+  colours: string[]
+  features: string[]
+  forms: string[]
+  max_features: number
+  pulled_by: string[]
+  rests: string[]
+  sizes: string[]
+  slots: Record<string, Record<string, string[]>>
+}
+const KIT_VOCAB = JSON.parse(STORY_KIT_VOCAB) as KitVocab
+const KIT_REF_RE = /^[a-z][a-z0-9]{0,15}$/
+
+type KitValue = string | string[] | { [key: string]: KitValue }
+
+// The canonical JSON of a kit value: sorted keys, no spaces (the same bytes as the app's Kit.json).
+const canonicalOf = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(canonicalOf).join(',')}]`
+    : isObject(value)
+      ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalOf(value[key])}`).join(',')}}`
+      : JSON.stringify(value)
+
+const restsOk = (rests: string) =>
+  rests === 'ground' || (rests.startsWith('air:') && KIT_VOCAB.rests.includes(rests)) || (rests.startsWith('on:') && KIT_REF_RE.test(rests.slice(3)))
+
+// A kit as the app admits it (rule 4a): every value in the vocabulary, only the slots the form takes, at most four features, a rest of
+// ground, air:<band> or on:<ref>, and `pulled_by` only on an object, one level deep, a beast on the ground. The result has `rests` written
+// out, and a rest in the air grounded for a form that may not. Anything else is undefined (the newcomer is kept without a kit).
+const kitOf = (raw: unknown, nested = false): Record<string, KitValue> | undefined => {
+  if (!isObject(raw)) {
+    return undefined
+  }
+  const { form, size, main, trim } = raw
+  if (typeof form !== 'string' || !KIT_VOCAB.forms.includes(form) || typeof size !== 'string' || !KIT_VOCAB.sizes.includes(size)) {
+    return undefined
+  }
+  if (typeof main !== 'string' || !KIT_VOCAB.colours.includes(main) || typeof trim !== 'string' || !KIT_VOCAB.colours.includes(trim)) {
+    return undefined
+  }
+  const slots = KIT_VOCAB.slots[form] ?? {}
+  const allowed = new Set(['form', 'size', 'main', 'trim', 'rests', ...Object.keys(slots)])
+  const hasFeatures = form === 'building' || form === 'object'
+  if (hasFeatures) {
+    allowed.add('features')
+  }
+  if (KIT_VOCAB.pulled_by.includes(form) && !nested) {
+    allowed.add('pulled_by')
+  }
+  if (!Object.keys(raw).every(key => allowed.has(key))) {
+    return undefined
+  }
+  const out: Record<string, KitValue> = { form, main, size, trim }
+  for (const [slot, values] of Object.entries(slots)) {
+    if (!Object.hasOwn(raw, slot)) {
+      continue
+    }
+    const value = raw[slot]
+    if (typeof value !== 'string' || !values.includes(value)) {
+      return undefined
+    }
+    out[slot] = value
+  }
+  if (Object.hasOwn(raw, 'features')) {
+    const list = raw.features
+    if (!Array.isArray(list) || list.length > KIT_VOCAB.max_features || !list.every(one => typeof one === 'string' && KIT_VOCAB.features.includes(one)) || new Set(list).size !== list.length) {
+      return undefined
+    }
+    out.features = list as string[]
+  }
+  let rests = 'ground'
+  if (Object.hasOwn(raw, 'rests')) {
+    if (typeof raw.rests !== 'string' || !restsOk(raw.rests)) {
+      return undefined
+    }
+    rests = raw.rests
+  }
+  if (rests.startsWith('air:') && !KIT_VOCAB.air_forms.includes(form)) {
+    rests = 'ground'
+  }
+  out.rests = rests
+  if (Object.hasOwn(raw, 'pulled_by')) {
+    const beast = kitOf(raw.pulled_by, true)
+    if (beast === undefined || beast.form !== 'beast' || beast.rests !== 'ground') {
+      return undefined
+    }
+    out.pulled_by = beast
+  }
+
+  return out
+}
+
+// The kit in canonical JSON text, or undefined when the app would not admit it.
+export const storyKitJson = (raw: unknown): string | undefined => {
+  const kit = kitOf(raw)
+
+  return kit === undefined ? undefined : canonicalOf(kit)
+}
+
 // ---- the prompt ----
 
 // Versioned sections: change the text only together with STORY_PROMPT_V.
@@ -106,7 +209,7 @@ export const storySystemPrompt = () =>
     'You are handed a story ask: the theme, the cast so far, the day\'s currents (moods of the day, a kind and a strength each), recent happenings and lines that must not be repeated. Turn it into one to four small beats, each a moment on the road or an arrival at the farm.',
     'The theme seeds the story and does not limit it. Be surprising: a turn the cast and the recent happenings have not had yet.',
     '## Continuity',
-    'Only the people, places and things in the cast exist already, and you may name them by their ids in a beat. Anyone new is a newcomer: you give it a kind, a trait and a look, never a name. Lines about a newcomer call it by its kind ("a tinker", "the peddler"), because the app names it later.',
+    'Only the people, places and things in the cast exist already, and you may name them by their ids in a beat. Anyone new is a newcomer: you give it a kind, a trait and, when you can, a kit that says how it looks, never a name. Lines about a newcomer call it by its kind ("a tinker", "the peddler"), because the app names it later.',
     'Past and present only: nothing in a beat has already happened in the future. Keep the open thread going, or close it, or start one. Do not repeat the do-not-repeat gists.',
     'Keep it wholesome and work appropriate. Homage only: a nod to a tale, a craft or a tune is welcome; no quoted text, no song lyrics, no real people. No profanity, politics, religion, drugs, violence or stereotypes.',
     'Every text is printable ASCII: straight quotes only, no emoji, none of @ # ` < > { } " or web addresses. The filter rejects some words even in harmless senses: hell, damn, devil, god, lord, heaven, pray, dead, death, die, kill, war, fight, shot, shoot, gun, knife, blood, vote, protest, beer, wine, liquor, drunk, booze.',
@@ -116,8 +219,8 @@ export const storySystemPrompt = () =>
 const SHAPE = [
   'Reply with ONLY one JSON object, no preface and no code fence, with exactly these keys:',
   '{"v":1,"id":<the ask id>,"summary":<one line for the story log, up to 80 characters>,',
-  '"beats":[{"cue":"road"|"arrive","kind":"meet"|"farewell"|"return"|"moment"|"thread"|"setpiece"|"teaser","line":<up to 140 characters>,"short":<a bubble line, up to 48 characters>,"who":[<up to 2 cast ids or newcomer refs>]}] (1 to 4 beats),',
-  '"newcomers":[{"ref":"n1".."n9","role":"figure"|"place"|"thing","kind":<a lowercase word or two, up to 16 characters>,"trait":<up to 48 characters>,"look":<optional>}],',
+  '"beats":[{"cue":<where the beat happens: "road", "arrive", or any short setting, up to 32 characters>,"kind":"meet"|"farewell"|"return"|"moment"|"thread"|"setpiece"|"teaser","line":<up to 140 characters>,"short":<a bubble line, up to 48 characters>,"who":[<the cast ids or newcomer refs the beat needs>],"place":<optional cast id or newcomer ref of a place the beat is set in>,"crowd":<optional count 0..99 of unnamed onlookers, for a setpiece>}] (1 to 4 beats),',
+  '"newcomers":[{"ref":"n1".."n9","role":"figure"|"place"|"thing","kind":<a lowercase word or two, up to 16 characters>,"trait":<up to 48 characters>,"kit":<optional kit object>}],',
   '"departs":[<cast ids that leave the story>],"thread":<the open thread as up to 48 characters, or null>,',
   '"interpretations":[{"current":<a current kind from the ask>,"gist":<up to 48 characters>}],',
   '"plants":[{"due_days":1..3,"kind":<a lowercase word>,"target":<optional cast id or newcomer ref>,"payload":<optional flat JSON object, at most 256 bytes>}],',
@@ -133,6 +236,9 @@ export const storyPromptOf = (askText: string, note: string): string => {
     '- The theme seeds the story and does not limit it. Safe for work. Homage only, no song lyrics. Surprise me.',
     '- Past and present only. Use only the cast ids from the ask in who, departs and plant targets, plus the refs of your own newcomers.',
     '- Names are never invented: a newcomer carries a ref and no name, and lines name it by its kind only.',
+    '- A newcomer may carry a kit, a JSON object drawn only from this vocabulary (a form, a size, a main and a trim colour, the parts that form takes, at most four features for a building or an object, "rests" as ground, air:<band> for a beast or a light, or on:<ref> to sit on another thing of the beat (a cast id or a newcomer ref of this reply; a chain such as lantern on crate on cart is fine), and "pulled_by" only on an object, holding a beast kit). A kit outside the vocabulary is dropped and the app picks one.',
+    `The kit vocabulary: ${STORY_KIT_VOCAB}`,
+    '- A setpiece may set a crowd count of unnamed onlookers.',
     SHAPE,
   ]
   if (note !== '') {
@@ -148,8 +254,8 @@ export const storyRetryNote = (why: string) =>
 
 // ---- the reply ----
 
-export type StoryBeat = { cue: (typeof CUES)[number]; kind: (typeof BEAT_KINDS)[number]; line: string; short: string; who: string[] }
-export type StoryNewcomer = { kind: string; look?: string; ref: string; role: (typeof ROLES)[number]; trait: string }
+export type StoryBeat = { cue: string; crowd?: number; kind: (typeof BEAT_KINDS)[number]; line: string; place?: string; short: string; who: string[] }
+export type StoryNewcomer = { kind: string; kit?: Record<string, unknown>; ref: string; role: (typeof ROLES)[number]; trait: string }
 export type StoryPlant = { due_days: number; kind: string; payload?: Record<string, string | number | boolean | null>; target?: string }
 export type StoryReply = {
   beats: StoryBeat[]
@@ -181,13 +287,11 @@ const isText = (value: unknown, min: number, max: number): value is string =>
 const hasOnly = (item: Record<string, unknown>, keys: readonly string[], required: readonly string[]) =>
   Object.keys(item).every(key => keys.includes(key)) && required.every(key => Object.hasOwn(item, key))
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
 const fail = (why: string): StoryChecked => ({ ok: false, why })
 
 // The reply as a value of the right shape, or the fixed word of the first check that failed. Strict and fail closed: exactly the
 // known keys, the ask's id, and every text held to `isText`. The reply that comes back is rebuilt field by field in sorted key
-// order, so nothing the model added is carried through. An unknown look is dropped from its newcomer.
+// order, so nothing the model added is carried through. An invalid kit is dropped from its newcomer.
 export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | 'cast' | 'currents'>): StoryChecked => {
   if (!isObject(parsed) || !hasOnly(parsed, ['beats', 'departs', 'id', 'interpretations', 'newcomers', 'plants', 'summary', 'thread', 'v', 'wants'], ['beats', 'departs', 'id', 'interpretations', 'newcomers', 'plants', 'summary', 'thread', 'v', 'wants'])) {
     return fail('shape')
@@ -211,7 +315,7 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
   const newcomers: StoryNewcomer[] = []
   const refs = new Set<string>()
   for (const raw of parsed.newcomers) {
-    if (!isObject(raw) || !hasOnly(raw, ['kind', 'look', 'ref', 'role', 'trait'], ['kind', 'ref', 'role', 'trait'])) {
+    if (!isObject(raw) || !hasOnly(raw, ['kind', 'kit', 'ref', 'role', 'trait'], ['kind', 'ref', 'role', 'trait'])) {
       return fail('newcomers')
     }
     if (typeof raw.ref !== 'string' || !REF_RE.test(raw.ref) || refs.has(raw.ref) || !ROLES.includes(raw.role as never)) {
@@ -220,12 +324,10 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
     if (typeof raw.kind !== 'string' || !KIND_RE.test(raw.kind) || !isText(raw.kind, 1, 16) || !isText(raw.trait, 1, SMALL_MAX)) {
       return fail('text')
     }
-    if (Object.hasOwn(raw, 'look') && typeof raw.look !== 'string') {
-      return fail('newcomers')
-    }
     refs.add(raw.ref)
-    const known = typeof raw.look === 'string' && STORY_LOOKS.includes(raw.look)
-    newcomers.push({ kind: raw.kind, ...(known ? { look: raw.look as string } : {}), ref: raw.ref, role: raw.role as StoryNewcomer['role'], trait: raw.trait })
+    const admitted = Object.hasOwn(raw, 'kit') ? kitOf(raw.kit) : undefined
+    const kit = admitted === undefined ? undefined : (JSON.parse(canonicalOf(admitted)) as Record<string, unknown>)
+    newcomers.push({ kind: raw.kind, ...(kit === undefined ? {} : { kit }), ref: raw.ref, role: raw.role as StoryNewcomer['role'], trait: raw.trait })
   }
   const isNamable = (value: unknown): value is string => typeof value === 'string' && (ask.cast.includes(value) || refs.has(value))
 
@@ -234,19 +336,33 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
   }
   const beats: StoryBeat[] = []
   for (const raw of parsed.beats) {
-    if (!isObject(raw) || !hasOnly(raw, ['cue', 'kind', 'line', 'short', 'who'], ['cue', 'kind', 'line', 'short', 'who'])) {
+    if (!isObject(raw) || !hasOnly(raw, ['cue', 'crowd', 'kind', 'line', 'place', 'short', 'who'], ['cue', 'kind', 'line', 'short', 'who'])) {
       return fail('beats')
     }
-    if (!CUES.includes(raw.cue as never) || !BEAT_KINDS.includes(raw.kind as never)) {
+    if (!isText(raw.cue, 1, CUE_MAX) || !BEAT_KINDS.includes(raw.kind as never)) {
       return fail('beats')
     }
     if (!isText(raw.line, 1, LINE_MAX) || !isText(raw.short, 1, SHORT_MAX)) {
       return fail('text')
     }
-    if (!Array.isArray(raw.who) || raw.who.length > WHO_MAX || !raw.who.every(isNamable)) {
+    if (!Array.isArray(raw.who) || !raw.who.every(isNamable) || new Set(raw.who).size !== raw.who.length) {
       return fail('who')
     }
-    beats.push({ cue: raw.cue as StoryBeat['cue'], kind: raw.kind as StoryBeat['kind'], line: raw.line, short: raw.short, who: raw.who as string[] })
+    if (Object.hasOwn(raw, 'place') && !isNamable(raw.place)) {
+      return fail('who')
+    }
+    if (Object.hasOwn(raw, 'crowd') && !(typeof raw.crowd === 'number' && Number.isInteger(raw.crowd) && raw.crowd >= 0 && raw.crowd <= CROWD_MAX)) {
+      return fail('beats')
+    }
+    beats.push({
+      cue: raw.cue,
+      ...(Object.hasOwn(raw, 'crowd') ? { crowd: raw.crowd as number } : {}),
+      kind: raw.kind as StoryBeat['kind'],
+      line: raw.line,
+      ...(Object.hasOwn(raw, 'place') ? { place: raw.place as string } : {}),
+      short: raw.short,
+      who: raw.who as string[],
+    })
   }
 
   if (!Array.isArray(parsed.departs) || parsed.departs.length > CAST_MAX || !parsed.departs.every(one => typeof one === 'string' && ask.cast.includes(one))) {

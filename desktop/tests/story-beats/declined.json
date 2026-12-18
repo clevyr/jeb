@@ -1,0 +1,11 @@
+{
+ "name": "story-declined",
+ "start": "2026-10-21 14:00:00",
+ "ops": [
+  {"op": "load", "file": "src/fixtures/story-declined.store.json", "tag": "load story-declined"},
+  {"op": "story", "file": "src/fixtures/story-declined.store.json"},
+  {"op": "wait", "s": 300, "beat": 60},
+  {"op": "wait", "s": 10},
+  {"op": "print", "tag": "road"}
+ ]
+}

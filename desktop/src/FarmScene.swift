@@ -155,6 +155,8 @@ final class FarmScene {
     private(set) var sessionCount = 0
     private(set) var placeKind = "home"
     private(set) var queueLength = 0
+    /// What the Stage's budget chose to draw of the story cast, in the measuring form (`p1/1 t0/0 c4/30 place=-`; "-" when none): Bench prints it.
+    var stageDebug = "-"
     private let month = Calendar.current.component(.month, from: nowDate())
     private(set) var updates = 0
 
@@ -430,7 +432,7 @@ final class FarmScene {
             actingStable = nil; actingToken = nil
         }
         homeActing = acting != nil
-        homestead.update(farm: farm, moment: m, home: homeClock)
+        homestead.update(farm: farm, moment: m, home: homeClock, cast: v.cast, slot: v.phase == .arrive ? .arrive : .stay)
         // His line is up for 8 s: look again when it goes.
         if v.line == nil, let r = acting, r.isTalking(now: now) { refresh(after: max(0.05, (r.saidAt + 8000 - now.timeIntervalSince1970 * 1000) / 1000)) }
     }
@@ -442,7 +444,7 @@ final class FarmScene {
         if v.goodbye || shown[token] == nil { r = goodbyeRecord(r) }
         let theme = snap.theme(forArea: r.area)
         paintLandNow(variant: landVariant, theme: theme) // the area may have been read since he arrived
-        camp.update(farm: farm, record: r, line: v.line, theme: theme)
+        camp.update(farm: farm, record: r, line: v.line, cast: v.cast, slot: v.phase == .arrive ? .arrive : .stay, theme: theme)
         if v.line == nil, r.isTalking(now: now) { refresh(after: max(0.05, (r.saidAt + 8000 - now.timeIntervalSince1970 * 1000) / 1000)) }
     }
 
@@ -456,7 +458,7 @@ final class FarmScene {
 
     private func updateRoad(_ v: StoryView, now: Date) {
         guard let road, let trip = v.trip else { return }
-        road.update(trip: trip, line: v.line, now: now, jebX: CampLayout(width: valley.farmWidth).jebX)
+        road.update(trip: trip, line: v.line, cast: v.cast, now: now, jebX: CampLayout(width: valley.farmWidth).jebX)
     }
 
     /// A clump of pines at a camp's left edge, in front of what drives in from there.

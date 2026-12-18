@@ -3,8 +3,9 @@
 //
 // `step` wraps `Cadence.decide` and says what the app does next (write an ask, plan the slot locally, wait). `apply` takes a parsed
 // reply and turns each part into a proposal that goes through the same checks as the local director's:
-//   - a newcomer (role, kind, trait, look, a reply-local ref; never a name) becomes a canon entity, named by the seeded generator.
-//     If no name can be drawn there is no entity, and every beat or plant that refers to the ref is dropped;
+//   - a newcomer (role, kind, trait, an optional kit, a reply-local ref; never a name) becomes a canon entity, named by the seeded
+//     generator. Its kit is admitted by the gate's rule 4a or derived from its id, kind and trait, so every entity has one. If no name
+//     can be drawn there is no entity, and every beat or plant that refers to the ref is dropped;
 //   - a beat's `who` holds cast ids or newcomer refs; each beat is a `BeatProposal` (origin haiku) and goes through `StoryGate`.
 //     Only what the gate admits is saved, and an entity in an admitted beat is seen;
 //   - a gist about a current (named by its kind) is kept for 14 days; a plant is due `due_days` days out, a day wide;
@@ -21,8 +22,9 @@ public struct DirectorNewcomer: Equatable {
     public let role: EntityRole
     public let kind: String
     public let trait: String
-    public let look: String
-    public init(ref: String, role: EntityRole, kind: String, trait: String, look: String) { self.ref = ref; self.role = role; self.kind = kind; self.trait = trait; self.look = look }
+    /// The kit the director proposed; nil when it gave none or the reader found it invalid (a kit is then derived).
+    public let kit: Kit?
+    public init(ref: String, role: EntityRole, kind: String, trait: String, kit: Kit? = nil) { self.ref = ref; self.role = role; self.kind = kind; self.trait = trait; self.kit = kit }
 }
 
 public struct DirectorBeat: Equatable {
@@ -32,7 +34,13 @@ public struct DirectorBeat: Equatable {
     public let short: String
     /// Cast entity ids or newcomer refs.
     public let who: [String]
-    public init(kind: BeatKind, cue: Cue, line: String, short: String, who: [String]) { self.kind = kind; self.cue = cue; self.line = line; self.short = short; self.who = who }
+    /// The place the beat is set in: a cast id or a newcomer ref of a place entity; nil for none.
+    public let place: String?
+    /// The crowd of unnamed onlookers; nil means the default (the setpiece crowd for a setpiece, none otherwise). Not limited here: the Stage draws what fits.
+    public let crowd: Int?
+    public init(kind: BeatKind, cue: Cue, line: String, short: String, who: [String], place: String? = nil, crowd: Int? = nil) {
+        self.kind = kind; self.cue = cue; self.line = line; self.short = short; self.who = who; self.place = place; self.crowd = crowd
+    }
 }
 
 public struct DirectorInterpretation: Equatable {
@@ -128,8 +136,7 @@ public enum Director {
         var refs: [String: String] = [:]
         for n in reply.newcomers where refs[n.ref] == nil {
             guard fits(n.kind, max: 16, slackHit: slackHit), fits(n.trait, max: 48, slackHit: slackHit) else { continue }
-            let look = StyleBible.looks.contains(n.look) ? n.look : "hand-work"
-            if let e = canon.create(role: n.role, kind: n.kind, trait: n.trait, look: look, origin: .director, now: now) {
+            if let e = canon.create(role: n.role, kind: n.kind, trait: n.trait, kit: n.kit, origin: .director, now: now) {
                 refs[n.ref] = e.id
                 out.created.append(e.id)
             }
@@ -138,6 +145,12 @@ public enum Director {
             if let mapped = refs[id] { return mapped }
             guard let e = canon.entity(id), e.state != .gone else { return nil }
             return e.id
+        }
+        // `on:<ref>` in a newcomer's kit may name any cast id or any newcomer ref of this reply (earlier or later): it becomes that entity's
+        // id (else it is grounded when drawn).
+        for n in reply.newcomers {
+            guard let mine = refs[n.ref], let k = n.kit, case .on(let r) = k.rests, let target = resolve(r) else { continue }
+            canon.relink(mine, from: r, to: target)
         }
 
         for id in reply.departs {
@@ -149,10 +162,14 @@ public enum Director {
         var proposals: [BeatProposal] = []
         for b in reply.beats {
             let ids = b.who.compactMap(resolve)
-            guard ids.count == b.who.count, ids.count <= 2, fits(b.line, max: 140, slackHit: slackHit), fits(b.short, max: 48, slackHit: slackHit) else { out.droppedBeats += 1; continue }
-            let figure = ids.lazy.compactMap { canon.entity($0) }.first { $0.role == .figure }
+            guard ids.count == b.who.count, fits(b.line, max: 140, slackHit: slackHit), fits(b.short, max: 48, slackHit: slackHit) else { out.droppedBeats += 1; continue }
+            // A place ref must be a live place entity; else the beat keeps no place (its text and cast stand).
+            let place = b.place.flatMap(resolve).flatMap { canon.entity($0) }.flatMap { $0.role == .place ? $0.id : nil }
+            let cast = ids + (place.map { [$0] } ?? []).filter { !ids.contains($0) }
+            let crowd = max(0, b.crowd ?? (b.kind == .setpiece ? StyleBible.setpieceCrowd : 0))
+            let kits = cast.compactMap { id in canon.entity(id).map { ProposalKit(entity: id, kit: canon.kit(of: $0)) } }
             proposals.append(BeatProposal(id: canon.newBeatID(), kind: b.kind, who: ids, cue: b.cue, at: now.addingTimeInterval(Double(proposals.count) * StoryLocal.beatSpacing),
-                                          duration: StoryLocal.beatSeconds, line: b.line, short: b.short, look: figure?.look, crowd: 0, origin: .haiku))
+                                          duration: StoryLocal.beatSeconds, line: b.line, short: b.short, crowd: crowd, origin: .haiku, place: place, kits: kits))
         }
         let entities = canon.entities()
         let booked = canon.beats(day: day).filter { $0.state == .planned }
@@ -163,7 +180,7 @@ public enum Director {
         out.rejected = result.rejected
         let admitted = Set(result.admitted)
         for p in proposals where admitted.contains(p.id) {
-            let beat = StoryBeat(id: p.id, day: day, at: p.at, duration: p.duration, kind: p.kind, who: p.who, cue: p.cue, line: p.line, short: p.short, author: .haiku)
+            let beat = StoryBeat(id: p.id, day: day, at: p.at, duration: p.duration, kind: p.kind, who: p.who, cue: p.cue, line: p.line, short: p.short, author: .haiku, crowd: p.crowd, place: p.place)
             guard canon.saveBeat(beat) else { continue }
             out.admitted.append(p.id)
             for id in p.who where ctx.leaving.contains(id) == false { canon.see(id, now: now) }

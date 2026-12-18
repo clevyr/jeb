@@ -1,0 +1,3 @@
+geometry place road roots 1 farm 0 camp 0 road 1
+stage cast p3/3 t2/2 c8/30 place=building
+step t=T start cast=1/1 tree=1/1 roots=1 farm=0 camp=0 road=1 sessions=1 place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 cast=p3t2c30@place line=A fiddler draws a crowd.

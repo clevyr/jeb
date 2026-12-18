@@ -43,7 +43,7 @@ final class Road {
     }
 
     /// Draws the road for `trip` as of `now`; its parts are built once a trip and again only when the line changes.
-    func update(trip: Trip, line: String?, now: Date, jebX: Int) {
+    func update(trip: Trip, line: String?, cast: StageCast? = nil, now: Date, jebX: Int) {
         let night = scene.isNight
         let rem = max(0, trip.end.timeIntervalSince(now)), p0 = max(0, min(1, 1 - rem / appSimConfig.roadSeconds))
         strip.part("fence", key: "\(night)") { [self] in
@@ -69,6 +69,8 @@ final class Road {
             guard let act = trip.wayside else { return [] }
             return [strip.standing(actSprite(act), x: mid + 34, bottom: FOOT, z: 9.5)]
         }
+        // The story beat's cast, to the right of where he pauses, facing him, walking.
+        strip.storyCast(cast, region: StageRegion(slot: .road, x0: mid + 36, x1: width - 10, faceLeft: true, walking: true), bottom: FOOT)
         strip.part("bubble", key: "\(line ?? "")|\(trip.id)") { [self] in
             line.map { strip.bubble($0, jebX: mid, dim: false) } ?? []
         }
