@@ -43,6 +43,15 @@ func runCadenceTests(_ check: (String, Bool) -> Void) {
     check("K4 a local row costs no try",Cadence.decide(input(t(15, 14, 5), asks: [AskRecord(slot: "am", at: t(15, 11), tries: 0, state: .local)])) == .ask("pm"))
     check("K4 two event asks are the most", Cadence.decide(input(t(15, 16, 0), asks: [AskRecord(slot: "am", at: t(15, 11), tries: 0, state: .local), AskRecord(slot: "pm", at: t(15, 14), tries: 0, state: .local),
           AskRecord(slot: "event", at: t(15, 12), tries: 1, state: .answered), AskRecord(slot: "event", at: t(15, 13), tries: 1, state: .answered)], triggers: [t(15, 15, 0)])) == .local("event"))
+    // K4b: the event cap counts asks sent, not local event rows. Creative off all morning: the am slot and two events went local
+    // (tries 0); Creative back on, an afternoon event is still asked, and the cap is reached only by two sent event asks.
+    let offMorning = [AskRecord(slot: "am", at: t(15, 11), tries: 0, state: .local), AskRecord(slot: "event", at: t(15, 9), tries: 0, state: .local),
+                      AskRecord(slot: "event", at: t(15, 10), tries: 0, state: .local)]
+    check("K4b two local event rows leave the event asks free", Cadence.decide(input(t(15, 12, 30), asks: offMorning, triggers: [t(15, 12, 15)])) == .ask("event"))
+    check("K4b with one event ask sent, a second is still asked", Cadence.decide(input(t(15, 15, 30), asks: offMorning + [AskRecord(slot: "event", at: t(15, 12, 30), tries: 1, state: .answered),
+          AskRecord(slot: "pm", at: t(15, 14), tries: 1, state: .answered)], triggers: [t(15, 15, 15)])) == .ask("event"))
+    check("K4b two event asks sent reach the cap, local rows or not", Cadence.decide(input(t(15, 16, 30), asks: offMorning + [AskRecord(slot: "event", at: t(15, 12, 30), tries: 1, state: .answered),
+          AskRecord(slot: "pm", at: t(15, 14), tries: 0, state: .local), AskRecord(slot: "event", at: t(15, 15, 30), tries: 1, state: .answered)], triggers: [t(15, 16, 15)])) == .local("event"))
 
     // K5: outside the hours, no ask; an event gets a local beat at once.
     let both = [AskRecord(slot: "am", at: t(15, 11), tries: 1, state: .answered), AskRecord(slot: "pm", at: t(15, 14), tries: 1, state: .answered)]

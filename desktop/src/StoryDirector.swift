@@ -65,8 +65,9 @@ final class StoryDirector {
             case .planLocal(let slot, let markID):
                 sim.planLocal(slot: slot)
                 let day = dateKey(of: now, calendar: calendar)
+                // A slot taken locally with no ask is a `local` row with 0 tries, events included: the cadence counts only sent event asks.
                 if let markID { try? world.withStory { try $0.setAskState(markID, "local") } }
-                else if slot != "event" { try? world.withStory { try $0.insertLocalAsk(day: day, slot: slot, at: now) } }
+                else { try? world.withStory { try $0.insertLocalAsk(day: day, slot: slot, at: now) } }
                 if slot == "event" { triggers.removeAll() }
             case .wait(let t):
                 next = t

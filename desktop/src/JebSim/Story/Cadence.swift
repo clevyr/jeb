@@ -5,7 +5,8 @@
 //
 // The working window is the setting's hours (default 8 to 17) on weekdays, stretched earlier to the day's first activity and later
 // to the last one seen so far. Slots fall at the window's start plus a third and plus two thirds of its span. An event ask (a
-// return, people together, a project shift) waits for 10 quiet minutes after the last trigger; at most 2 a day. Every ask counts
+// return, people together, a project shift) waits for 10 quiet minutes after the last trigger; at most 2 sent a day (an event taken
+// locally costs neither the cap nor a try). Every ask counts
 // against ASKS_PER_DAY, retries included, and a slot ask wins over an event ask for the budget. A written ask with no reply after
 // 15 minutes goes to the local director.
 //
@@ -98,7 +99,7 @@ public enum Cadence {
             if !canAsk { return .local("event") }
             let settled = last.addingTimeInterval(Limits.eventDebounce)
             if i.now < settled { return .wait(min(settled, wake.min() ?? settled)) }
-            let events = i.asks.filter { $0.slot == "event" }.count
+            let events = i.asks.filter { $0.slot == "event" && $0.tries > 0 }.count   // event asks sent; a local event row (tries 0) is not one
             return events < Limits.eventAsksMax && used + toCome.count < Limits.asksPerDay ? .ask("event") : .local("event")
         }
         wake = wake.filter { $0 > i.now }
