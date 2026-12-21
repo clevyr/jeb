@@ -331,6 +331,10 @@ final class StoryStore {
         try store.execute("INSERT OR REPLACE INTO story_meta(k, v) VALUES (?, ?)", [.text(key), .text(value)])
     }
 
+    func deleteMeta(_ key: String) throws {
+        try store.execute("DELETE FROM story_meta WHERE k = ?", [.text(key)])
+    }
+
     /// Saves the currents in one transaction: each one's columns and shares are written, a current left out is deleted unless an interpretation
     /// still refers to it (its gist outlives the current), the private links are rewritten (a link to an entity that is not stored is skipped)
     /// and the id counter goes into `story_meta`.

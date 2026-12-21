@@ -34,6 +34,10 @@ func runSpotlightTests(_ check: (String, Bool) -> Void) {
     let oddText = String(decoding: odd.bytes, as: UTF8.self)
     check("A1 strings are escaped (quote, backslash, tab, newline, control) and valid JSON", oddText.contains("\\\"quoted\\\" back\\\\slash\\ttab\\nline \\u0001ctl caf\u{e9}")
           && (try? JSONSerialization.jsonObject(with: odd.bytes)) != nil)
+    var stamped = contract
+    stamped.stamp = at.addingTimeInterval(-3 * 86_400)
+    let plain = Spotlight.build(contract).ask, withStamp = Spotlight.build(stamped).ask
+    check("A1b a stamp sets only `at`; the currents still fade at the sim time", withStamp.at == 1_779_740_800 && withStamp.currents == plain.currents && withStamp.day == plain.day)
     check("A1 keys are sorted and the bytes end with a newline", oddText.hasSuffix("\n") && oddText.hasPrefix("{\"at\":1780000000,\"cast\":[],\"currents\":[],\"day\":"))
 
     // Ranking: state (here and new, dormant, leaving), anchors, most recently seen, id. Gone is never listed.

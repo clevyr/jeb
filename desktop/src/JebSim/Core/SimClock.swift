@@ -48,6 +48,10 @@ public protocol SimClock: AnyObject {
     /// Wakes fired in the lane so far (measuring only: logStats prints the count per period). A stage lane counts each
     /// group of wakes fired together once; the sim lane counts each one-shot wake (recurring ones are not counted).
     func fired(in lane: SimLane) -> Int
+
+    /// Moves the sim's time forward by `seconds` (dev time skip, chunk 3.14; catch-up, 3.11): sim wakes now due fire in deadline order,
+    /// a recurring sim wake fires once for the missed span, stage lanes keep their own time. Zero or negative is ignored.
+    func skip(by seconds: TimeInterval)
 }
 
 public extension SimClock {
@@ -120,6 +124,13 @@ struct WakeBook {
         lanes[lane] = s
     }
 
+    /// Moves every deadline in a lane by `by` seconds (a time skip moves the sim lane's wall-clock deadlines earlier).
+    mutating func shiftLane(_ lane: SimLane, by s: TimeInterval) {
+        var st = lanes[lane] ?? LaneState()
+        st.shift += s
+        lanes[lane] = st
+    }
+
     mutating func resume(_ lane: SimLane, now: Date) {
         guard var s = lanes[lane], let p = s.pausedAt else { return }
         s.shift += now.timeIntervalSince(p)
@@ -155,7 +166,9 @@ struct WakeBook {
 }
 
 // sim-lint:system-clock-begin
-/// The wall clock, or a fixed moment (JEB_NOW, for a fixture render). One RunLoop timer (common mode) is armed for the
+/// The wall clock plus a skew (the dev time skip; 0 unless skipped), or a fixed moment (JEB_NOW, for a fixture render). The book keeps
+/// every lane in wall-clock time: a sim wake asked for at sim time `at` is booked at `at - skew`, and a skip moves the sim lane's booked
+/// deadlines earlier by the skip, so stage lanes and the run loop never see the skew. One RunLoop timer (common mode) is armed for the
 /// earliest due wake. Stage lanes and recurring wakes keep running on real time under a fixed clock (as the scene clock
 /// and the app tick did before); only a one-shot `sim` wake is dropped, as a fixed clock never schedules the story.
 public final class SystemSimClock: SimClock {
@@ -167,16 +180,22 @@ public final class SystemSimClock: SimClock {
     /// Wakes fired so far in the sim lane (measuring only: logStats prints the count per period).
     public var fired: Int { counts[.sim] ?? 0 }
 
-    public init(fixed: Date?) { self.fixed = fixed }
+    /// Seconds the sim runs ahead of the wall clock (dev time skip; only grows).
+    public private(set) var skew: TimeInterval
 
-    public var now: Date { fixed ?? Date() }
+    public init(fixed: Date?, skew: TimeInterval = 0) {
+        self.fixed = fixed
+        self.skew = max(0, skew)
+    }
+
+    public var now: Date { (fixed ?? Date()).addingTimeInterval(skew) }
     public var calendar: Calendar { Calendar.current }
     public func fired(in lane: SimLane) -> Int { counts[lane] ?? 0 }
 
     @discardableResult
     public func schedule(at: Date, lane: SimLane, key: String?, _ fire: @escaping () -> Void) -> SimToken {
         let isSim = !lane.isStage
-        let token = book.add(at: at, now: Date(), lane: lane, key: key, pad: isSim ? 0.05 : 0, minDelay: isSim ? 0.05 : 0.001,
+        let token = book.add(at: isSim ? at.addingTimeInterval(-skew) : at, now: Date(), lane: lane, key: key, pad: isSim ? 0.05 : 0, minDelay: isSim ? 0.05 : 0.001,
                              tolerance: isSim ? 0.05 : 0.03, fire)
         if fixed != nil && isSim { book.cancel(token) } else { rearm() }
         return token
@@ -201,6 +220,13 @@ public final class SystemSimClock: SimClock {
     public func cancel(lane: SimLane) { book.cancel(lane: lane); rearm() }
     public func pause(_ lane: SimLane) { book.pause(lane, now: Date()); rearm() }
     public func resume(_ lane: SimLane) { book.resume(lane, now: Date()); rearm() }
+
+    public func skip(by seconds: TimeInterval) {
+        guard seconds > 0 else { return }
+        skew += seconds
+        book.shiftLane(.sim, by: -seconds)
+        rearm()
+    }
 
     private func rearm() {
         guard let e = book.earliest else { timer?.invalidate(); timer = nil; armed = nil; return }
@@ -282,6 +308,12 @@ public final class ManualSimClock: SimClock {
         counts[e.wake.lane, default: 0] += 1
         e.wake.fire()
         return true
+    }
+
+    /// The manual clock's skip is an advance: every wake due by `now + seconds` fires in order.
+    public func skip(by seconds: TimeInterval) {
+        guard seconds > 0 else { return }
+        advance(to: now.addingTimeInterval(seconds))
     }
 
     /// Fires every wake due by `date`, in (time, order scheduled) order, then sets `now` to `date`.

@@ -1989,6 +1989,12 @@ do {
     }(), "true|true")
     let second = w.writeStoryAsk(slot: "event", now: fixedNow.addingTimeInterval(60))
     yes("A5 a second ask gets its own id and replaces the file", second != nil && second != id && (fm.contents(atPath: path).flatMap { String(data: $0, encoding: .utf8) } ?? "").contains(second ?? "?"))
+    // a dev time skip runs the sim ahead of the wall clock: the file's `at` is the wall stamp (the mod's clock), the day and the row sim time
+    let skipped = fixedNow.addingTimeInterval(3 * 86_400)
+    let third = w.writeStoryAsk(slot: "pm", now: skipped, stamp: fixedNow)
+    let thirdJSON = (fm.contents(atPath: path)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+    check("A5b a stamped ask carries the wall stamp as `at`, the sim day as `day`", "\(thirdJSON["at"] as? Int ?? 0)|\(thirdJSON["day"] as? String ?? "")", "1780000000|2026-05-31")
+    check("A5b its story_ask row keeps the sim time", rowsText(w.store, "SELECT made_at FROM story_ask WHERE id = '\(third ?? "nil")'"), "1780259200")
     w.close()
     // a read-only world writes no ask
     let home2 = freshHome()

@@ -242,6 +242,7 @@ func releaseSteps(_ args: [String], wrapped: Bool) -> (tag: String, base: String
     step("validate marketplace", ["claude", "plugin", "validate", "."], cwd: clone)
     step("test plugin", ["claude", "plugin", "test", "mod"], cwd: clone)
     step("release build", ["./build.sh"], cwd: srcDir, env: environ(["JEB_OUT": "JebDesktop.dev", "JEB_UNIVERSAL": "1"]))
+    step("dev code scan", ["sh", clone + "/dev/release/devscan.sh", srcDir + "/JebDesktop.dev"], cwd: clone)
     if args.contains("--parity") {
         if dryRun { say("  parity: skipped (dry run)") } else { gates() }
     }

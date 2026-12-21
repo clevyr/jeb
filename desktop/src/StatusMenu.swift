@@ -147,6 +147,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         slack.addItem(whitelist)
         features.addItem(submenu("Slack", slack))
         menu.addItem(submenu("Features", features))
+        #if JEB_DEV_BUILD
+        if devMark(env: env) != nil { menu.addItem(submenu("Dev", devMenu())) }
+        #endif
 
         menu.addItem(.separator())
         agent = updateAgent()
@@ -400,10 +403,73 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let result = world.newWorld()
         world.writeViewNow()
         switch result {
-        case .done(let epoch, let backup): log("menu: new world, epoch \(epoch), backup \(backup)")
+        case .done(let epoch, let backup):
+            log("menu: new world, epoch \(epoch), backup \(backup)")
+            #if JEB_DEV_BUILD
+            devResetSkew(world)
+            #endif
         case .notDone(let reason): log("menu: new world not started: \(reason)")
         }
     }
+
+    #if JEB_DEV_BUILD
+    private var inspector: StoryInspectorPanel?
+    private var simCompare: SimComparePanel?
+
+    /// The Dev submenu (dev builds only): the time skip (main.swift devTimeSkip) and how far the sim clock runs ahead.
+    private func devMenu() -> NSMenu {
+        let dev = NSMenu()
+        let skew = (simClock as? SystemSimClock)?.skew ?? 0
+        let line = NSMenuItem(title: String(format: "Clock +%.1fh", skew / 3600), action: nil, keyEquivalent: "")
+        line.isEnabled = false
+        dev.addItem(line)
+        for (title, tag) in [("Skip 1 Hour", "1h"), ("Skip 3 Hours", "3h"), ("Skip to Next Slot", "slot"), ("Skip to Next Morning", "morning")] {
+            let entry = action(title, #selector(devSkip(_:)))
+            entry.representedObject = tag
+            dev.addItem(entry)
+        }
+        dev.addItem(.separator())
+        dev.addItem(action("Story Inspector…", #selector(openInspector)))
+        dev.addItem(action("What Changed in the Sim…", #selector(openSimCompare)))
+        return dev
+    }
+
+    /// Opens the dev story inspector (StoryInspector.swift), kept for the menu's life.
+    @objc private func openInspector() {
+        if inspector == nil {
+            inspector = StoryInspectorPanel { spoilers in
+                storyDirector?.inspectorInput(spoilers: spoilers, skew: (simClock as? SystemSimClock)?.skew ?? 0, home: jebHome)
+            }
+        }
+        inspector?.show()
+    }
+
+    /// Opens the sim comparison (SimComparePanel.swift), kept for the menu's life. It plays its own sim and never touches the running one.
+    @objc private func openSimCompare() {
+        if simCompare == nil { simCompare = SimComparePanel(baseline: SimBaseline(home: jebHome)) }
+        simCompare?.show()
+    }
+
+    @objc private func devSkip(_ sender: NSMenuItem) {
+        guard gate.actionsAllowed else { return }
+        switch sender.representedObject as? String {
+        case "1h": devTimeSkip(.hours(1))
+        case "3h": devTimeSkip(.hours(3))
+        case "slot": devTimeSkip(.nextSlot)
+        case "morning": devTimeSkip(.nextMorning)
+        default: break
+        }
+    }
+
+    /// After New world in a dev build: the skew goes back to 0 with a restart, after the outage count (dated on the skewed clock) is
+    /// dropped, so nothing in the world is left dated ahead of the wall clock. New world already emptied story_ask.
+    private func devResetSkew(_ world: World) {
+        guard devMark(env: env) != nil, let clock = simClock as? SystemSimClock, clock.skew > 0 else { return }
+        try? world.withStory { s in try s.deleteMeta("outage_days"); try s.deleteMeta("outage_last") }
+        guard DevSkew.reset(home: jebHome) else { log("dev: the time skew could not be reset"); return }
+        app.startSuccessor(because: "dev: new world resets the time skew")
+    }
+    #endif
 
     @objc private func restart() {
         guard gate.actionsAllowed else { return }

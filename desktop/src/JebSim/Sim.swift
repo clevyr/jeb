@@ -156,6 +156,9 @@ public final class Sim {
     /// The currents as canonical bytes at the clock's now (see `Currents.dump`). For tests and the dev inspector.
     public func currentsDump() -> String { currents.dump(now: clock.now) }
 
+    /// The canon for the dev inspector; plants only with `spoilers` on.
+    public func inspect(spoilers: Bool) -> CanonInspection { canon.inspect(spoilers: spoilers) }
+
     /// Decide again now (the scenes ran while the story stood still, or a deadline is due); `storyChanged` fires if what it shows changed.
     public func tick() { story.tick() }
 

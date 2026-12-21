@@ -49,6 +49,8 @@ It starts the dev app, or, when one already runs, syncs the plugin and relaunche
 
 `dev/run start --alongside` leaves the installed Jeb running and its updates on (two desktops draw at once). `--no-build` skips the app build, and `--dry-run` prints the plan and does nothing. `dev/run stop --purge` also removes the dev state and the dev store file.
 
+`dev/run` builds with `JEB_DEV_BUILD=1`, which compiles in the dev-only code (`-D JEB_DEV_BUILD`, native builds only; `build.sh` refuses it with `JEB_UNIVERSAL`). Releases, `install-sandbox` and the test runners never set it, and `dev/release/devscan.sh` checks the release binary for it.
+
 Until `dev/run stop`, the installed Jeb has its updates paused and its app quit. A login brings the app back, but updates stay paused until `stop`; if you forget, `dev/run status` warns and `dev/run stop` puts it right (it resumes updates only when `dev/run` paused them).
 
 Dev state lives in `~/Library/Application Support/Jeb Dev` (`JEB_DEV_HOME`): the staged `plugin/`, `dev.pid`, `run.log`, and what the app and plugin write there. The dev plugin is named `jeb-dev`, so its store file is `~/.claude/plugins/store/jeb-dev_inline-*.json`, apart from the installed Jeb's `jeb_jeb-*.json`.
@@ -58,6 +60,50 @@ To see the real `jebctl install` (the styled progress output, the shell picker f
     dev/run install-sandbox [--no-build] [--keep] [install args...]
 
 It builds the app, the gate helpers and `jebctl` from the working tree, makes a bundle signed with a throwaway key, unpacks it into a throwaway `HOME` under `$TMPDIR`, and runs that bundle's `jebctl install --no-agents` in your terminal. No LaunchAgents are loaded, and shell config, the `jebctl` link and all state land under the throwaway `HOME`; nothing real is read or written. `--no-build` reuses the last `JebDesktop.dev`, `--keep` leaves the folder in place (it prints the path and a `jebctl doctor` command to poke at it), and other arguments such as `--plain` or `--verbose` pass through to `install`.
+
+To run the story pipeline headless (the app writes an ask, the mod answers it into its `story` ring, the app takes the ring and applies it to canon) and see what each side did:
+
+    dev/run pipeline [--days N] [--seed S] [--scenario NAME] [--model stub|real]
+    dev/run trace
+
+`--model stub` (the default) runs the pipeline driver alone, with a fake mod inside it, in a probe home (`$JEB_DEV_HOME/pipeline`, or `JEB_DEV_PIPELINE_HOME`) and a store inside that home. It makes no model call. Scenarios: `good`, `bad-good`, `bad-bad` (a decline), `no-budget` and `silence` (the deadline passes and the slot is planned locally); `--start EPOCH` fixes the sim clock's start.
+
+`--model real` makes real Haiku calls and runs only by hand: it refuses without a terminal or when `CI` is set. It stages the plugin as `jeb-sim@inline`, which is not the same as `plugins/sim`, the connector simulator also called jeb-sim. Its store is `~/.claude/plugins/store/jeb-sim_inline-f18474e5662f.json`, whose cap of 3 story calls a day lasts across runs. The run refuses when fewer than 2 calls are left today. It has the driver write an ask, then runs one `claude -p --model haiku --output-format json` session with every other Jeb plugin turned off (`jeb@jeb`, `jeb@inline`, `jeb-dev@inline`) and `JEB_DEV=1 JEB_STORY_HEADLESS=1`, so the mod answers the ask at session start. The driver then takes the ring. It prints the cost and tokens `claude -p` reported, then the trace. Whether those figures include the plugin's own model call is shown by the trace's `cost` event (the session's cost before and after the ask).
+
+`dev/run trace` shows three sources side by side, for the dev home and the probe home:
+- the app's `story` log lines from `run.log`;
+- the app's `dev-trace.db` (dev builds with `JEB_DEV=1` only; newest 5000 rows);
+- the mod's `devStoryTrace` key from the `jeb-dev@inline` and `jeb-sim@inline` stores (written only with `JEB_DEV=1`; at most 20 events, 8 KiB).
+
+An ask file whose id no mod trace event names is flagged `ask written, no mod seen`.
+
+### Dev tools
+
+A dev build (`dev/run`) adds a Dev submenu to the menu bar item. None of it is in a release binary.
+
+- Skip 1 Hour, Skip 3 Hours, Skip to Next Slot and Skip to Next Morning move the sim clock forward. The total is saved in `$JEB_DEV_HOME/dev/time-skew`, so a restart keeps the sim where it was; the skew only grows, and New world sets it back to 0.
+- Story Inspector opens a panel with the clock skew, the outage count, the size of `world.db`, today's slots and asks, the canon and the currents. Plants are hidden unless the Spoilers box is ticked (not saved). It refreshes every 2 seconds.
+- What Changed in the Sim plays 7 simulated days in the running build and lists what differs from the saved baseline. Relaunch with `dev/run` after an edit to compare the new code.
+
+To see what an edit does to the simulator without the app:
+
+    dev/run sim              # the first run saves a baseline; later runs show what changed since then
+    dev/run sim --save       # accept the current result as the new baseline
+    dev/run sim --full       # add the raw line diff
+
+It builds `jebsim` when its sources changed and plays 7 days with seed 1 (`--days`, `--seed` and `--creative` as in `jebsim play` below). Run it once before you edit, so there is a baseline to compare with. Each combination of settings and time zone has its own baseline in `$JEB_DEV_HOME/sim/`, shared with the Dev menu; `dev/run stop --purge` removes them. A difference in generated ids alone is not reported.
+
+To record a session for replay, launch the dev app with `JEB_RECORD=1` in the environment (for example `JEB_RECORD=1 dev/run start`). The recorder writes one JSON object per line to `$JEB_DEV_HOME/dev-record/<stamp>.jsonl`: what the sim was fed (store reads, signals, the minute, local plans, accepted replies and time skips), each with the sim time `t` in milliseconds. The folder is 0700 and each file 0600, and a recording stops at 4 MB. It runs only with `JEB_DEV=1`, never from an app bundle and never on the installed home. Recordings hold local text and stay on your Mac.
+
+`jebsim` runs the story sim from the command line. It is dev only and never shipped:
+
+    sh desktop/simtool/build.sh                          # builds desktop/simtool/jebsim (gitignored); JEB_OUT sets another path
+    desktop/simtool/jebsim day <script.json>             # a sim-day script, as the tests run it
+    desktop/simtool/jebsim day <recording.jsonl>         # a dev recording replayed on a manual clock
+    desktop/simtool/jebsim play --days N --seed S [--creative]   # a synthetic player and the local director
+    desktop/simtool/jebsim compare <before> <after>      # two saved play outputs; exit 0 no change, 1 changed, 2 not comparable
+
+Times print in the process's zone (`TZ`). A replay feeds the recorded events to a fresh sim with an empty canon; it does not replay farm ingests, director ticks or asks (plans and replies carry their effects). `play` starts on Monday 2026-12-14 with a fixed world seed; `--seed` drives only the player. A script's audit section needs the app and is not run.
 
 Never start a session with a plain `claude --plugin-dir mod`, and never point `JEB_STORE_PATH` at a real store: a plugin loaded that way is `jeb@inline`, which can be someone's real farm. `dev/run` refuses a dev home or store that is the installed Jeb's.
 
@@ -91,6 +137,8 @@ Each tool has its own suite, and each runs on its own:
     sh desktop/tests/check.sh       # the golden scenarios across the Swift tools
     sh art/tests/run.sh             # jebart
     sh creative/tests/run.sh        # the creative builder
+
+`check.sh --only <name>` runs one piece; the names are listed at the top of `desktop/tests/check.sh`. The dev tools have their own: `devskip`, `devtrace`, `devrecord`, `inspector`, `pipeline` and `simtool`.
 
 ## Commit messages and versions
 

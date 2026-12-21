@@ -143,8 +143,8 @@ public enum StoryLocal {
         for id in swept.sprouted {
             guard let p = plants.first(where: { $0.id == id }) else { continue }
             let target = entity(p.targetEntity).flatMap { $0.state == .gone ? nil : $0 }
-            var list = StoryLocalPool.sprout(kind: p.kind, named: target != nil)
-            if list.isEmpty { list = StoryLocalPool.sprout(kind: "mood", named: target != nil) }
+            var list = StoryLocalPool.sprout(kind: p.kind, role: target?.role)
+            if list.isEmpty { list = StoryLocalPool.sprout(kind: "mood", role: target?.role) }
             guard let l = line(list, target) else { continue }
             propose(.moment, who: target.map { [$0.id] } ?? [], l, see: target.map { $0.state == .leaving ? [] : [$0.id] } ?? [])
             if let t = target { touched.insert(t.id) }

@@ -20,7 +20,6 @@ final class StoryDirector {
     private var firstActivity: Date?
     private var lastActivity: Date?
     private var lastSignals: Date?
-    private var timer: Timer?
 
     init(world: World, sim: Sim, settings: UserDefaults) {
         self.world = world; self.sim = sim; self.settings = settings
@@ -35,7 +34,7 @@ final class StoryDirector {
     }
 
     /// A store read saw live records: that is the day's activity.
-    func noteActivity(live: [String: LiveRecord], now: Date = Date()) {
+    func noteActivity(live: [String: LiveRecord], now: Date = nowDate()) {
         guard !live.isEmpty else { return }
         let day = dateKey(of: now, calendar: calendar)
         if day != activityDay { activityDay = day; firstActivity = now }
@@ -44,14 +43,29 @@ final class StoryDirector {
 
     /// The `story` key changed: take the replies in. Returns how many entries were acted on.
     @discardableResult
-    func takeReplies(_ data: Data, now: Date = Date()) -> Int {
-        let n = world.takeStoryReplies(data, now: now, calendar: calendar, apply: { [sim] reply, hit in sim.applyReply(reply, slackHit: hit) })
+    func takeReplies(_ data: Data, now: Date = nowDate()) -> Int {
+        #if JEB_DEV_BUILD
+        let note: ((String) -> Void)? = { log($0) }
+        #else
+        let note: ((String) -> Void)? = nil
+        #endif
+        trace("ring", "{\"bytes\":\(data.count)}", at: now)
+        let n = world.takeStoryReplies(data, now: now, calendar: calendar, note: note, apply: { reply, hit in
+            #if JEB_DEV_BUILD
+            DevRecord.shared?.reply(reply, at: now)
+            #endif
+            let r = sim.applyReply(reply, slackHit: hit)
+            trace("apply", askID: reply.id, "{\"admitted\":\(r.admitted.count),\"rejected\":\(r.rejected.count),\"dropped\":\(r.droppedBeats),\"created\":\(r.created.count),\"departed\":\(r.departed.count),\"interpretations\":\(r.interpretations),\"plants\":\(r.plants)}", at: now)
+            return r
+        })
+        trace("take", "{\"acted\":\(n)}", at: now)
         if n > 0 { tick(now: now) }
         return n
     }
 
-    /// The minute tick, a story change or the wait's own time.
-    func tick(now: Date = Date()) {
+    /// The minute tick, a story change or the wait's own time. `localOnly` (a middle stop of a dev time skip) plans a due slot locally
+    /// instead of writing an ask, so a long skip never asks the model for slots it skips past; only the skip's last stop may ask.
+    func tick(now: Date = nowDate(), localOnly: Bool = false) {
         settleOutage(now: now)
         feedSignals(now: now)
         var next: Date?
@@ -59,22 +73,43 @@ final class StoryDirector {
             let actions = Director.step(input(now: now))
             guard let action = actions.first else { break }
             switch action {
+            case .writeAsk(let slot) where localOnly:
+                planLocal(slot: slot, markID: nil, now: now)
             case .writeAsk(let slot):
-                if world.writeStoryAsk(slot: slot, now: now) == nil { log("story: ask for \(slot) not written"); schedule(next, now: now); return }
+                guard let askID = world.writeStoryAsk(slot: slot, now: now, stamp: wallDate(now)) else {
+                    log("story: ask for \(slot) not written")
+                    trace("ask-failed", slot: slot, at: now)
+                    schedule(next, now: now); return
+                }
+                trace("ask", askID: askID, slot: slot, at: now)
+                #if JEB_DEV_BUILD
+                log("story: ask \(slot) written")
+                #endif
                 if slot == "event" { triggers.removeAll() }
             case .planLocal(let slot, let markID):
-                sim.planLocal(slot: slot)
-                let day = dateKey(of: now, calendar: calendar)
-                // A slot taken locally with no ask is a `local` row with 0 tries, events included: the cadence counts only sent event asks.
-                if let markID { try? world.withStory { try $0.setAskState(markID, "local") } }
-                else { try? world.withStory { try $0.insertLocalAsk(day: day, slot: slot, at: now) } }
-                if slot == "event" { triggers.removeAll() }
+                planLocal(slot: slot, markID: markID, now: now)
             case .wait(let t):
                 next = t
             }
             if case .wait = action { break }
         }
         schedule(next, now: now)
+    }
+
+    private func planLocal(slot: String, markID: String?, now: Date) {
+        #if JEB_DEV_BUILD
+        DevRecord.shared?.plan(slot: slot, at: now)
+        #endif
+        sim.planLocal(slot: slot)
+        #if JEB_DEV_BUILD
+        log("story: slot \(slot) planned locally")
+        #endif
+        trace("local", askID: markID, slot: slot, "{\"marked\":\(markID != nil)}", at: now)
+        let day = dateKey(of: now, calendar: calendar)
+        // A slot taken locally with no ask is a `local` row with 0 tries, events included: the cadence counts only sent event asks.
+        if let markID { try? world.withStory { try $0.setAskState(markID, "local") } }
+        else { try? world.withStory { try $0.insertLocalAsk(day: day, slot: slot, at: now) } }
+        if slot == "event" { triggers.removeAll() }
     }
 
     private func input(now: Date) -> CadenceInput {
@@ -88,12 +123,13 @@ final class StoryDirector {
                             asks: asks, triggers: triggers, creative: AppFlagsFile.load().creativeDrops)
     }
 
-    /// Wakes at the time the cadence asked for (the minute tick is the fallback).
+    /// Wakes at the time the cadence asked for (the minute tick is the fallback). A sim-lane wake, so a dev time skip brings it forward.
     private func schedule(_ at: Date?, now: Date) {
-        timer?.invalidate(); timer = nil
-        guard let at, at > now else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: max(1, at.timeIntervalSince(now)), repeats: false) { [weak self] _ in self?.tick() }
+        guard let at, at > now else { simClock.cancel(key: Self.wakeKey, lane: .sim); return }
+        simClock.schedule(at: max(at, now.addingTimeInterval(1)), lane: .sim, key: Self.wakeKey) { [weak self] in self?.tick() }
     }
+
+    private static let wakeKey = "story-director"
 
     /// Once an hour the connectors' anonymous counts (raw_day) go into the sim as signals.
     private func feedSignals(now: Date) {
@@ -101,7 +137,12 @@ final class StoryDirector {
         lastSignals = now
         let day = dateKey(of: now, calendar: calendar)
         let signals = world.withStory { StorySignals.connectorSignals($0, sinceDay: day, now: now) }
-        for s in signals { sim.ingest(.signal(s)) }
+        for s in signals {
+            #if JEB_DEV_BUILD
+            DevRecord.shared?.signal(s, at: now)
+            #endif
+            sim.ingest(.signal(s))
+        }
     }
 
     // MARK: Outage
@@ -135,5 +176,31 @@ final class StoryDirector {
             try s.setMeta("outage_days", String(state.days))
             if let last = state.lastDay { try s.setMeta("outage_last", last) }
         }
+        trace("outage", "{\"days\":\(state.days),\"flag\":\(state.flag)}", at: now)
+    }
+
+    #if JEB_DEV_BUILD
+    /// What the dev inspector shows now (StoryInspector.swift); plants only with `spoilers` on.
+    func inspectorInput(spoilers: Bool, skew: TimeInterval, home: String, now: Date = nowDate()) -> InspectorInput {
+        let day = dateKey(of: now, calendar: calendar)
+        let asks = world.withStory { $0.asks(day: day) }.map {
+            InspectorAsk(id: $0.id, slot: $0.slot, state: $0.state, tries: $0.tries, madeAt: Date(timeIntervalSince1970: Double($0.madeAt)))
+        }
+        let hours = storyHours(settings: settings, env: env)
+        let first = activityDay == day ? firstActivity : nil, last = activityDay == day ? lastActivity : nil
+        func size(_ path: String) -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0 }
+        let state = outage()
+        return InspectorInput(now: now, skew: skew, canon: sim.inspect(spoilers: spoilers), currents: sim.currentsDump(), asks: asks,
+                              outageDays: state.days, outageFlag: state.flag, dbBytes: size(home + "/world.db"), walBytes: size(home + "/world.db-wal"),
+                              todaySlots: Cadence.slots(on: now, calendar: calendar, hours: hours, first: first, last: last),
+                              nextSlot: TimeSkip.target(.nextSlot, now: now, calendar: calendar, hours: hours, first: first, last: last))
+    }
+    #endif
+
+    /// One row in the dev build's trace (DevTrace.swift); nothing in any other build.
+    private func trace(_ kind: String, askID: String? = nil, slot: String? = nil, _ json: @autoclosure () -> String = "{}", at: Date) {
+        #if JEB_DEV_BUILD
+        DevTrace.shared?.record(kind, askID: askID, slot: slot, json: json(), at: at)
+        #endif
     }
 }

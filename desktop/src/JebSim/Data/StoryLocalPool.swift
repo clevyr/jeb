@@ -126,25 +126,41 @@ public enum StoryLocalPool {
     /// The kinds a plant may take: tokens, `^[a-z][a-z_]{0,23}$`.
     public static let plantKinds = ["weather", "visitor", "gift", "mood"]
 
-    /// The templates for a plant that sprouted: with the plant's entity named, or without one.
-    public static func sprout(kind: String, named: Bool) -> [LocalLine] {
-        switch (kind, named) {
-        case ("weather", true): return [LocalLine("The weather turned fickle around {name}, and Jeb took notice.", "Weather turns at {name}."),
-                                        LocalLine("A breeze came up and {name} turned a face to it.", "{name} feels the breeze.")]
-        case ("weather", false): return [LocalLine("A change in the weather rolled over the ridge.", "Weather rolls in."),
-                                         LocalLine("Clouds gathered over the hills, then thought better of it.", "Clouds come and go.")]
-        case ("visitor", true): return [LocalLine("{name} came calling with news from down the holler.", "{name} brings news."),
-                                        LocalLine("{name} stopped by the gate with a story and a grin.", "{name} stops by.")]
-        case ("visitor", false): return [LocalLine("A peddler's cart rattled up the lane and rolled on.", "A cart rattles past."),
-                                         LocalLine("A stranger waved from the road and kept walkin'.", "A stranger waves.")]
-        case ("gift", true): return [LocalLine("{name} left a basket of apples on Jeb's porch.", "{name} leaves apples."),
-                                     LocalLine("{name} set a jar of honey by the door and slipped off.", "{name} leaves honey.")]
-        case ("gift", false): return [LocalLine("Somebody left a jar of preserves on the porch.", "A jar waits on the porch."),
-                                      LocalLine("A basket of eggs sat by the gate, no name on it.", "Eggs sit by the gate.")]
-        case ("mood", true): return [LocalLine("{name} was in fine spirits and it caught on all around.", "{name} is in good spirits."),
-                                     LocalLine("{name} whistled all day, light as a feather.", "{name} whistles along.")]
-        case ("mood", false): return [LocalLine("A quiet settled over the farm, easy and slow.", "The farm settles down."),
-                                      LocalLine("A cheerful sort of mood drifted over the farm.", "A cheerful mood drifts by.")]
+    /// The templates for a plant that sprouted: about its entity, by role, or about none.
+    public static func sprout(kind: String, role: EntityRole?) -> [LocalLine] {
+        switch (kind, role) {
+        case ("weather", .figure?): return [LocalLine("The weather turned fickle around {name}, and Jeb took notice.", "Weather turns at {name}."),
+                                            LocalLine("A breeze came up and {name} turned a face to it.", "{name} feels the breeze.")]
+        case ("weather", .place?): return [LocalLine("The weather turned fickle around {name}, and Jeb took notice.", "Weather turns at {name}."),
+                                           LocalLine("A breeze came up and swept on through {name}.", "A breeze at {name}.")]
+        case ("weather", .thing?): return [LocalLine("The weather turned fickle around {name}, and Jeb took notice.", "Weather turns at {name}."),
+                                           LocalLine("A breeze came up and rattled {name} a little.", "A breeze stirs {name}.")]
+        case ("weather", nil): return [LocalLine("A change in the weather rolled over the ridge.", "Weather rolls in."),
+                                       LocalLine("Clouds gathered over the hills, then thought better of it.", "Clouds come and go.")]
+        case ("visitor", .figure?): return [LocalLine("{name} came calling with news from down the holler.", "{name} brings news."),
+                                            LocalLine("{name} stopped by the gate with a story and a grin.", "{name} stops by.")]
+        case ("visitor", .place?): return [LocalLine("A stranger stopped at {name} and tipped a hat to Jeb.", "A stranger at {name}."),
+                                           LocalLine("Fresh tracks led up to {name} and off again.", "Tracks lead to {name}.")]
+        case ("visitor", .thing?): return [LocalLine("Company came up the lane to have a look at {name}.", "Company admires {name}."),
+                                           LocalLine("A stranger stopped by the gate to ask Jeb about {name}.", "Folks ask about {name}.")]
+        case ("visitor", nil): return [LocalLine("A peddler's cart rattled up the lane and rolled on.", "A cart rattles past."),
+                                       LocalLine("A stranger waved from the road and kept walkin'.", "A stranger waves.")]
+        case ("gift", .figure?): return [LocalLine("{name} left a basket of apples on Jeb's porch.", "{name} leaves apples."),
+                                         LocalLine("{name} set a jar of honey by the door and slipped off.", "{name} leaves honey.")]
+        case ("gift", .place?): return [LocalLine("Somebody left a basket of apples for Jeb at {name}.", "Apples left at {name}."),
+                                        LocalLine("Jeb found a jar of honey set out at {name}.", "Honey waits at {name}.")]
+        case ("gift", .thing?): return [LocalLine("Somebody left a basket of apples beside {name}.", "Apples beside {name}."),
+                                        LocalLine("Somebody tied a ribbon on {name} and slipped off.", "A ribbon on {name}.")]
+        case ("gift", nil): return [LocalLine("Somebody left a jar of preserves on the porch.", "A jar waits on the porch."),
+                                    LocalLine("A basket of eggs sat by the gate, no name on it.", "Eggs sit by the gate.")]
+        case ("mood", .figure?): return [LocalLine("{name} was in fine spirits and it caught on all around.", "{name} is in good spirits."),
+                                         LocalLine("{name} whistled all day, light as a feather.", "{name} whistles along.")]
+        case ("mood", .place?): return [LocalLine("A cheerful sort of mood hung over {name}.", "Good cheer at {name}."),
+                                        LocalLine("{name} was so peaceful that Jeb sat a spell.", "Jeb rests at {name}.")]
+        case ("mood", .thing?): return [LocalLine("The sight of {name} put the whole farm in fine spirits.", "{name} cheers the farm."),
+                                        LocalLine("Jeb whistled while he worked beside {name}.", "Jeb whistles by {name}.")]
+        case ("mood", nil): return [LocalLine("A quiet settled over the farm, easy and slow.", "The farm settles down."),
+                                    LocalLine("A cheerful sort of mood drifted over the farm.", "A cheerful mood drifts by.")]
         default: return []
         }
     }

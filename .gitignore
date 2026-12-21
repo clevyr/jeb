@@ -103,3 +103,6 @@ art/jebart-tests
 # The connector simulator (built by plugins/sim/build.sh; never bundled)
 plugins/sim/jeb-sim
 plugins/*/*.tmp
+
+# The dev story sim command line (desktop/simtool/build.sh); never shipped
+desktop/simtool/jebsim

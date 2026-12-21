@@ -292,5 +292,6 @@ runCadenceTests(check)
 runDirectorTests(check)
 runKitTests(check)
 runStageTests(check)
+runSkipTests(check)
 
 exit(failed ? 1 : 0)

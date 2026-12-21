@@ -16,28 +16,6 @@ private func stamp(_ d: Date, _ cal: Calendar, seconds: Bool = false) -> String 
     return String(format: seconds ? "%02d-%02d %02d:%02d:%02d" : "%02d-%02d %02d:%02d", c.month!, c.day!, c.hour!, c.minute!, c.second!)
 }
 
-/// The canon as text: entities, gists, plants (spoilers on), the beats of each day, then the currents.
-private func canonDump(_ store: InMemoryCanonStore, worldSeed: UInt64, cal: Calendar, days: [String], currents: String) -> String {
-    let canon = Canon(store: store, seed: worldSeed, theme: .appalachian, calendar: cal)
-    let inspection = canon.inspect(spoilers: true)
-    var out = "== entities\n"
-    for e in inspection.entities {
-        out += "\(e.id) \(e.role.rawValue) \(e.kind) '\(e.name)' \(e.state.rawValue) anchor=\(e.anchor ? 1 : 0) days=\(e.daysSeen) origin=\(e.origin.rawValue) look=\(e.look) seen=\(stamp(e.seenAt, cal)) trait=\(e.trait)\n"
-    }
-    out += "== gists\n"
-    for i in inspection.interpretations { out += "\(i.id) \(i.currentID) \(i.entityID ?? "-") \(i.author.rawValue) at=\(stamp(i.at, cal)) [\(i.gist)]\n" }
-    out += "== plants\n"
-    for p in inspection.plants { out += "\(p.id) \(p.author.rawValue) \(p.kind) \(p.state.rawValue) target=\(p.targetEntity ?? "-") due=\(stamp(p.dueFrom, cal))..\(stamp(p.dueTo, cal)) \(p.payload)\n" }
-    out += "== beats\n"
-    for d in days {
-        for b in store.loadBeats(day: d) {
-            out += "\(d) \(stamp(b.at, cal)) +\(Int(b.duration))s \(b.kind.rawValue) \(b.cue.text) who=\(b.who.joined(separator: ",")) \(b.state.rawValue) \(b.author.rawValue) | \(b.line) | \(b.short)\n"
-        }
-    }
-    out += "== currents\n" + currents
-    return out
-}
-
 private struct StoryRun {
     var dump: String
     var store: InMemoryCanonStore
@@ -108,7 +86,7 @@ private func storyRun(worldSeed: UInt64) -> StoryRun {
         }
         run(until: at(d, 15, 30), tokens: tokens)
     }
-    let dump = canonDump(store, worldSeed: worldSeed, cal: cal, days: days, currents: sim.currentsDump()) + tripDump
+    let dump = SimPlay.canonDump(store, worldSeed: worldSeed, cal: cal, days: days, currents: sim.currentsDump()) + tripDump
     return StoryRun(dump: dump, store: store, days: days, workDays: work, tripLines: trips)
 }
 
@@ -134,7 +112,7 @@ private func threeDays(catchUp: Bool, worldSeed: UInt64) -> String {
         }
         clock.advance(to: to)
     }
-    return canonDump(store, worldSeed: worldSeed, cal: cal, days: (0..<3).map { dateKey(of: at($0, 12), calendar: cal) }, currents: sim.currentsDump())
+    return SimPlay.canonDump(store, worldSeed: worldSeed, cal: cal, days: (0..<3).map { dateKey(of: at($0, 12), calendar: cal) }, currents: sim.currentsDump())
 }
 
 private final class StubBeats: StoryBeatSource {
@@ -222,10 +200,10 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
             }
         }
         for k in StoryLocalPool.plantKinds {
-            for named in [true, false] {
-                let list = StoryLocalPool.sprout(kind: k, named: named)
+            for role in EntityRole.allCases.map(Optional.some) + [nil] {
+                let list = StoryLocalPool.sprout(kind: k, role: role)
                 counts.append(list.count)
-                for t in list { gate(.moment, t.filled(name: longName, kind: "drover"), who: named ? [id] : [], leaving: false, label: "sprout \(k) \(named)") }
+                for t in list { gate(.moment, t.filled(name: longName, kind: "drover"), who: role != nil ? [id] : [], leaving: false, label: "sprout \(k) \(role?.rawValue ?? "none")") }
             }
         }
         for f in failures { print("  L4 fail: \(f)") }
@@ -334,6 +312,30 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
         let back = StoryLocal.plan(slot: "am", now: d4, currents: cur2, canon: c2, fit: Fit30())
         check("L8 an anchor unseen three days goes dormant, and a return beat brings it back to here",
               figure != nil && back.beats.contains { $0.kind == .return && $0.who == [figure!.id] } && c2.entity(figure!.id)?.state == .here)
+    }
+
+    // L10: a sprouted plant about a place or a thing never gets a line written for a person
+    do {
+        let t0 = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 11))!
+        let deeds = [" came calling", " stopped by", " turned a face", " left a", " set a jar", " was in fine spirits", " whistled"]
+        for (role, kind, trait) in [(EntityRole.place, "crossroads", "where the folks all pass through"), (.thing, "lantern", "burns low and steady")] {
+            var moments = 0
+            var wrong: [String] = []
+            for plantKind in StoryLocalPool.plantKinds {
+                for seed in UInt64(1)...8 {
+                    let canon = Canon(store: InMemoryCanonStore(seed: seed), seed: seed, theme: .appalachian, calendar: cal)
+                    guard let e = canon.create(role: role, kind: kind, trait: trait, kit: nil, origin: .local, now: t0) else { continue }
+                    _ = canon.plant(author: .local, kind: plantKind, target: e.id, payload: "{}", dueFrom: t0.addingTimeInterval(86_400), dueTo: t0.addingTimeInterval(2 * 86_400), now: t0)
+                    let plan = StoryLocal.plan(slot: "am", now: t0.addingTimeInterval(2 * 86_400), currents: Currents(seed: seed), canon: canon, fit: Fit30())
+                    for b in plan.beats where b.kind == .moment && b.who == [e.id] {
+                        moments += 1
+                        if deeds.contains(where: { b.line.contains(e.name + $0) }) { wrong.append(b.line) }
+                    }
+                }
+            }
+            for w in Set(wrong).sorted().prefix(4) { print("  L10 \(role.rawValue): \(w)") }
+            check("L10 a sprout about a \(role.rawValue) gives a moment each time, never one written for a person", moments == StoryLocalPool.plantKinds.count * 8 && wrong.isEmpty)
+        }
     }
 
     // TS1: a trip takes a due beat for its road and its arrival; with none due the filler runs unchanged

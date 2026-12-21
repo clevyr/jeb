@@ -112,8 +112,9 @@ public enum Director {
         switch Cadence.decide(input) {
         case .ask(let slot): return [.writeAsk(slot)]
         case .local(let slot):
+            let declined = input.asks.filter { $0.state == .declined && $0.slot == slot }.sorted { $0.at < $1.at }
             let late = input.asks.filter { $0.state == .written && $0.slot == slot && $0.at.addingTimeInterval(Limits.replyDeadline) <= input.now }.sorted { $0.at < $1.at }
-            return [.planLocal(slot: slot, markAskID: late.first?.id)]
+            return [.planLocal(slot: slot, markAskID: (declined.first ?? late.first)?.id)]
         case .wait(let t): return [.wait(t)]
         case .none: return []
         }

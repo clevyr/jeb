@@ -53,7 +53,14 @@ import QuartzCore
 import JebSim
 
 let env = ProcessInfo.processInfo.environment
-simClock = SystemSimClock(fixed: appConfig.fixedNow) // the sim's time and wakes (SimClock.swift); JEB_SIMDAY swaps in a manual one
+simClock = SystemSimClock(fixed: appConfig.fixedNow, skew: devStartSkew()) // the sim's time and wakes (SimClock.swift); JEB_SIMDAY swaps in a manual one
+/// The dev time skip's saved skew (DevTimeSkip.swift): a dev build (JEB_DEV=1, on the wall clock) starts the sim where the last skip left it.
+func devStartSkew() -> TimeInterval {
+    #if JEB_DEV_BUILD
+    if devMark(env: env) != nil, appConfig.fixedNow == nil { return DevSkew.load(home: jebHome) }
+    #endif
+    return 0
+}
 let noPause = env["JEB_NO_PAUSE"] == "1"
 // The mod: JEB_MOD, else the bundle's own JebMod (tools/bundle.sh writes it, so a hand-over started
 // without launchd's environment finds it too), else mod/ beside desktop/ for a build in desktop/src.
@@ -297,7 +304,7 @@ final class App {
 
     /// The tokens of the live Claude Code sessions right now: only their sealed Slack records are opened.
     var liveSlackTokens: Set<String> {
-        let now = Date()
+        let now = nowDate()   // the records are moved by a dev skew, so the sim's now
         return Set(source.live.filter { $0.value.isCurrent(now: now) }.map { $0.key })
     }
 
@@ -391,6 +398,9 @@ final class App {
                 windows.forEach { $0.replaceScene(art: art) }
                 broadcast?.replaceScene(art: art)
             } else {
+                #if JEB_DEV_BUILD
+                DevRecord.shared?.minute()
+                #endif
                 sim.ingest(.minute) // the clock's own decisions (night, a record gone stale)
                 windows.forEach { $0.scene.minute() }
                 broadcast?.scene.minute()
@@ -414,6 +424,21 @@ final class App {
     /// The `story` ring as the last store read saw it (nil when there is none, or it was over its cap).
     var storySlice: Data? { source.slices.story }
 
+    #if JEB_DEV_BUILD
+    /// The dev recorder's first lines: the store as the last read saw it (the sim was fed it before the recorder started).
+    func devRecordStore() {
+        DevRecord.shared?.areas(source.slices.areas)
+        DevRecord.shared?.live(source.slices.live, shift: source.liveShift)
+    }
+    #endif
+
+    /// Moves every live record later by `seconds` (the dev time skip's skew; 0 otherwise) and re-reads the store.
+    func setLiveShift(_ seconds: TimeInterval) {
+        guard source.liveShift != seconds else { return }
+        source.liveShift = seconds
+        storeChanged(by: "skew")
+    }
+
     /// The store changed (or may have): what the scenes draw from it, re-read and applied.
     private func storeChanged(by how: String) {
         // Paused because nothing can be seen (covered, asleep, locked, or by hand): the store
@@ -425,9 +450,17 @@ final class App {
         if changed.live { onActivity?(source.live) }
         if source.storyChanged, let ring = source.slices.story { onStory?(ring) }
         guard changed.farm || changed.live || changed.areas else { return }
-        if changed.areas { sim.ingest(.areas(source.areas)) }
+        if changed.areas {
+            #if JEB_DEV_BUILD
+            DevRecord.shared?.areas(source.slices.areas)
+            #endif
+            sim.ingest(.areas(source.areas))
+        }
         if changed.farm { sim.ingest(.farm(source.farm)) }
         if changed.live { slackController?.sessionsChanged() }   // a Claude Code session came or went: "Load Slack names" may ask for a load
+        #if JEB_DEV_BUILD
+        DevRecord.shared?.live(source.slices.live, shift: source.liveShift)
+        #endif
         sim.ingest(.live(source.live))
         // The windows on the Spaces showing now get it at once; the others (each Space has its
         // own window and scene) catch up within a few seconds, or as soon as their Space shows.
@@ -541,7 +574,7 @@ final class App {
     var slackWhitelist: SlackWhitelistController {
         if let c = slackController { return c }
         let controller = SlackWhitelistController(art: { [unowned self] in self.art }, world: { world }, live: { [unowned self] in
-            let now = Date()
+            let now = nowDate()   // the records are moved by a dev skew, so the sim's now
             return Set(self.source.live.filter { $0.value.isCurrent(now: now) }.map { $0.key })
         })
         controller.onChange = { [weak self] in self?.onSlackWhitelistChange?() }
@@ -836,6 +869,9 @@ if let seconds = env["JEB_BENCH"].flatMap(Double.init) { // measuring only: no w
     runBench(seconds: seconds, art: art, farm: source.farm, live: source.live, areas: source.areas)
 }
 startedByLaunchd()
+#if JEB_DEV_BUILD
+FileHandle.standardError.write(Data("JebDesktop: \(DevBuild.marker)\n".utf8))
+#endif
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let desktop = App(artSource: artSource, art: art)
@@ -883,14 +919,14 @@ final class NoJobs: JobRunner {
 /// on main. A world that is not writable (too new, busy, cannot open, ...) leaves the connectors as they were: no facts, no queue.
 func startWorld() {
     guard env["JEB_BENCH"] == nil else { return }
-    let opened = World(home: jebHome, log: { log("world: \($0)") })
+    let opened = World(home: jebHome, now: { simClock.now }, log: { log("world: \($0)") })
     // the hook runs on the store queue, which is busy for the whole migration: never main.sync from it
     opened.onMigrating = { running, _, _ in DispatchQueue.main.async { desktop.migrating = running } }
     pendingWorld = opened
     DispatchQueue.global(qos: .utility).async {
         opened.open()
         let writable = opened.store.isWritable
-        if writable { opened.thin(now: Date()) }
+        if writable { opened.thin(now: nowDate()) }
         DispatchQueue.main.async {
             world = opened
             if writable {
@@ -918,7 +954,16 @@ func startWorld() {
             log("world: job queue started\(host == nil ? " (no plugins; backup only)" : "")")
             // the story driver: asks, replies, the local director's slots, the hourly signals and the outage count
             if let seed = opened.withStory({ $0.meta("world_seed") }).flatMap({ UInt64($0) }) {
+                #if JEB_DEV_BUILD
+                desktop.sim.attachCanon(DevCanonLog(inner: opened.canonStore, log: { log($0) }), seed: seed)
+                #else
                 desktop.sim.attachCanon(opened.canonStore, seed: seed)
+                #endif
+                #if JEB_DEV_BUILD
+                DevTrace.shared = DevTrace(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 only, never the installed home
+                DevRecord.shared = DevRecord(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 and JEB_RECORD=1 only, never the installed home
+                desktop.devRecordStore()
+                #endif
                 let driver = StoryDirector(world: opened, sim: desktop.sim, settings: settings)
                 storyDirector = driver
                 desktop.onActivity = { driver.noteActivity(live: $0) }
@@ -930,19 +975,43 @@ func startWorld() {
                 log("story: driver started")
             }
             // thinning, daily: the minute tick checks, the work runs off the main thread
-            var lastThin = Date()
+            var lastThin = nowDate()
             let previous = desktop.onMinute
             desktop.onMinute = {
                 previous?()
                 opened.tickView()
-                guard Date().timeIntervalSince(lastThin) >= 86_400 else { return }
-                lastThin = Date()
-                DispatchQueue.global(qos: .utility).async { opened.thin(now: Date()) }
+                let now = nowDate()
+                guard now.timeIntervalSince(lastThin) >= 86_400 else { return }
+                lastThin = now
+                DispatchQueue.global(qos: .utility).async { opened.thin(now: now) }
             }
         }
     }
 }
 desktop.onAlone = { startWorld() }
+desktop.setLiveShift((simClock as? SystemSimClock)?.skew ?? 0)
+
+#if JEB_DEV_BUILD
+/// The Dev menu's time skip (chunk 3.14): moves the sim clock to the target stop by stop (every ask slot and midnight on the way, then the
+/// target) and ticks the story driver at each, so the day changes and slots are seen in order. A middle stop plans its slot locally; only
+/// the last may write a real ask. The new skew is saved (DevSkew) and the live records are moved by it.
+func devTimeSkip(_ kind: TimeSkipKind) {
+    guard devMark(env: env) != nil, let clock = simClock as? SystemSimClock, appConfig.fixedNow == nil else {
+        log("dev: time skip needs a dev build on the wall clock"); return
+    }
+    let hours = storyHours(settings: settings, env: env)
+    let target = TimeSkip.target(kind, now: clock.now, calendar: .current, hours: hours)
+    let stops = TimeSkip.stops(from: clock.now, to: target, calendar: .current, hours: hours)
+    for (i, stop) in stops.enumerated() {
+        DevRecord.shared?.skip(by: stop.timeIntervalSince(clock.now))
+        clock.skip(by: stop.timeIntervalSince(clock.now))
+        storyDirector?.tick(now: stop, localOnly: i < stops.count - 1)
+    }
+    if !DevSkew.save(home: jebHome, clock.skew) { log("dev: the time skew could not be saved") }
+    desktop.setLiveShift(clock.skew)
+    log("dev: time skip \(kind) to \(target) in \(stops.count) stops; clock +\(String(format: "%.1f", clock.skew / 3600))h")
+}
+#endif
 desktop.start()
 if env["JEB_PROBE"] == "1" { desktop.startProbe() }
 let statusMenu = StatusMenu(app: desktop)

@@ -1,0 +1,51 @@
+// D4: the dev story inspector's model (desktop/src/StoryInspector.swift, compiled with -D JEB_DEV_BUILD by run-inspector-test.sh)
+// defaults to spoilers off and hides the plants; Sim.inspect passes the spoilers choice to the canon.
+import Foundation
+import JebSim
+
+var failed = 0
+func check(_ name: String, _ ok: Bool) { print("\(ok ? "PASS" : "FAIL")  \(name)"); if !ok { failed += 1 } }
+struct Fit: TextFit { func lines(_ s: String) -> [String] { [s] } }
+
+var cal = Calendar(identifier: .gregorian)
+cal.timeZone = TimeZone(identifier: "America/Chicago")!
+let t0 = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 14, minute: 5))!
+let entity = CanonEntity(id: "e00000000000a", role: .figure, name: "Hollis", kind: "fiddler", trait: "hums", look: "{}",
+                         state: .here, anchor: true, daysSeen: 2, madeAt: t0.addingTimeInterval(-86_400), seenAt: t0)
+let gist = Interpretation(id: "i00000000000b", currentID: "c-build", entityID: entity.id, gist: "the build runs long", author: .haiku,
+                          at: t0, expiresAt: t0.addingTimeInterval(14 * 86_400))
+let plant = Plant(id: "p00000000000c", author: .haiku, madeAt: t0, dueFrom: t0.addingTimeInterval(86_400), dueTo: t0.addingTimeInterval(2 * 86_400),
+                  kind: "secret_cellar", targetEntity: entity.id, payload: "{\"hint\":\"under the barn\"}")
+let am = t0.addingTimeInterval(-3 * 3600), pm = t0.addingTimeInterval(1800)
+let input = InspectorInput(now: t0, skew: 3 * 3600,
+                           canon: CanonInspection(entities: [entity], interpretations: [gist], plants: [plant]),
+                           currents: "c-build 0.500\nc-chat 0.250",
+                           asks: [InspectorAsk(id: "a00000000000d", slot: "am", state: "written", tries: 1, madeAt: am)],
+                           outageDays: 1, outageFlag: false, dbBytes: 122_880, walBytes: 4_096,
+                           todaySlots: [("am", am), ("pm", pm)], nextSlot: pm)
+
+let model = StoryInspectorModel(input: input)
+check("D4 the model starts with spoilers off", model.spoilers == false)
+let off = model.lines(calendar: cal).joined(separator: "\n")
+check("D4 spoilers off: no plant id, kind, target or payload is shown",
+      !off.contains(plant.id) && !off.contains("secret_cellar") && !off.contains("under the barn"))
+check("D4 spoilers off: the plants line says they are hidden", off.contains("plants: hidden (spoilers off)"))
+check("D4 the entity, gist, ask, outage, sizes, clock and slots are shown",
+      off.contains("Hollis") && off.contains("the build runs long") && off.contains("a00000000000d") && off.contains("outage 1 day")
+      && off.contains("122880") && off.contains("4096") && off.contains("+3.0h") && off.contains("next slot 2026-12-21 14:35")
+      && off.contains("c-build 0.500"))
+var on = model
+on.spoilers = true
+let shown = on.lines(calendar: cal).joined(separator: "\n")
+check("D4 spoilers on: the plant is listed", shown.contains(plant.id) && shown.contains("secret_cellar") && shown.contains("under the barn"))
+check("D4 an input with no plants and spoilers on says none", !StoryInspectorModel(input: InspectorInput(now: t0, skew: 0,
+      canon: CanonInspection(entities: [], interpretations: [], plants: []), currents: "", asks: [], outageDays: 0, outageFlag: false,
+      dbBytes: 0, walBytes: 0, todaySlots: [], nextSlot: nil), spoilers: true).lines(calendar: cal).filter { $0 == "plants: none" }.isEmpty)
+
+let store = InMemoryCanonStore()
+store.saveEntity(entity)
+store.savePlant(plant)
+let sim = Sim(clock: ManualSimClock(now: t0, calendar: cal), config: SimConfig(), stateStore: InMemoryStoryStateStore(), textFit: Fit(), canonStore: store)
+check("D4 Sim.inspect with spoilers off lists no plants", sim.inspect(spoilers: false).plants.isEmpty && sim.inspect(spoilers: false).entities == [entity])
+check("D4 Sim.inspect with spoilers on lists the plant", sim.inspect(spoilers: true).plants == [plant])
+exit(failed == 0 ? 0 : 1)

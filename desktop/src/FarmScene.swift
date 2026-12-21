@@ -30,6 +30,9 @@ let applyLog = env["JEB_APPLY_LOG"] == "1"
 /// The sim clock's now; JEB_NOW (AppConfig.fixedNow) fixes it in the system clock (SimClock.swift).
 func nowDate() -> Date { simClock.now }
 
+/// The wall time of sim time `simNow`: the dev time skip's skew taken off (0 outside a skipped dev run).
+func wallDate(_ simNow: Date) -> Date { simNow.addingTimeInterval(-((simClock as? SystemSimClock)?.skew ?? 0)) }
+
 /// Where a scene pulls the sim's snapshot from, given the night flag it was drawn with.
 typealias SnapshotProvider = (_ isNight: Bool) -> SimSnapshot
 

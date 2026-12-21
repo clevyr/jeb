@@ -49,7 +49,7 @@ cp "$here/jebsim-test.swift" "$tmp/main.swift"
 # S2 compiles the app's story state file alongside the test (it must not reference app globals). S1 runs the sim-day scripts
 # against the golden (JEBSIM_REPO), under the golden's own time zone and locale.
 mkdir -p "$tmp/work"
-if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" "$here/jebsim-currents-test.swift" "$here/jebsim-gate-test.swift" "$here/jebsim-canon-test.swift" "$here/jebsim-local-test.swift" "$here/jebsim-spotlight-test.swift" "$here/jebsim-cadence-test.swift" "$here/jebsim-director-test.swift" "$here/jebsim-kit-test.swift" "$here/jebsim-stage-test.swift" "$root/desktop/src/StoryStateFile.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
+if swiftc -warnings-as-errors -target "$(uname -m)-apple-macos15" -I "$JEBSIM_MODDIR" -L "$JEBSIM_MODDIR" -lJebSim "$tmp/main.swift" "$here/jebsim-currents-test.swift" "$here/jebsim-gate-test.swift" "$here/jebsim-canon-test.swift" "$here/jebsim-local-test.swift" "$here/jebsim-spotlight-test.swift" "$here/jebsim-cadence-test.swift" "$here/jebsim-director-test.swift" "$here/jebsim-kit-test.swift" "$here/jebsim-stage-test.swift" "$here/jebsim-skip-test.swift" "$root/desktop/src/StoryStateFile.swift" -o "$tmp/jebsim-test" > "$tmp/swiftc.txt" 2>&1; then
   env TZ=America/Chicago LC_ALL=C LANG=C JEBSIM_UPDATE_STORY="$update" JEBSIM_UPDATE_KIT="$update" JEBSIM_REPO="$root" JEBSIM_TMP="$tmp/work" "$tmp/jebsim-test" > "$tmp/out.txt" || rc=1
   cat "$tmp/out.txt"
   ! grep -q "^FAIL" "$tmp/out.txt" || rc=1

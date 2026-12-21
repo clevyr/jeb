@@ -1,6 +1,6 @@
 # Story engine and simulation split: design (draft)
 
-Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.9 are built; 3.10 onward is a proposal until it lands.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.10b and 3.14 are built; the rest is a proposal until it lands. The World Studio design document (PR 6) comes next, ahead of 3.11.
 
 Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
@@ -96,7 +96,7 @@ There is no cap on beats per day. Pacing comes from the on-stage density constan
 - Names come from a seeded name generator in JebSim (`JebSim/Story/Naming.swift`, new), with theme tables (Appalachian first). Every entity name, whichever director proposed the entity, is drawn from it; directors propose role, kind, trait and an optional kit (and, from 3.17, an optional sprite), never a name. A draw is deterministic per world seed, theme, role and entity id, and is never regenerated.
 - Sanitizers run on both sides. A Swift `StoryText` carries the banned-word list in byte parity with the TypeScript side, checked against a shared contract fixture.
 - A generated name that equals a stored Slack display name (ignoring case), or a live entity's name, is skipped and the next draw is taken. This is a backstop; the generator never sees Slack names as input.
-- The reply parser is strict and fails closed. An invalid kit or sprite is dropped (the entity gets a derived kit) rather than rejecting the whole reply.
+- The reply parser is strict and fails closed. An invalid kit or sprite is dropped (the entity gets a derived kit) rather than rejecting the whole reply. So is an interpretation whose gist passes every word check but runs over 48 characters (canon would not keep it). A text field that fails fails with its own reason word (`summary`, `line`, `gist`, ...), and the retry note states that field's fixed rule.
 
 ### 2.11 Surprise and spoilers
 
@@ -229,7 +229,7 @@ Settled decisions, each with its reason.
 - The ask is a private file with no name or key fields, and the mod prompt is a function of the ask file only. Reason: privacy by construction.
 - Banned words are checked on both sides with a shared contract fixture. Reason: neither side should trust the other.
 - Entity names come from a seeded name generator, not from a director; a generated name that collides with a stored display name is skipped for the next draw. Reason: neither the model nor a source can put a real person's name on a character (owner ruling, 2026-12-15).
-- Reply parsing fails closed; an invalid kit or sprite is dropped and a kit is derived, keeping the newcomer. Reason: strictness for safety, leniency for evolving art.
+- Reply parsing fails closed; an invalid kit or sprite is dropped and a kit is derived, keeping the newcomer, and a clean but over-long gist drops only its interpretation. Reason: strictness for safety, leniency for evolving art and for length alone (a dev run lost a whole chapter, two of the day's three calls, to a 54-character gist).
 - Haiku outage is handled by silent local takeover with an inspector flag after three failing days. Reason: no user-facing error for a background feature.
 
 **Data and storage**
@@ -261,7 +261,7 @@ Settled decisions, each with its reason.
 | 3 | `feat/connectors-wiring` | Migration 5, currents, canon, gate, local and Haiku directors, cadence, privacy, catch-up, dev tools, the story kit and drawn sprites. Same branch as PRs 1 and 2 (owner ruling). |
 | 4 | Slack write-path removal | Retire the unused Slack write topics. |
 | 5 | Onboarding | First-run flow and settings. |
-| 6 | World Studio | Design document first, then the new Stage. |
+| 6 | World Studio | The scenery overhaul. Design document first (written next, during PR 3), then the new Stage, after 3.17. |
 | 7 | Later | Avatars, drops merge, cost optimization, native engine, larger generated art, world export. |
 
 ## 6. PR 2: the sim-split (no behaviour change)
@@ -363,7 +363,7 @@ Daily backups are deliberately not in this PR. They change `world.db` on-disk be
 
 Harnesses: JT extended; world-test (`desktop/tests/world-test.swift`, golden `world-golden.txt`); a new mod test `mod/tests/story.test.tsx` (not locked); a new contract fixture `mod/tests/fixtures/story-contract.ts` holding canonical ask bytes, reply bytes and the banned-word list, read by JT, world-test and story.test.tsx (the same pattern as `mod/tests/fixtures/world-view-contract.ts`); a new golden `desktop/tests/story-golden.txt`; a new golden scenario directory `desktop/tests/golden/runtime/story-beats/`.
 
-Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.8 and 3.9 in parallel, 3.10a, 3.10b, then 3.14 (the dev inspector and time skip, moved up so the manual test stop after 3.10b does not wait through real working hours; owner ruling 2026-12-15), then 3.11 to 3.13, 3.17, 3.15, then 3.16 last. 3.10a and 3.17 change `story.ts`, so both land before 3.15 pins it.
+Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.8 and 3.9 in parallel, 3.10a, 3.10b, then 3.14 (the dev inspector and time skip, moved up so the manual test stop after 3.10b does not wait through real working hours; owner ruling 2026-12-15), then the World Studio design document (section 8, PR 6; moved up by owner ruling 2026-12-21, document only), then 3.11 to 3.13, 3.17, 3.15, then 3.16 last. 3.10a and 3.17 change `story.ts`, so both land before 3.15 pins it.
 
 **3.0 Docs and contract first.** Files: `docs/design/engine.md` (story section and limit constants table); `docs/design/connectors.md` (migration 5 section and a new "Story director" section: ask and reply contract, privacy boundary, cadence, outage); `README.md` (Haiku calls per day 9 to 12); `creative/DESIGN.md`; `docs/design/glossary.md`; the contract fixture skeleton. Tests: none.
 
@@ -474,6 +474,40 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 **3.14 Dev tools.** Files: `desktop/src/StoryInspector.swift` (new; dev-only window: currents, asks, outage, database size, plants; spoilers default off); time skip (sim-lane fast-forward, dev only); `desktop/src/DevRecord.swift` (new; entirely under `#if JEB_DEV_BUILD`, active only with `JEB_DEV=1` and `JEB_RECORD=1`; JSONL of player events and replies in a dev home; replay drives the manual clock); `desktop/src/build.sh` and `dev/run` (pass `-D JEB_DEV_BUILD` for dev builds only); `desktop/simtool/` (new, not shipped: `jebsim day <script>` and `jebsim play --days N --seed S` with a synthetic player and the local director). Tests: D1 (the universal release binary contains no recorder symbol or marker; a `nm`/strings check added to `dev/release/Steps.swift` or `check.sh`); D2 (a replay reproduces identical snapshot lines); D3 (`jebsim play --days 7 --seed 1` matches a golden); D4 (the inspector model defaults to spoilers off and hides plants); D5 (a source scan finds no network API in `DevRecord`).
 
+**3.14 as landed.**
+- Time skip: the Dev menu (`StatusMenu.swift`) has Skip 1 Hour, Skip 3 Hours, Skip to Next Slot and Skip to Next Morning (`devTimeSkip` in `main.swift`, `SimClock.skip`). `DevTimeSkip.swift` saves the total skew in `<home>/dev/time-skew`; it only grows, New world resets it to 0. Test D6 (`run-devskip-test.sh`).
+- Inspector: `StoryInspector.swift` holds a pure `StoryInspectorModel` (`spoilers` false by default, `lines(calendar:)`) and the `StoryInspectorPanel` that draws its lines, with a Spoilers box (not saved), Refresh and a 2-second timer. The data comes from a dev-only `StoryDirector.inspectorInput(spoilers:skew:home:now:)` passed as a closure, with `Sim.inspect(spoilers:)` for the canon side, so the file depends only on AppKit and JebSim. Spoilers off shows `plants: hidden (spoilers off)` with no count; spoilers on with none shows `plants: none`. Test D4 (`run-inspector-test.sh`).
+- Recorder: `DevRecord.swift` is on only with `JEB_DEV=1` and `JEB_RECORD=1`, no bundle identifier and a home that is not the installed one. It writes `<home>/dev-record/<stamp>.jsonl` (folder 0700, file 0600, created exclusively, capped at 4,000,000 bytes). Line kinds: `start`, `live`, `areas`, `signal`, `minute`, `plan`, `reply` and `skip`, each with the sim time `t` in ms. Taps are in `main.swift` (store changes, the minute, the time skip before the clock moves) and `StoryDirector.swift` (signals, local plans, applied replies). `DevReplay.run` feeds a recording to a sim on a manual clock with an empty canon and prints `<local time> +<secs> <tag>[ *] <debug>` lines. Tests D2 and D5 (`run-devrecord-test.sh`, which also checks a plain build has no recorder).
+- Canon log: `DevCanonLog.swift` wraps the canon store in a dev build and writes each canon change to `run.log`.
+- jebsim: `desktop/simtool/` (`main.swift`, `build.sh`; the binary is gitignored) builds JebSim with `DevRecord.swift`, `DevTrace.swift` and `World/StoryReplyParse.swift` (which carries its own copy of `isID` so it stands alone). `jebsim day` takes a sim-day script or a recording; `jebsim play --days N --seed S [--creative]` runs `SimPlay` (`JebSim/Dev/SimPlay.swift`: start Monday 2026-12-14, a SplitMix64 player, `Director.step` each minute; `canonDump` moved here from the local test). Test D3 (`run-simtool-test.sh`, golden `jebsim-play-golden.txt`).
+- Sim comparison: `JebSim/Dev/SimCompare.swift` (pure) summarizes the difference between two play outputs, ignoring generated ids. `jebsim compare`, `dev/run sim` and the Dev menu's What Changed in the Sim (`SimComparePanel.swift`, dev builds only) use it. Baselines are play outputs in `<home>/sim/`, one per days, seed, creative and zone; only an explicit save replaces one. Tests D3 (`run-simtool-test.sh`), D7 (`run-inspector-test.sh`) and `dev-run.sh`.
+- Sprout lines: a plant that sprouts about a place or a thing has its own lines in `StoryLocalPool.sprout(kind:role:)`, so a crossroads no longer stops by the gate. Test L10 (`run-jebsim-test.sh`).
+- Release guard: `dev/release/devscan.sh` fails a binary whose symbols name any dev-only type or whose strings hold `DevBuild.marker`, on every architecture. The release runs it on the universal build; `run-simday-test.sh` runs it on a plain build and, as a positive control, on a dev build. Test D1.
+- Accepted limits: a replay ignores farm ingests and director ticks and asks (plan and reply events carry their effects) and sets no Slack hit; `SimPlay` ingests no `areas` events and uses a fixed world seed (`--seed` drives only the player); `jebsim day` skips a script's audit section, which needs the app.
+
+**3.14 step 8b: pipeline sim and debug traces.** A headless run of the whole story pipeline, plus a dev-only trace on each side. The run goes: the app writes `story-ask.json`, the mod claims it and calls the model, the mod writes the `story` ring, and the app takes the ring and applies it to canon.
+- Mod trace: `devStoryTrace` in the plugin store, only with `JEB_DEV=1`. At most 20 events and 8 KiB, text values cut to 80 characters (`traceWith` in `story.ts`). Each event is stamped with the salted session key, never the session id. Events:
+  - `seen` and `claim`;
+  - per attempt: `n`, `ms`, `bytes`, `ok`, and on a failure `why`, `field` and `value`;
+  - `outcome`: replied, declined or none;
+  - `skip` with a reason: expired, ahead, bad, in-ring, claimed, lost-claim, off, local or drops-off. A skip is traced only when the ask file exists and its reason changes;
+  - `cost`: in a headless run, the change in `$.session.usage()` cost around the ask.
+
+  There are no per-call token counts: `askModel` in the pinned `signals.ts` discards usage.
+- App trace: `$JEB_HOME/dev-trace.db` (`DevTrace.swift`, under `#if JEB_DEV_BUILD`, active only with `JEB_DEV=1`, refuses the installed home). It holds the newest 5000 rows, from taps in the director and the story store.
+- Driver: `desktop/tests/pipeline-test.swift`, standalone for now; `jebsim pipeline` may wrap it later. Its fake mod plays five scenarios: `good`, `bad-good`, `bad-bad`, `no-budget` and `silence`. `dev/run pipeline` runs it with `--model stub`, or by hand with `--model real` in two phases around one headless `claude -p --model haiku` session on `jeb-sim@inline`.
+- Guardrails for `--model real` (G0 to G5):
+  - only `jeb-sim@inline` loaded, with a non-empty probe home that is not a Jeb home;
+  - by hand only, never under CI or without a terminal;
+  - at least 2 of the store's 3 daily story calls left;
+  - Haiku for the probe's own turn;
+  - the reported cost printed;
+  - the installed home and store refused.
+
+  There is no OpenTelemetry and no dollar cap.
+
+  Tests: P1 to P6 (`run-pipeline-test.sh`, `run-devtrace-test.sh`, `dev-run.sh`, `story.test.tsx` TR1 to TR6).
+
 **3.16 Random visitor easter egg.** A rare, unannounced cameo: a loud, larger-than-life wrestling-legend visitor (the Macho Man tribute the owner asked for) walks onto the stage, says one catchphrase-style line in a bubble and leaves. Nothing triggers it and nothing announces it: a once-per-sim-day draw from the seeded RNG (seeded per day, so goldens and replay stay deterministic; see the determinism decision in section 4) with a low probability, at most one visit a day and a cooldown of several days between visits. The visit never writes canon, never becomes an entity and is not shown in the inspector unless spoilers are on. Files: `JebSim/Story/EasterEggs.swift` (new; a small table of eggs, each with its odds, cooldown, kit (or a sprite in the legend grammar) and line pool, so later eggs are one data row); `JebSim/Story/StorySystem.swift` (the daily draw). The visitor is drawn through KitPaint like any story figure; no per-egg code or allowlist row. Lines pass StoryGate. Tests (JT): E1 (with a fixed seed the visit lands on the golden day and nowhere else in a 60-day run); E2 (no two visits fall inside the cooldown); E3 (over 10,000 seeded days the visit rate is within the set odds); E4 (every line in the pool passes the gate); E5 (a visit leaves canon, entities and the user-facing snapshot fields unchanged). Open: whether the visitor carries the real wrestler's name or only the catchphrase-style nod (the repo is public; section 10).
 
 **3.17 Drawn story sprites.** Goal: the Haiku director may draw a newcomer's picture, raster only, with the kit as the fallback.
@@ -494,7 +528,7 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 **PR 5: Onboarding.** A first-run flow, then the same choices in settings: sound on or off (the banner sound stays off until then), real-material sprites opt-in (off by default), working hours (replacing PR 3's defaults-only key), the uninstall world choice explained, and a user-facing control to hide a drawn story sprite (3.17). No story logic.
 
-**PR 6: World Studio (design document first).**
+**PR 6: World Studio (design document first).** The scenery overhaul. The design document is the next piece of work, ahead of chunk 3.11; it settles the canvas size (section 10). The Stage is built after chunk 3.17, because it paints the drawn sprites too.
 
 - ValleyStage, a new pixel 2D Stage, with RoadStage kept as fallback.
 - Regions as runtime data built from code blocks, with no fixed zones; depth layers plus place cuts; seeded kits; a calm camera.

@@ -44,9 +44,13 @@ public struct SpotlightInput {
     public var day: String
     public var at: Date
     public var id: String
-    public init(entities: [SpotlightEntity], currents: [SpotlightCurrent], gists: [String], recent: [String], thread: String?, theme: String, slot: String, day: String, at: Date, id: String) {
+    /// The wall time the ask is written at, when the sim runs ahead of it (a dev time skip): the file's `at`, which the mod checks
+    /// against its own clock. Nil: `at`. The currents still fade at `at`.
+    public var stamp: Date?
+    public init(entities: [SpotlightEntity], currents: [SpotlightCurrent], gists: [String], recent: [String], thread: String?, theme: String, slot: String, day: String, at: Date, id: String,
+                stamp: Date? = nil) {
         self.entities = entities; self.currents = currents; self.gists = gists; self.recent = recent; self.thread = thread
-        self.theme = theme; self.slot = slot; self.day = day; self.at = at; self.id = id
+        self.theme = theme; self.slot = slot; self.day = day; self.at = at; self.id = id; self.stamp = stamp
     }
 }
 
@@ -74,7 +78,7 @@ public enum Spotlight {
 
     /// The ask for `input`, trimmed to `maxBytes`, and its canonical bytes.
     public static func build(_ input: SpotlightInput, maxBytes: Int = Limits.askMaxBytes) -> (ask: StoryAsk, bytes: Data) {
-        var ask = StoryAsk(at: Int(input.at.timeIntervalSince1970), cast: cast(input.entities), currents: currents(input.currents, at: input.at),
+        var ask = StoryAsk(at: Int((input.stamp ?? input.at).timeIntervalSince1970), cast: cast(input.entities), currents: currents(input.currents, at: input.at),
                            day: input.day, doNotRepeat: Array(input.gists.suffix(Limits.doNotRepeatMax)), id: input.id,
                            recent: Array(input.recent.suffix(Limits.recentMax)), slot: input.slot, theme: input.theme, thread: input.thread ?? "",
                            ttl: Limits.askTTL, v: version)

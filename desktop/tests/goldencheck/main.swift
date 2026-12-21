@@ -23,6 +23,7 @@ func comparable(_ rel: String) -> Bool {
     // art/: only what the art group produces (the Swift tool is the subject); the other files there are inputs of `jebart raster-check`
     if rel.hasPrefix("art/") && !(["art/generators.txt", "art/decoded-frames.imageio.json"].contains(rel)) { return false }
     if rel.hasPrefix("runtime/story-beats/") { return false } // run-story-beats-test.sh owns these
+    if rel.hasPrefix("pipeline/") { return false } // run-pipeline-test.sh owns these
     if rel == "release/parity/compare.txt" && !config.render { return false }
     if !config.only.isEmpty && !rel.hasPrefix(config.only) { return false }
     return true

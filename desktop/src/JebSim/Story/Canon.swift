@@ -162,6 +162,9 @@ public struct CanonInspection: Equatable {
     public let entities: [CanonEntity]
     public let interpretations: [Interpretation]
     public let plants: [Plant]
+    public init(entities: [CanonEntity], interpretations: [Interpretation], plants: [Plant]) {
+        self.entities = entities; self.interpretations = interpretations; self.plants = plants
+    }
 }
 
 /// What a sweep changed, by id.

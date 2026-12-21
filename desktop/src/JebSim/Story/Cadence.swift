@@ -83,7 +83,8 @@ public enum Cadence {
         let canAsk = i.creative && inHours
         let toCome = slots.filter { !covered.contains($0.slot) }
 
-        // A written ask nobody answered by its deadline goes local.
+        // A declined ask (the mod failed twice) goes local at once; a written ask nobody answered by its deadline goes local.
+        if let d = i.asks.filter({ $0.state == .declined }).min(by: { $0.at < $1.at }) { return .local(d.slot) }
         let waiting = i.asks.filter { $0.state == .written }.sorted { $0.at < $1.at }
         for a in waiting where a.at.addingTimeInterval(Limits.replyDeadline) <= i.now { return .local(a.slot) }
         let deadlines = waiting.map { $0.at.addingTimeInterval(Limits.replyDeadline) }

@@ -135,7 +135,8 @@ import {
 } from './drops'
 import type { Claimed, Delivery } from './drops'
 import { FLAGS_FILE, isDropsOffByApp, STORY_ASK_FILE } from './flags'
-import { askOf, askStory, claimAskAs, reserveStoryAs, ringIdsOf, ringWith, storyTakenOf } from './story'
+import { askOf, askReasonOf, askStory, claimAskAs, reserveStoryAs, ringIdsOf, ringWith, storyTakenOf, traceWith } from './story'
+import type { StoryTraceValue } from './story'
 import { JEB_NEWS } from './news'
 import { isInScope, SCOPE_FILE, scopeOf } from './scope'
 import type { Scope } from './scope'
@@ -551,6 +552,8 @@ const fresh = () => ({
   // 'pending' until it has run (or been skipped by a failed gate), then 'done'.
   dropNow: 'off' as 'off' | 'pending' | 'done',
   dropNowAt: 0,
+  // JEB_DEV=1 (set by dev/run claude): the story ask logs why a reply failed the check. Never set outside a dev run.
+  isDev: false,
   // The news item to announce: this build's (see news.ts), or what JEB_NEWS says (JSON, for a test).
   news: null as unknown,
   // What this session has done so far, for its square and its journal line.
@@ -2138,20 +2141,31 @@ async function checkApp($: EngineInterface, isHousekeep = false): Promise<void> 
 // The story ask the app wrote (story-ask.json), asked of the model once, whichever session sees it first: skipped when the ring
 // already holds its id or another session holds its claim; otherwise claimed (the write is read back, so two sessions never both
 // call), asked through the story budget and the reply, or a decline after two failed checks, put in the `story` ring. A
-// refusal, a timeout or no budget writes nothing. Runs apart from the check, one at a time.
-async function tendStory($: EngineInterface, run: typeof S): Promise<void> {
+// refusal, a timeout or no budget writes nothing. Runs apart from the check, one at a time. With JEB_DEV each run is traced
+// to `devStoryTrace` (see traceStory); the id of an ask that reached the model is returned.
+async function tendStory($: EngineInterface, run: typeof S): Promise<string | undefined> {
   if (S.isStorying || S.isStoreLocked) {
-    return
+    return undefined
   }
   S.isStorying = true
+  const traced: Record<string, StoryTraceValue>[] = []
+  const note = S.isDev ? (ev: Record<string, StoryTraceValue>) => void traced.push(ev) : undefined
+  let asked: string | undefined
   try {
     const text = await readAppFile($, STORY_ASK_FILE)
     const ask = askOf(text, S.nowMs / 1000)
     if (!ask || typeof text !== 'string') {
-      return
+      const why = askReasonOf(typeof text === 'string' ? text : undefined, S.nowMs / 1000)
+      if (why !== 'no-ask') {
+        note?.({ ev: 'skip', why: why ?? 'bad' })
+      }
+
+      return undefined
     }
     if (ringIdsOf(await $.store.get('story')).includes(ask.id)) {
-      return
+      note?.({ ev: 'skip', ask: ask.id, why: 'in-ring' })
+
+      return undefined
     }
     const nonce = secureHex(8)
     let isMine = false
@@ -2162,14 +2176,21 @@ async function tendStory($: EngineInterface, run: typeof S): Promise<void> {
       return claim.taken
     })
     if (!isMine || S.isStoreLocked) {
-      return
+      note?.({ ev: 'skip', ask: ask.id, why: 'claimed' })
+
+      return undefined
     }
     if (!storyTakenOf(await $.store.get('storyTaken')).claims.some(claim => claim.ask === ask.id && claim.by === nonce)) {
-      return
+      note?.({ ev: 'skip', ask: ask.id, why: 'lost-claim' })
+
+      return undefined
     }
-    const result = await askStory($, text, ask, () => reserveStoryCall($))
+    note?.({ ev: 'seen', ask: ask.id, slot: ask.slot })
+    note?.({ ev: 'claim', ask: ask.id })
+    asked = ask.id
+    const result = await askStory($, text, ask, () => reserveStoryCall($), S.isDev ? line => $.ui.log(line) : undefined, note)
     if (!result || S.isStoreLocked || (S !== run && S.isEnding)) {
-      return
+      return asked
     }
     const entry = 'reply' in result ? result.reply : result.declined
     await saveStored($, 'story', saved => ringWith(saved, entry) ?? saved)
@@ -2177,6 +2198,65 @@ async function tendStory($: EngineInterface, run: typeof S): Promise<void> {
     // an ask that cannot be run ends with nothing
   } finally {
     S.isStorying = false
+    await traceStory($, traced)
+  }
+
+  return asked
+}
+
+// Dev only (S.isDev): adds `events` to `devStoryTrace` (traceWith: 20 events, 8 KiB), each stamped with the time in seconds and
+// this session's salted key, never its id. Nothing is written without JEB_DEV, while the store is locked, or for no events.
+async function traceStory($: EngineInterface, events: Record<string, StoryTraceValue>[]): Promise<void> {
+  if (!S.isDev || S.isStoreLocked || events.length === 0) {
+    return
+  }
+  const t = Math.floor(S.nowMs / 1000)
+  const s = ownKey()
+  try {
+    await saveStored($, 'devStoryTrace', saved => events.reduce<unknown>((acc, ev) => traceWith(acc, { t, s, ...ev, ev: String(ev.ev) }), saved))
+  } catch {
+    // a trace that cannot be written is let go
+  }
+}
+
+// The session's cost so far in dollars, as /cost has it; undefined when it cannot be read. Dev headless runs only.
+async function sessionUsd($: EngineInterface): Promise<number | undefined> {
+  try {
+    const usd = (await $.session.usage()).cost?.usd
+
+    return typeof usd === 'number' && Number.isFinite(usd) ? usd : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// JEB_STORY_HEADLESS=1 with JEB_DEV=1 (dev/run pipeline --model real): a non-interactive session runs the story ask once, at its
+// start and awaited, so a headless session ends only after it. Nothing else of the check runs. Without both it does nothing.
+async function tendStoryHeadless($: EngineInterface): Promise<void> {
+  if (S.isInteractive || S.isEnding) {
+    return
+  }
+  try {
+    if ((await $.env.get('JEB_DEV')) !== '1' || (await $.env.get('JEB_STORY_HEADLESS')) !== '1') {
+      return
+    }
+    S.isDev = true
+    const dial = await $.env.get('JEB_CREATIVITY')
+    S.creativity = dial === 'off' ? 'off' : dial === 'local' ? 'local' : 'on'
+    const why = !isPluginCreative() ? 'off' : S.creativity === 'local' ? 'local' : isDropsOffByApp(await readAppFile($, FLAGS_FILE)) ? 'drops-off' : undefined
+    if (why !== undefined) {
+      await traceStory($, [{ ev: 'skip', why }])
+
+      return
+    }
+  } catch {
+    return
+  }
+  const before = await sessionUsd($)
+  const asked = await tendStory($, S)
+  const after = before === undefined || asked === undefined ? undefined : await sessionUsd($)
+  if (asked !== undefined && before !== undefined && after !== undefined) {
+    await traceStory($, [{ ev: 'cost', ask: asked, usd: Math.round((after - before) * 1e6) / 1e6 }])
   }
 }
 
@@ -4175,8 +4255,11 @@ export const register: Register = (on, options) => {
 
         // A `-p` run or the SDK: the hooks pass through and the crops grow from what
         // is used, but nothing periodic is set up (no ticker, no heartbeat) and no
-        // square or journal line will be stitched.
+        // square or journal line will be stitched. A dev headless run (JEB_DEV=1 and
+        // JEB_STORY_HEADLESS=1) runs the story ask once first.
         if (!S.isInteractive) {
+          await tendStoryHeadless($)
+
           return
         }
 
@@ -4204,6 +4287,11 @@ export const register: Register = (on, options) => {
           S.dropNow = (await $.env.get('JEB_DROP_NOW')) === '1' ? 'pending' : 'off'
         } catch {
           S.dropNow = 'off'
+        }
+        try {
+          S.isDev = (await $.env.get('JEB_DEV')) === '1'
+        } catch {
+          S.isDev = false
         }
 
         // The project's key, once the creativity dial is known (an area is creative

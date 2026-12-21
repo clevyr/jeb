@@ -8,16 +8,22 @@
 #   dev/run claude [--surprise] [args...]   a Claude Code session with the staged dev plugin
 #
 # Builds are unoptimized (JEB_DEBUG=1; JEB_DEV_OPT=1 keeps -O) and skipped when $H/build.stamp matches the
-# hash of build.sh and its Swift files.
+# hash of build.sh and its Swift files. They also pass JEB_DEV_BUILD=1, which compiles in the dev-only code
+# (-D JEB_DEV_BUILD); the stamp records it, so a binary built without the flag is never taken for a dev build.
 #
 # dev/run claude --surprise (not passed to claude) sets JEB_DROP_NOW=1 for the session: it runs one
 # surprise right away instead of waiting for a 9, 12 or 15 weekday slot. The Creative Drops switch and the
-# daily model-call cap still apply.
+# daily model-call cap still apply. dev/run claude also sets JEB_DEV=1, which turns on the mod's dev logging.
 #   dev/run sync                 copy the working tree's plugin into the dev home (then /reload-plugins)
 #   dev/run stop [--purge]       stop the dev app, restore the installed Jeb; --purge removes the dev state
 #   dev/run status
 #   dev/run install-sandbox [--no-build] [--keep] [install args...]
 #                                a real `jebctl install --no-agents` of this working tree in a throwaway HOME, in this terminal
+#   dev/run pipeline [--days N] [--seed S] [--scenario NAME] [--model stub|real]
+#                                the story pipeline headless (app ask -> mod -> ring -> app take -> canon) in a probe home
+#   dev/run trace                the story traces side by side: the dev app's story log lines, dev-trace.db and devStoryTrace
+#   dev/run sim [--days N] [--seed S] [--creative] [--save] [--full]
+#                                what changed in the sim: jebsim plays N days (default 7, seed 1) and compares with your baseline
 #
 # install-sandbox builds the app, the gate helpers and jebctl from the working tree, makes a signed bundle with a
 # throwaway key (./release bundle --from-tree), unpacks it into <tmp>/home/.jeb/versions/v0.0.0 and runs its install with
@@ -36,6 +42,19 @@
 #   JEB_DEV_CLAUDE      default claude
 #   JEB_DEV_NO_BUILD    set: the one command skips the build (as start --no-build)
 #   JEB_DEV_APP_NAME    the dev app's process name, default JebDesktop.dev (stop signals only that)
+#   JEB_DEV_PIPELINE_HOME  the pipeline's probe home, default $JEB_DEV_HOME/pipeline (set but empty is refused)
+#   JEB_DEV_PIPELINE_BIN   the pipeline driver, default built from desktop/tests/pipeline-test.swift
+#   JEB_DEV_SIM_BIN        the jebsim tool sim runs, default built from desktop/simtool into $JEB_DEV_HOME/sim
+#   JEB_DEV_SIM_BUILD      the command that builds it, default sh desktop/simtool/build.sh
+#
+# sim keeps the tool, its build stamp, its own JebSim build folder and the baselines in $JEB_DEV_HOME/sim. A baseline is
+# named for the run's days, seed, creative and time zone; only the first run of a combination and --save write it (the dev
+# app's panel shares these files). --full adds the line diff. It starts and stops nothing.
+#
+# pipeline --model stub runs the driver alone, its fake mod inside it, on a store in the probe home. --model real is by hand only
+# (refused without a terminal or under CI): it stages the plugin as jeb-sim@inline in the probe home, refuses when the
+# jeb-sim@inline store has fewer than 2 of its 3 daily story calls left, has the driver write an ask, runs one headless
+# `claude -p --model haiku` session with every other Jeb plugin off so the mod answers it, then has the driver take the ring.
 set -u
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -51,6 +70,8 @@ DEV_APP_NAME=${JEB_DEV_APP_NAME:-JebDesktop.dev}
 # sha256("jeb-dev@inline") (checked against storeName in desktop/cli/Plugin.swift)
 STORE=$STORE_DIR/jeb-dev_inline-574da5d906c7.json
 SUITE=com.jeb.desktop.dev
+# the store of jeb-sim@inline, the pipeline's real-model probe (plugins/sim is also called jeb-sim: this is not that)
+SIM_STORE=$STORE_DIR/jeb-sim_inline-f18474e5662f.json
 
 die() { echo "dev/run: $*" >&2; exit 1; }
 trim() { printf '%s' "${1%/}"; }
@@ -80,27 +101,32 @@ running_now() {
   pgrep -x JebDesktop >/dev/null 2>&1 # the dev binary is JebDesktop.dev, which -x does not match
 }
 
-cmd_sync() {
+# stage_plugin DIR NAME: copy the working tree's plugin into DIR as plugin NAME (inline id NAME@inline)
+stage_plugin() {
   [ -d "$REPO/mod/hooks" ] || die "no mod/ in $REPO"
-  rm -rf "$H/plugin"
-  mkdir -p "$H/plugin" || die "cannot create $H/plugin"
+  rm -rf "$1"
+  mkdir -p "$1" || die "cannot create $1"
   for d in .claude-plugin hooks types art; do
-    [ -e "$REPO/mod/$d" ] && cp -R "$REPO/mod/$d" "$H/plugin/$d"
+    [ -e "$REPO/mod/$d" ] && cp -R "$REPO/mod/$d" "$1/$d"
   done
-  rm -rf "$H/plugin/art/out"     # rendered previews, not part of the plugin
+  rm -rf "$1/art/out"     # rendered previews, not part of the plugin
   # only the first "name" (the plugin's own) changes
-  awk '!done && /"name"[ \t]*:/ { sub(/"name"[ \t]*:[ \t]*"[^"]*"/, "\"name\": \"jeb-dev\""); done = 1 } { print }' \
-    "$REPO/mod/.claude-plugin/plugin.json" > "$H/plugin/.claude-plugin/plugin.json" || die "cannot stage plugin.json"
+  awk -v name="$2" '!done && /"name"[ \t]*:/ { sub(/"name"[ \t]*:[ \t]*"[^"]*"/, "\"name\": \"" name "\""); done = 1 } { print }' \
+    "$REPO/mod/.claude-plugin/plugin.json" > "$1/.claude-plugin/plugin.json" || die "cannot stage plugin.json"
   # Shared values name their owning plugin; the engine lets only that plugin write
-  # them, so the staged copy's atoms must be owned by jeb-dev too.
+  # them, so the staged copy's atoms must be owned by the staged plugin too.
   n=0
-  for f in "$H"/plugin/hooks/*.ts "$H"/plugin/hooks/*.tsx; do
+  for f in "$1"/hooks/*.ts "$1"/hooks/*.tsx; do
     [ -f "$f" ] || continue
     grep -q "atom({ plugin: 'jeb'," "$f" || continue
-    sed "s/atom({ plugin: 'jeb',/atom({ plugin: 'jeb-dev',/g" "$f" > "$f.tmp" && mv "$f.tmp" "$f" || die "cannot stage $f"
+    sed "s/atom({ plugin: 'jeb',/atom({ plugin: '$2',/g" "$f" > "$f.tmp" && mv "$f.tmp" "$f" || die "cannot stage $f"
     n=$((n + 1))
   done
   [ "$n" -gt 0 ] || die "no atom({ plugin: 'jeb', ... }) found in mod/hooks; dev/run needs updating"
+}
+
+cmd_sync() {
+  stage_plugin "$H/plugin" jeb-dev
   echo "synced mod/ to $H/plugin; in a running dev session, run /reload-plugins"
 }
 
@@ -116,6 +142,8 @@ cmd_claude() {
   JEB_HOME=$H
   export JEB_HOME
   session_env
+  JEB_DEV=1
+  export JEB_DEV
   exec "$CLAUDE" --plugin-dir "$H/plugin" --settings "$claude_args" "$@"
 }
 
@@ -146,7 +174,7 @@ cmd_up() {
 # A matching stamp next to an existing binary means the build can be skipped.
 build_stamp() {
   ( cd "$REPO/desktop/src" && eval "$(grep -E '^(APP|WORLD|FILES)=' build.sh)" && \
-    { cat build.sh JebSim/build.sh $FILES $(find JebSim -name '*.swift' | LC_ALL=C sort); echo "opt=${JEB_DEV_OPT:-}"; } | shasum -a 256 | cut -c1-64 )
+    { cat build.sh JebSim/build.sh $FILES $(find JebSim -name '*.swift' | LC_ALL=C sort); echo "opt=${JEB_DEV_OPT:-}"; echo "devbuild=1"; } | shasum -a 256 | cut -c1-64 )
 }
 build_current() {
   [ -x "$BIN" ] && [ -f "$H/build.stamp" ] && [ "$(cat "$H/build.stamp")" = "$(build_stamp)" ]
@@ -155,7 +183,7 @@ build_current() {
 build_app() {
   s=$(build_stamp)
   ( cd "$REPO/desktop/src" && \
-    if [ -n "${JEB_DEV_OPT:-}" ]; then JEB_OUT=JebDesktop.dev ./build.sh; else JEB_DEBUG=1 JEB_OUT=JebDesktop.dev ./build.sh; fi ) || return 1
+    if [ -n "${JEB_DEV_OPT:-}" ]; then JEB_DEV_BUILD=1 JEB_OUT=JebDesktop.dev ./build.sh; else JEB_DEV_BUILD=1 JEB_DEBUG=1 JEB_OUT=JebDesktop.dev ./build.sh; fi ) || return 1
   printf '%s\n' "$s" > "$H/build.stamp"
 }
 
@@ -179,7 +207,7 @@ cmd_start() {
       echo "             $JEBCTL quit (if running)"
     fi
     echo "  sync       copy mod/ to $H/plugin"
-    if [ $build = 1 ]; then echo "  build      cd $REPO/desktop/src && JEB_DEBUG=1 JEB_OUT=JebDesktop.dev ./build.sh (skipped when $H/build.stamp matches)"; else echo "  build      skipped (--no-build)"; fi
+    if [ $build = 1 ]; then echo "  build      cd $REPO/desktop/src && JEB_DEV_BUILD=1 JEB_DEBUG=1 JEB_OUT=JebDesktop.dev ./build.sh (skipped when $H/build.stamp matches)"; else echo "  build      skipped (--no-build)"; fi
     echo "  launch     $BIN (detached; stderr appended to $H/run.log)"
     echo "    env      JEB_HOME=$H"
     echo "             JEB_STORE_PATH=$STORE"
@@ -334,6 +362,8 @@ cmd_install_sandbox() {
   [ $sb_tty = 1 ] && printf '🧪 Setting up a sandbox farm from your working tree\n\n' || echo "Setting up a sandbox farm from your working tree"
   if [ $build = 1 ]; then
     sb_step "Built the desktop app" sh -c 'cd "$1/desktop/src" && JEB_OUT=JebDesktop.dev ./build.sh' _ "$REPO"
+    # a release-like build (no JEB_DEV_BUILD) now sits at the dev binary's path: drop the stamp so the next dev/run rebuilds it
+    rm -f "$H/build.stamp"
   fi
   [ -x "$BIN" ] || die "no dev binary at $BIN (run without --no-build)"
   cp "$BIN" "$stage/JebDesktop" || die "cannot stage the app"
@@ -380,9 +410,195 @@ cmd_install_sandbox() {
   return $rc
 }
 
+# ---- pipeline: the story pipeline headless, stub or (by hand) real model ----
+
+# the probe home: set but empty is refused, as is any home a real or dev Jeb uses
+probe_home() {
+  P=${JEB_DEV_PIPELINE_HOME-$H/pipeline}
+  [ -n "$P" ] || die "JEB_DEV_PIPELINE_HOME is empty; refusing"
+  for bad in "$REAL" "$LEGACY" "$HOME" "$H" /; do
+    [ "$(trim "$P")" = "$(trim "$bad")" ] && die "the pipeline home ($P) is a Jeb home or your own home; refusing"
+  done
+}
+
+# the driver: JEB_DEV_PIPELINE_BIN, else built from the test sources by the pipeline runner
+pipeline_driver() {
+  if [ -n "${JEB_DEV_PIPELINE_BIN:-}" ]; then DRIVER=$JEB_DEV_PIPELINE_BIN; return; fi
+  DRIVER=$H/pipeline-driver
+  mkdir -p "$H" || die "cannot create $H"
+  sh "$REPO/desktop/tests/run-pipeline-test.sh" --build "$DRIVER" >/dev/null || die "cannot build the pipeline driver"
+}
+
+# today's story calls left in the jeb-sim@inline store: 3 less the nonces of today's storyTaken (storyCalls is only a copy)
+sim_calls_left() {
+  day=$(plutil -extract storyTaken.day raw -o - "$SIM_STORE" 2>/dev/null)
+  used=0
+  [ "$day" = "$(date +%F)" ] && used=$(plutil -extract storyTaken.ids raw -o - "$SIM_STORE" 2>/dev/null)
+  case "$used" in ''|*[!0-9]*) used=0;; esac
+  echo $((3 - used))
+}
+
+probe_settings='{"enabledPlugins":{"jeb@jeb":false,"jeb@inline":false,"jeb-dev@inline":false}}'
+
+cmd_pipeline() {
+  days=1 seed=1 scenario=good model=stub
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --days|--seed|--scenario|--model) [ $# -ge 2 ] || die "$1 needs a value"; v=$2
+        case "$1" in --days) days=$v;; --seed) seed=$v;; --scenario) scenario=$v;; --model) model=$v;; esac; shift 2;;
+      *) die "pipeline: unknown argument $1";;
+    esac
+  done
+  probe_home
+  case "$model" in
+    stub)
+      pipeline_driver
+      mkdir -p "$P" || die "cannot create $P"
+      JEB_STORE_PATH=$P/store.json "$DRIVER" --phase all --home "$P" --days "$days" --seed "$seed" --scenario "$scenario" --model stub
+      return;;
+    real) ;;
+    *) die "pipeline: --model is stub or real";;
+  esac
+  # G1: by hand only
+  [ -z "${CI:-}" ] && [ -t 0 ] || die "pipeline --model real runs by hand only, in a terminal and not under CI; refusing"
+  # G2: the jeb-sim@inline store's own daily cap; one call left could end a failed first check with nothing
+  left=$(sim_calls_left)
+  [ "$left" -ge 2 ] || die "jeb-sim@inline has $left of 3 story calls left today (need 2); refusing"
+  pipeline_driver
+  mkdir -p "$P" || die "cannot create $P"
+  stage_plugin "$P/plugin" jeb-sim
+  echo "pipeline: $left of 3 story calls left today on jeb-sim@inline"
+  JEB_STORE_PATH=$SIM_STORE JEB_STORY_HOURS=0-24 "$DRIVER" --phase ask --home "$P" --seed "$seed" --model real || die "the driver wrote no ask"
+  # G0, G3: the probe's own turn on haiku, only jeb-sim@inline loaded, JEB_HOME the probe home
+  ( cd "$P" && env JEB_HOME="$P" JEB_DEV=1 JEB_STORY_HEADLESS=1 "$CLAUDE" -p --model haiku --output-format json \
+      --plugin-dir "$P/plugin" --settings "$probe_settings" "Reply with the single word ok." ) > "$P/claude.json"
+  rc=$?
+  [ $rc = 0 ] || echo "pipeline: claude exited $rc"
+  # G4: what claude reported for its session; whether it counts the plugin's own model call is shown by the trace's cost event
+  for k in total_cost_usd usage.input_tokens usage.output_tokens; do
+    echo "claude -p $k $(plutil -extract "$k" raw -o - "$P/claude.json" 2>/dev/null || echo '?')"
+  done
+  JEB_STORE_PATH=$SIM_STORE JEB_STORY_HOURS=0-24 "$DRIVER" --phase take --home "$P" --seed "$seed" --model real
+  cmd_trace
+}
+
+# The story traces side by side for the dev home and the probe home: the app's story log lines, the dev-trace.db rows and
+# devStoryTrace of the jeb-dev@inline and jeb-sim@inline stores. An ask file whose id no devStoryTrace event names is flagged.
+cmd_trace() {
+  P=${JEB_DEV_PIPELINE_HOME-$H/pipeline}
+  events=
+  for st in "$STORE" "$SIM_STORE"; do
+    [ -f "$st" ] || continue
+    ev=$(plutil -extract devStoryTrace json -o - "$st" 2>/dev/null) || continue
+    echo "== devStoryTrace $(basename "$st")"
+    printf '%s\n' "$ev"
+    events="$events$ev"
+  done
+  for home in "$H" "$P"; do
+    [ -n "$home" ] && [ -d "$home" ] || continue
+    if [ -f "$home/run.log" ]; then
+      echo "== story log $home/run.log"
+      grep 'story' "$home/run.log" | tail -n 40
+    fi
+    if [ -f "$home/dev-trace.db" ]; then
+      echo "== dev-trace.db $home"
+      sqlite3 -readonly -separator ' ' "$home/dev-trace.db" "select * from (select rowid, ts, kind, ask_id, slot, json from ev order by rowid desc limit 40) order by rowid" 2>&1
+    fi
+    if [ -f "$home/story-ask.json" ]; then
+      id=$(plutil -extract id raw -o - "$home/story-ask.json" 2>/dev/null)
+      case "$events" in *"\"$id\""*) ;; *) [ -n "$id" ] && echo "ask written, no mod seen: $id ($home/story-ask.json)";; esac
+    fi
+  done
+  return 0
+}
+
+# ---- sim: what changed in the simulator since the saved baseline ----
+
+# a hash of everything the jebsim tool is compiled from, and the scripts that compile it
+sim_stamp() {
+  ( cd "$REPO/desktop" && \
+    cat simtool/build.sh simtool/main.swift src/JebSim/build.sh $(find src/JebSim -name '*.swift' | LC_ALL=C sort) \
+      src/DevRecord.swift src/DevTrace.swift src/World/StoryReplyParse.swift | shasum -a 256 | cut -c1-64 )
+}
+
+# the tool: JEB_DEV_SIM_BIN, else built into $1 unless its stamp is current
+sim_tool() {
+  if [ -n "${JEB_DEV_SIM_BIN:-}" ]; then SIMBIN=$JEB_DEV_SIM_BIN; return; fi
+  SIMBIN=$1/jebsim
+  s=$(sim_stamp)
+  [ -x "$SIMBIN" ] && [ -f "$1/build.stamp" ] && [ "$(cat "$1/build.stamp")" = "$s" ] && return
+  echo "building jebsim ..." >&2
+  rm -f "$1/build.stamp"
+  ( JEB_OUT=$SIMBIN JEB_SIM_BUILD=$1/build
+    export JEB_OUT JEB_SIM_BUILD
+    if [ -n "${JEB_DEV_SIM_BUILD:-}" ]; then sh -c "$JEB_DEV_SIM_BUILD"; else sh "$REPO/desktop/simtool/build.sh"; fi
+  ) > "$1/build.log" 2>&1 || { cat "$1/build.log" >&2; die "the jebsim build failed; nothing was compared"; }
+  printf '%s\n' "$s" > "$1/build.stamp"
+}
+
+# baseline file name from the run's first line; empty when that line does not parse
+sim_baseline_name() {
+  key=$(sed -n '1s/^play days=\([0-9][0-9]*\) seed=\([0-9][0-9]*\) creative=\([a-z]*\) start=[^ ]* zone=\([^ ][^ ]*\) hours=[^ ]*$/days\1-seed\2-creative-\3-\4/p' "$1")
+  [ -n "$key" ] && printf 'baseline-%s.txt' "$key" | tr / _
+}
+
+cmd_sim() {
+  days=7 seed=1 creative= save=0 full=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --days|--seed)
+        [ $# -ge 2 ] || die "$1 needs a value"
+        case "$2" in ''|*[!0-9]*) die "$1 takes a whole number, not '$2'";; esac
+        if [ "$1" = --days ]; then [ "$2" -gt 0 ] || die "--days must be at least 1"; days=$2; else seed=$2; fi
+        shift 2;;
+      --creative) creative=--creative; shift;;
+      --save) save=1; shift;;
+      --full) full=1; shift;;
+      *) die "sim: unknown argument $1";;
+    esac
+  done
+  S=$H/sim
+  mkdir -p "$S" || die "cannot create $S"
+  sim_tool "$S"
+  # the run goes to a temp file beside the baselines, so saving it is one rename
+  cur=$(mktemp "$S/.run.XXXXXX") || die "cannot write in $S"
+  trap 'rm -f "$cur"' EXIT
+  trap 'exit 130' INT TERM HUP
+  "$SIMBIN" play --days "$days" --seed "$seed" $creative > "$cur" || die "jebsim play failed"
+  name=$(sim_baseline_name "$cur")
+  [ -n "$name" ] || die "cannot read the header of the run: $(head -n 1 "$cur")"
+  case "$name" in *[!A-Za-z0-9._+-]*) die "the run's header gives an unsafe baseline name: $name";; esac
+  base=$S/$name
+  if [ ! -f "$base" ]; then
+    mv "$cur" "$base" || die "cannot save $base"
+    echo "no baseline yet: this run is now the baseline ($base)"
+    echo "the next run compares against it"
+    return 0
+  fi
+  flags=
+  [ "$days" = 7 ] || flags="$flags --days $days"
+  [ "$seed" = 1 ] || flags="$flags --seed $seed"
+  [ -z "$creative" ] || flags="$flags --creative"
+  "$SIMBIN" compare "$base" "$cur"
+  rc=$?
+  if [ $rc -gt 1 ] && [ $save = 0 ]; then
+    echo "dev/run: cannot compare with the baseline ($base)" >&2
+    echo "to replace it: dev/run sim$flags --save" >&2
+    exit $rc
+  fi
+  [ $full = 1 ] && diff -u -L baseline -L current "$base" "$cur"
+  if [ $save = 1 ]; then
+    mv "$cur" "$base" || die "cannot save $base"
+    echo "saved this run as the baseline ($base)"
+  elif [ $rc = 1 ]; then
+    echo "to accept these changes: dev/run sim$flags --save"
+  fi
+  return 0
+}
+
 # no arguments: up. A first argument that is not a subcommand is a usage error (claude args go to dev/run claude)
 sub=up
-[ $# -gt 0 ] && case "$1" in start|claude|sync|stop|status|install-sandbox|up) sub=$1; shift;; *) sub=usage;; esac
+[ $# -gt 0 ] && case "$1" in start|claude|sync|stop|status|install-sandbox|pipeline|trace|sim|up) sub=$1; shift;; *) sub=usage;; esac
 [ "$sub" = up ] && [ $# -gt 0 ] && sub=usage
 # --surprise is taken out of the args of the claude session (claude only)
 SURPRISE=
@@ -402,5 +618,8 @@ case "$sub" in
   stop) cmd_stop "$@";;
   status) cmd_status;;
   install-sandbox) cmd_install_sandbox "$@"; exit $?;;
-  *) echo "usage: dev/run | start [--alongside] [--no-build] [--dry-run] | claude [--surprise] [args] | sync | stop [--purge] | status | install-sandbox [--no-build] [--keep] [install args]" >&2; exit 2;;
+  pipeline) cmd_pipeline "$@";;
+  trace) cmd_trace;;
+  sim) cmd_sim "$@";;
+  *) echo "usage: dev/run | start [--alongside] [--no-build] [--dry-run] | claude [--surprise] [args] | sync | stop [--purge] | status | install-sandbox [--no-build] [--keep] [install args] | pipeline [--days N] [--seed S] [--scenario NAME] [--model stub|real] | trace | sim [--days N] [--seed S] [--creative] [--save] [--full]" >&2; exit 2;;
 esac

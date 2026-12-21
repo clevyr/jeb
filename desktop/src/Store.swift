@@ -246,6 +246,10 @@ final class StoreSource {
     private(set) var reads = 0
     /// Whether the last `refresh` saw the `story` ring change (the model wrote a reply). The refresh's result tuple is for the scene's three parts.
     private(set) var storyChanged = false
+    /// Seconds every live record is moved later (LiveRecord.shifted): the dev time skip's skew, so the sessions writing now stay current
+    /// for a sim running ahead. Always 0 outside a dev build. A change re-reads the records at the next refresh.
+    var liveShift: TimeInterval = 0
+    private var appliedShift: TimeInterval = 0
 
     /// Re-reads if the file changed (by mtime, size and inode) or `force`.
     /// Returns which parts changed.
@@ -256,7 +260,7 @@ final class StoreSource {
         guard stat(storePath, &st) == 0 else { return (false, false, false) }
         let mtime = Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9)
         let next = (mtime, Int(st.st_size), UInt64(st.st_ino))
-        if !force, let stamp, stamp == next { return (false, false, false) }
+        if !force, let stamp, stamp == next, appliedShift == liveShift { return (false, false, false) }
         stamp = next
         guard st.st_size <= StoreLimits.fileBytes, let data = FileManager.default.contents(atPath: storePath),
               let parts = storeSlices(data) else { return (false, false, false) }
@@ -269,16 +273,17 @@ final class StoreSource {
                 farm = next
             }
         }
-        if parts.live != slices.live {
+        if parts.live != slices.live || appliedShift != liveShift {
             var records: [String: LiveRecord] = [:]
             for (token, bytes) in parts.live {
-                if let old = live[token], slices.live[token] == bytes { records[token] = old; continue }
+                if let old = live[token], slices.live[token] == bytes, appliedShift == liveShift { records[token] = old; continue }
                 if let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], let record = LiveRecord(object) {
-                    records[token] = record
+                    records[token] = record.shifted(by: liveShift)
                 }
             }
             liveChanged = records != live
             live = records
+            appliedShift = liveShift
         }
         if parts.areas != slices.areas {
             // A missing, oversized or unreadable `areas` is no areas: every camp is then drawn plain.

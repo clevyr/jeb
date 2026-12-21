@@ -9,13 +9,15 @@ import { dateKeyOf, recordOf } from './util'
 // one model call; the prompt is a function of the ask file text and a retry note only. The app does the naming (a newcomer here
 // carries a reply-local ref, never a name) and runs every accepted part through its own gate.
 
-export const STORY_PROMPT_V = 2
+export const STORY_PROMPT_V = 3
 export const STORY_TOKEN_CAP = 900
 // The model: three calls a day, one per attempt (a failed first attempt and its retry take two), counted apart from the drops' and
 // the areas'.
 export const STORY_DAILY_CAP = 3
 
 export const STORY_ASK_MAX_BYTES = 6144
+// How far ahead of the mod's clock an ask's `at` may be (two clocks a little apart); an ask stamped further ahead is not taken.
+export const STORY_ASK_AHEAD_S = 300
 // A reply larger than this is not parsed.
 export const STORY_REPLY_MAX_BYTES = 8192
 export const STORY_RING_MAX = 3
@@ -66,7 +68,7 @@ export type StoryAsk = {
 }
 
 // The ask file as a value: undefined unless it is a string of at most 6144 bytes holding one JSON object of version 1 with a
-// well-formed id, slot, time and ttl, and still in its time to live at `nowS` (seconds).
+// well-formed id, slot, time and ttl, stamped no more than STORY_ASK_AHEAD_S after `nowS` (seconds) and still in its time to live then.
 export const askOf = (text: unknown, nowS: number): StoryAsk | undefined => {
   if (typeof text !== 'string' || bytesOf(text) > STORY_ASK_MAX_BYTES) {
     return undefined
@@ -85,13 +87,71 @@ export const askOf = (text: unknown, nowS: number): StoryAsk | undefined => {
   if (item.v !== 1 || typeof id !== 'string' || !ASK_ID_RE.test(id) || !SLOTS.includes(slot as never)) {
     return undefined
   }
-  if (typeof at !== 'number' || !Number.isFinite(at) || typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl <= 0 || nowS >= at + ttl) {
+  if (typeof at !== 'number' || !Number.isFinite(at) || typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl <= 0 || nowS >= at + ttl || at > nowS + STORY_ASK_AHEAD_S) {
     return undefined
   }
   const cast = Array.isArray(item.cast) ? item.cast.map(one => recordOf(one).id).filter((one): one is string => typeof one === 'string') : []
   const currents = Array.isArray(item.currents) ? item.currents.map(one => recordOf(one).kind).filter((one): one is string => typeof one === 'string') : []
 
   return { id, slot: slot as StoryAsk['slot'], at, ttl, cast: cast.slice(0, CAST_MAX), currents: currents.slice(0, LIST_MAX) }
+}
+
+// Why an ask file is not usable at `nowS`: 'no-ask' (no text), 'expired' (past its ttl), 'ahead' (stamped beyond the clock
+// allowance), 'bad' (anything else askOf refuses); undefined when askOf takes it. For the dev trace only.
+export const askReasonOf = (text: unknown, nowS: number): 'no-ask' | 'expired' | 'ahead' | 'bad' | undefined => {
+  if (text === undefined || text === null) {
+    return 'no-ask'
+  }
+  if (askOf(text, nowS) !== undefined) {
+    return undefined
+  }
+  let parsed: Record<string, unknown> = {}
+  try {
+    parsed = recordOf(JSON.parse(String(text)))
+  } catch {
+    return 'bad'
+  }
+  const { at, ttl } = parsed
+  if (typeof at !== 'number' || typeof ttl !== 'number' || !Number.isFinite(at) || !Number.isFinite(ttl) || ttl <= 0) {
+    return 'bad'
+  }
+  if (askOf(text, at) === undefined) {
+    return 'bad'
+  }
+
+  return at > nowS + STORY_ASK_AHEAD_S ? 'ahead' : 'expired'
+}
+
+// ---- the dev trace ----
+
+export const STORY_TRACE_MAX = 20
+export const STORY_TRACE_MAX_BYTES = 8192
+const TRACE_VALUE_MAX = 80
+
+export type StoryTraceValue = string | number | boolean
+export type StoryTraceEvent = { t: number; ev: string } & Record<string, StoryTraceValue>
+
+// The `devStoryTrace` value with `ev` added last: text values cut to 80 characters, the newest 20 events kept and the oldest let
+// go until the whole value is within 8 KiB. A skip for the same ask as the newest event leaves it unchanged when it repeats that
+// skip's reason, or is 'in-ring' right after that ask's outcome.
+export const traceWith = (previous: unknown, ev: StoryTraceEvent): { v: 1; events: StoryTraceEvent[] } => {
+  const item = recordOf(previous)
+  const old = item.v === 1 && Array.isArray(item.events) ? item.events.filter(isObject).map(e => e as StoryTraceEvent) : []
+  const last = old[old.length - 1]
+  const isRepeat = last?.ev === 'skip' && last.why === ev.why
+  const isAfterOutcome = last?.ev === 'outcome' && ev.why === 'in-ring'
+  if (ev.ev === 'skip' && last?.ask === ev.ask && (isRepeat || isAfterOutcome)) {
+    return { v: 1, events: old }
+  }
+  const cut = Object.fromEntries(
+    Object.entries(ev).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, TRACE_VALUE_MAX) : value]),
+  ) as StoryTraceEvent
+  const kept = [...old, cut].slice(-STORY_TRACE_MAX)
+  while (kept.length > 1 && bytesOf(JSON.stringify({ v: 1, events: kept })) > STORY_TRACE_MAX_BYTES) {
+    kept.shift()
+  }
+
+  return { v: 1, events: kept }
 }
 
 // ---- the kit ----
@@ -222,7 +282,7 @@ const SHAPE = [
   '"beats":[{"cue":<where the beat happens: "road", "arrive", or any short setting, up to 32 characters>,"kind":"meet"|"farewell"|"return"|"moment"|"thread"|"setpiece"|"teaser","line":<up to 140 characters>,"short":<a bubble line, up to 48 characters>,"who":[<the cast ids or newcomer refs the beat needs>],"place":<optional cast id or newcomer ref of a place the beat is set in>,"crowd":<optional count 0..99 of unnamed onlookers, for a setpiece>}] (1 to 4 beats),',
   '"newcomers":[{"ref":"n1".."n9","role":"figure"|"place"|"thing","kind":<a lowercase word or two, up to 16 characters>,"trait":<up to 48 characters>,"kit":<optional kit object>}],',
   '"departs":[<cast ids that leave the story>],"thread":<the open thread as up to 48 characters, or null>,',
-  '"interpretations":[{"current":<a current kind from the ask>,"gist":<up to 48 characters>}],',
+  '"interpretations":[{"current":<a current kind from the ask>,"gist":<a short phrase of about 6 words, up to 48 characters>}],',
   '"plants":[{"due_days":1..3,"kind":<a lowercase word>,"target":<optional cast id or newcomer ref>,"payload":<optional flat JSON object, at most 256 bytes>}],',
   '"wants":[<up to 48 characters each>]}',
 ].join('\n')
@@ -237,6 +297,7 @@ export const storyPromptOf = (askText: string, note: string): string => {
     '- Past and present only. Use only the cast ids from the ask in who, departs and plant targets, plus the refs of your own newcomers.',
     '- Names are never invented: a newcomer carries a ref and no name, and lines name it by its kind only.',
     '- A newcomer may carry a kit, a JSON object drawn only from this vocabulary (a form, a size, a main and a trim colour, the parts that form takes, at most four features for a building or an object, "rests" as ground, air:<band> for a beast or a light, or on:<ref> to sit on another thing of the beat (a cast id or a newcomer ref of this reply; a chain such as lantern on crate on cart is fine), and "pulled_by" only on an object, holding a beast kit). A kit outside the vocabulary is dropped and the app picks one.',
+    'A kit looks like {"form":"person","size":"m","main":"denim","trim":"wood","hat":"brim","held":"bundle"}: form, size, main and trim are required, and the parts of that form sit at the top level, never under a "slots" key.',
     `The kit vocabulary: ${STORY_KIT_VOCAB}`,
     '- A setpiece may set a crowd count of unnamed onlookers.',
     SHAPE,
@@ -248,9 +309,25 @@ export const storyPromptOf = (askText: string, note: string): string => {
   return lines.join('\n')
 }
 
-// The retry's note carries only which check failed, a word the code chose.
-export const storyRetryNote = (why: string) =>
-  `An earlier attempt failed the "${SAFE_WHY_RE.test(why) ? why : 'shape'}" check. Reply with only the JSON object and keep to every rule.`
+// The rule a text field's reason word stands for, fixed text the code chose.
+const RETRY_RULES: Record<string, string> = {
+  summary: `The summary is one line of 1 to ${SUMMARY_MAX} characters.`,
+  thread: `The thread is null or 1 to ${SMALL_MAX} characters.`,
+  line: `Each beat line is 1 to ${LINE_MAX} characters.`,
+  short: `Each beat short is a bubble line of 1 to ${SHORT_MAX} characters.`,
+  newcomer_kind: 'A newcomer kind is a lowercase word or two of 1 to 16 characters: letters, spaces and hyphens only.',
+  trait: `Each newcomer trait is 1 to ${SMALL_MAX} characters.`,
+  gist: `Each gist is a short phrase of about 6 words, 1 to ${SMALL_MAX} characters.`,
+  want: `Each want is 1 to ${SMALL_MAX} characters.`,
+}
+
+// The retry's note carries only which check failed, a word the code chose, and for a text field that word's fixed rule.
+export const storyRetryNote = (why: string) => {
+  const word = SAFE_WHY_RE.test(why) ? why : 'shape'
+  const rule = Object.hasOwn(RETRY_RULES, word) ? ` ${RETRY_RULES[word]} All text is printable ASCII with no banned words.` : ''
+
+  return `An earlier attempt failed the "${word}" check.${rule} Reply with only the JSON object and keep to every rule.`
+}
 
 // ---- the reply ----
 
@@ -270,7 +347,9 @@ export type StoryReply = {
   wants: string[]
 }
 export type StoryDeclined = { declined: true; id: string; v: 1 }
-export type StoryChecked = { ok: true; reply: StoryReply } | { ok: false; why: string }
+// A failure carries `field` (a path such as `beats[1].line`) and `value` (the offending raw value, shortened) for the dev log only;
+// the retry note never uses them.
+export type StoryChecked = { ok: true; reply: StoryReply } | { ok: false; why: string; field?: string; value?: string }
 
 // A model's reply text as a value: fences and talk around the object are let go. Over the byte cap, or anything that is not
 // one JSON object, is nothing.
@@ -287,42 +366,62 @@ const isText = (value: unknown, min: number, max: number): value is string =>
 const hasOnly = (item: Record<string, unknown>, keys: readonly string[], required: readonly string[]) =>
   Object.keys(item).every(key => keys.includes(key)) && required.every(key => Object.hasOwn(item, key))
 
-const fail = (why: string): StoryChecked => ({ ok: false, why })
+const VALUE_SHOWN_MAX = 120
+
+// A raw value as text for the dev log, cut to a fixed length.
+const shown = (value: unknown): string | undefined => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value)
+
+  return text === undefined ? undefined : text.length > VALUE_SHOWN_MAX ? `${text.slice(0, VALUE_SHOWN_MAX)}...` : text
+}
+
+const fail = (why: string, field?: string, value?: unknown): StoryChecked => {
+  const text = field === undefined ? undefined : shown(value)
+
+  return { ok: false, why, ...(field === undefined ? {} : { field }), ...(text === undefined ? {} : { value: text }) }
+}
 
 // The reply as a value of the right shape, or the fixed word of the first check that failed. Strict and fail closed: exactly the
 // known keys, the ask's id, and every text held to `isText`. The reply that comes back is rebuilt field by field in sorted key
 // order, so nothing the model added is carried through. An invalid kit is dropped from its newcomer.
 export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | 'cast' | 'currents'>): StoryChecked => {
   if (!isObject(parsed) || !hasOnly(parsed, ['beats', 'departs', 'id', 'interpretations', 'newcomers', 'plants', 'summary', 'thread', 'v', 'wants'], ['beats', 'departs', 'id', 'interpretations', 'newcomers', 'plants', 'summary', 'thread', 'v', 'wants'])) {
-    return fail('shape')
+    return fail('shape', 'reply', parsed)
   }
   if (parsed.v !== 1) {
-    return fail('shape')
+    return fail('shape', 'v', parsed.v)
   }
   if (parsed.id !== ask.id) {
-    return fail('id')
+    return fail('id', 'id', parsed.id)
   }
   if (!isText(parsed.summary, 1, SUMMARY_MAX)) {
-    return fail('text')
+    return fail('summary', 'summary', parsed.summary)
   }
   if (parsed.thread !== null && !isText(parsed.thread, 1, SMALL_MAX)) {
-    return fail('text')
+    return fail('thread', 'thread', parsed.thread)
   }
   // The newcomers first: their refs are what a beat or a plant may name besides the cast.
   if (!Array.isArray(parsed.newcomers) || parsed.newcomers.length > 9) {
-    return fail('newcomers')
+    return fail('newcomers', 'newcomers', parsed.newcomers)
   }
   const newcomers: StoryNewcomer[] = []
   const refs = new Set<string>()
-  for (const raw of parsed.newcomers) {
+  for (const [at, raw] of parsed.newcomers.entries()) {
+    const where = `newcomers[${at}]`
     if (!isObject(raw) || !hasOnly(raw, ['kind', 'kit', 'ref', 'role', 'trait'], ['kind', 'ref', 'role', 'trait'])) {
-      return fail('newcomers')
+      return fail('newcomers', where, raw)
     }
-    if (typeof raw.ref !== 'string' || !REF_RE.test(raw.ref) || refs.has(raw.ref) || !ROLES.includes(raw.role as never)) {
-      return fail('newcomers')
+    if (typeof raw.ref !== 'string' || !REF_RE.test(raw.ref) || refs.has(raw.ref)) {
+      return fail('newcomers', `${where}.ref`, raw.ref)
     }
-    if (typeof raw.kind !== 'string' || !KIND_RE.test(raw.kind) || !isText(raw.kind, 1, 16) || !isText(raw.trait, 1, SMALL_MAX)) {
-      return fail('text')
+    if (!ROLES.includes(raw.role as never)) {
+      return fail('newcomers', `${where}.role`, raw.role)
+    }
+    if (typeof raw.kind !== 'string' || !KIND_RE.test(raw.kind) || !isText(raw.kind, 1, 16)) {
+      return fail('newcomer_kind', `${where}.kind`, raw.kind)
+    }
+    if (!isText(raw.trait, 1, SMALL_MAX)) {
+      return fail('trait', `${where}.trait`, raw.trait)
     }
     refs.add(raw.ref)
     const admitted = Object.hasOwn(raw, 'kit') ? kitOf(raw.kit) : undefined
@@ -332,27 +431,34 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
   const isNamable = (value: unknown): value is string => typeof value === 'string' && (ask.cast.includes(value) || refs.has(value))
 
   if (!Array.isArray(parsed.beats) || parsed.beats.length < 1 || parsed.beats.length > BEATS_MAX) {
-    return fail('beats')
+    return fail('beats', 'beats', parsed.beats)
   }
   const beats: StoryBeat[] = []
-  for (const raw of parsed.beats) {
+  for (const [at, raw] of parsed.beats.entries()) {
+    const where = `beats[${at}]`
     if (!isObject(raw) || !hasOnly(raw, ['cue', 'crowd', 'kind', 'line', 'place', 'short', 'who'], ['cue', 'kind', 'line', 'short', 'who'])) {
-      return fail('beats')
+      return fail('beats', where, raw)
     }
-    if (!isText(raw.cue, 1, CUE_MAX) || !BEAT_KINDS.includes(raw.kind as never)) {
-      return fail('beats')
+    if (!isText(raw.cue, 1, CUE_MAX)) {
+      return fail('beats', `${where}.cue`, raw.cue)
     }
-    if (!isText(raw.line, 1, LINE_MAX) || !isText(raw.short, 1, SHORT_MAX)) {
-      return fail('text')
+    if (!BEAT_KINDS.includes(raw.kind as never)) {
+      return fail('beats', `${where}.kind`, raw.kind)
+    }
+    if (!isText(raw.line, 1, LINE_MAX)) {
+      return fail('line', `${where}.line`, raw.line)
+    }
+    if (!isText(raw.short, 1, SHORT_MAX)) {
+      return fail('short', `${where}.short`, raw.short)
     }
     if (!Array.isArray(raw.who) || !raw.who.every(isNamable) || new Set(raw.who).size !== raw.who.length) {
-      return fail('who')
+      return fail('who', `${where}.who`, raw.who)
     }
     if (Object.hasOwn(raw, 'place') && !isNamable(raw.place)) {
-      return fail('who')
+      return fail('who', `${where}.place`, raw.place)
     }
     if (Object.hasOwn(raw, 'crowd') && !(typeof raw.crowd === 'number' && Number.isInteger(raw.crowd) && raw.crowd >= 0 && raw.crowd <= CROWD_MAX)) {
-      return fail('beats')
+      return fail('beats', `${where}.crowd`, raw.crowd)
     }
     beats.push({
       cue: raw.cue,
@@ -366,48 +472,54 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
   }
 
   if (!Array.isArray(parsed.departs) || parsed.departs.length > CAST_MAX || !parsed.departs.every(one => typeof one === 'string' && ask.cast.includes(one))) {
-    return fail('departs')
+    return fail('departs', 'departs', parsed.departs)
   }
   if (!Array.isArray(parsed.wants) || parsed.wants.length > LIST_MAX || !parsed.wants.every(one => isText(one, 1, SMALL_MAX))) {
-    return fail('text')
+    return fail('want', 'wants', parsed.wants)
   }
 
   if (!Array.isArray(parsed.interpretations) || parsed.interpretations.length > LIST_MAX) {
-    return fail('interps')
+    return fail('interps', 'interpretations', parsed.interpretations)
   }
   const interpretations: StoryReply['interpretations'] = []
-  for (const raw of parsed.interpretations) {
+  for (const [at, raw] of parsed.interpretations.entries()) {
+    const where = `interpretations[${at}]`
     if (!isObject(raw) || !hasOnly(raw, ['current', 'gist'], ['current', 'gist']) || typeof raw.current !== 'string' || !ask.currents.includes(raw.current)) {
-      return fail('interps')
+      return fail('interps', where, raw)
     }
+    // A gist that is clean but too long only feeds the novelty penalty: it is dropped, as the app's canon would drop it.
     if (!isText(raw.gist, 1, SMALL_MAX)) {
-      return fail('text')
+      if (isText(raw.gist, 1, STORY_REPLY_MAX_BYTES)) {
+        continue
+      }
+      return fail('gist', `${where}.gist`, raw.gist)
     }
     interpretations.push({ current: raw.current, gist: raw.gist })
   }
 
   if (!Array.isArray(parsed.plants) || parsed.plants.length > LIST_MAX) {
-    return fail('plants')
+    return fail('plants', 'plants', parsed.plants)
   }
   const plants: StoryPlant[] = []
-  for (const raw of parsed.plants) {
+  for (const [at, raw] of parsed.plants.entries()) {
+    const where = `plants[${at}]`
     if (!isObject(raw) || !hasOnly(raw, ['due_days', 'kind', 'payload', 'target'], ['due_days', 'kind'])) {
-      return fail('plants')
+      return fail('plants', where, raw)
     }
     if (!Number.isInteger(raw.due_days) || (raw.due_days as number) < 1 || (raw.due_days as number) > 3) {
-      return fail('plants')
+      return fail('plants', `${where}.due_days`, raw.due_days)
     }
     if (typeof raw.kind !== 'string' || !PLANT_KIND_RE.test(raw.kind) || !isClean(raw.kind)) {
-      return fail('plants')
+      return fail('plants', `${where}.kind`, raw.kind)
     }
     if (Object.hasOwn(raw, 'target') && !isNamable(raw.target)) {
-      return fail('plants')
+      return fail('plants', `${where}.target`, raw.target)
     }
     let payload: StoryPlant['payload']
     if (Object.hasOwn(raw, 'payload')) {
       payload = payloadOf(raw.payload)
       if (payload === undefined) {
-        return fail('plants')
+        return fail('plants', `${where}.payload`, raw.payload)
       }
     }
     plants.push({
@@ -542,14 +654,28 @@ export type StoryResult = { reply: StoryReply } | { declined: StoryDeclined } | 
 
 // Asks the default model for the chapter, through `askModel`, each attempt reserved from the story budget. A reply that passes
 // the check is the result. Two attempts that both failed the check are a decline; a refusal, a timeout or no budget end with
-// nothing (the caller writes nothing), as does a first failure whose retry was not made.
+// nothing (the caller writes nothing), as does a first failure whose retry was not made. With `trace` (dev only) each checked
+// attempt and the outcome are traced; an attempt's ms runs from its reservation to the next one or the end.
 export async function askStory(
   $: EngineInterface,
   askText: string,
   ask: StoryAsk,
   reserve: () => Promise<boolean>,
+  log?: (line: string) => void,
+  trace?: (ev: Record<string, StoryTraceValue>) => void,
 ): Promise<StoryResult> {
   let failures = 0
+  let attempts = 0
+  const starts: number[] = []
+  const checked: Record<string, StoryTraceValue>[] = []
+  const timed = trace
+    ? async () => {
+        const isReserved = await reserve()
+        starts.push(Number(await $.clock.now()))
+
+        return isReserved
+      }
+    : reserve
   const reply = await askModel<StoryReply>(
     $,
     {
@@ -558,21 +684,53 @@ export async function askStory(
       prompt: note => storyPromptOf(askText, note),
       maxTokens: STORY_TOKEN_CAP,
       check: text => {
-        const checked = validateStoryReply(parseStoryReply(text), ask)
-        if (checked.ok) {
-          return { ok: true, value: checked.reply }
+        attempts += 1
+        const result = validateStoryReply(parseStoryReply(text), ask)
+        if (result.ok) {
+          checked.push({ n: attempts, bytes: bytesOf(text), ok: true })
+
+          return { ok: true, value: result.reply }
         }
         failures += 1
+        const size = bytesOf(text) > STORY_REPLY_MAX_BYTES
+        const why = size ? 'size' : result.why
+        checked.push({
+          n: attempts,
+          bytes: bytesOf(text),
+          ok: false,
+          why,
+          ...(!size && result.field !== undefined ? { field: result.field } : {}),
+          ...(!size && result.value !== undefined ? { value: result.value } : {}),
+        })
+        const at = !size && result.field !== undefined ? ` at ${result.field}` : ''
+        const what = size ? `: ${bytesOf(text)} bytes` : result.value === undefined ? '' : `: "${result.value}"`
+        log?.(`jeb story: ask ${ask.id} attempt ${attempts}: failed ${why}${at}${what}`)
 
-        return { ok: false, why: bytesOf(text) > STORY_REPLY_MAX_BYTES ? 'size' : checked.why }
+        return { ok: false, why }
       },
       retryNote: storyRetryNote,
     },
-    reserve,
+    timed,
   )
+  if (trace) {
+    const end = Number(await $.clock.now())
+    for (const [i, attempt] of checked.entries()) {
+      const from = starts[i] ?? end
+      trace({ ev: 'attempt', ask: ask.id, ...attempt, ms: Math.max(0, (starts[i + 1] ?? end) - from) })
+    }
+    trace({ ev: 'outcome', ask: ask.id, result: reply ? 'replied' : failures >= 2 ? 'declined' : 'none' })
+  }
   if (reply) {
+    log?.(`jeb story: ask ${ask.id} replied (${reply.beats.length} beats, ${reply.newcomers.length} newcomers)`)
+
     return { reply }
   }
+  if (failures >= 2) {
+    log?.(`jeb story: ask ${ask.id} declined after 2 failed checks`)
 
-  return failures >= 2 ? { declined: declinedOf(ask.id) } : undefined
+    return { declined: declinedOf(ask.id) }
+  }
+  log?.(`jeb story: ask ${ask.id} no result (refused, timed out or no budget)`)
+
+  return undefined
 }

@@ -5,16 +5,21 @@ import { APP_FILES } from '../hooks/app-file'
 import { isClean } from '../hooks/surprise'
 import {
   askOf,
+  askReasonOf,
   parseStoryReply,
   ringWith,
+  STORY_ASK_AHEAD_S,
   STORY_DAILY_CAP,
   STORY_KIT_VOCAB,
   storyKitJson,
   STORY_PROMPT_V,
   STORY_TOKEN_CAP,
+  STORY_TRACE_MAX,
+  STORY_TRACE_MAX_BYTES,
   storyPromptOf,
   storyRetryNote,
   storySystemPrompt,
+  traceWith,
   validateStoryReply,
 } from '../hooks/story'
 import {
@@ -61,6 +66,12 @@ test('ST0 askOf reads the contract ask, and only a fresh, well-formed one', () =
   }
   const big = JSON.stringify({ ...base, recent: ['x'.repeat(7000)] })
   expect(askOf(big, STORY_CONTRACT_AT)).toBeUndefined()
+})
+
+test('ST0b an ask stamped ahead of now is taken only within the clock allowance', () => {
+  expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - STORY_ASK_AHEAD_S)).toBeDefined()
+  expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - STORY_ASK_AHEAD_S - 1)).toBeUndefined()
+  expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - 3 * 86_400)).toBeUndefined()
 })
 
 // ---- the reply ----
@@ -116,7 +127,8 @@ test('ST3 malformed replies built from the contract fail with a fixed word', () 
     longSummary: mutate(r => (r.summary = 'a'.repeat(81))),
     thread: mutate(r => (r.thread = 5)),
     interp: mutate(r => (r.interpretations = [{ current: 'stormy', gist: 'a gist' }])),
-    interpGist: mutate(r => (r.interpretations = [{ current: 'busy', gist: 'a'.repeat(49) }])),
+    interpGist: mutate(r => (r.interpretations = [{ current: 'busy', gist: 'a damn gist' }])),
+    interpGistEmpty: mutate(r => (r.interpretations = [{ current: 'busy', gist: '' }])),
     departs: mutate(r => (r.departs = ['nobody'])),
     dueZero: mutate(r => (r.plants = [{ due_days: 0, kind: 'mood' }]), newcomerReply),
     dueFour: mutate(r => (r.plants[0].due_days = 4), newcomerReply),
@@ -143,6 +155,16 @@ test('ST3 malformed replies built from the contract fail with a fixed word', () 
   expect(check(undefined).ok).toBe(false)
 })
 
+test('ST3c a failure names its field and the offending value, shortened', () => {
+  const bad = check({ ...reply(), summary: 'a damn xylophonist' })
+  expect(bad).toEqual({ ok: false, why: 'summary', field: 'summary', value: 'a damn xylophonist' })
+  const beats = reply()
+  beats.beats[0].line = 'x@y'
+  expect(check(beats)).toMatchObject({ ok: false, why: 'line', field: 'beats[0].line', value: 'x@y' })
+  const long = check({ ...reply(), summary: 'a'.repeat(400) + '@' })
+  expect(long.ok === false && long.value?.length).toBe(123)
+})
+
 test('ST3b a beat may name any number of people, once each', () => {
   const ids = ['e0123456789ab', 'e0123456789ac', 'e0123456789ad', 'e0123456789ae', 'e0123456789af']
   const base = JSON.parse(STORY_ASK_CONTRACT)
@@ -156,6 +178,41 @@ test('ST3b a beat may name any number of people, once each', () => {
   const dup = validateStoryReply(r, wide)
   expect(dup.ok).toBe(false)
   expect(!dup.ok && dup.why).toBe('who')
+})
+
+test('ST6 a clean gist over 48 characters drops its interpretation and keeps the reply; a gist that fails its words fails the reply', () => {
+  const r = reply()
+  r.interpretations = [
+    { current: 'busy', gist: 'Hands and neighbors gone off; a letter fills the quiet' },
+    { current: 'busy', gist: 'a busy stretch' },
+  ]
+  const checked = check(r)
+  expect(checked.ok && checked.reply.interpretations).toEqual([{ current: 'busy', gist: 'a busy stretch' }])
+  expect(checked.ok && checked.reply.beats).toEqual(reply().beats)
+  const dirty = reply()
+  dirty.interpretations = [{ current: 'busy', gist: `a damn ${'x'.repeat(60)}` }]
+  expect(check(dirty)).toMatchObject({ ok: false, why: 'gist', field: 'interpretations[0].gist' })
+  const odd = reply()
+  odd.interpretations = [{ current: 'busy', gist: 7 }]
+  expect(why(odd)).toBe('gist')
+})
+
+// The two replies Haiku gave for ask a7ed6df59c4ba (a dev run, 2026-12-21). Each failed only on a gist over 48 characters; both
+// kits are off the vocabulary's shape (flat slots without main and trim; slots nested under "slots").
+const HAIKU_ASK = { id: 'a7ed6df59c4ba', cast: ['e7827b4b25dde', 'e124063a778fe', 'e082ac4d12366', 'e3cc8f13e9d3f'], currents: ['away'] }
+const HAIKU_REPLIES = [
+  '{"v":1,"id":"a7ed6df59c4ba","summary":"A tinker brings a letter down the road for Elmer while the farm sits quiet","beats":[{"cue":"road","kind":"meet","line":"At Buck Flat, Alma Kessler stops short when a tinker steps out of the laurel with a pack of mended pans.","short":"Pans clanking at the crossroads.","who":["e082ac4d12366","n1"],"place":"e124063a778fe"},{"cue":"arrive","kind":"thread","line":"The tinker pulls a sealed letter from his coat and asks Alma to carry it up to Hog Knob for the hired hand.","short":"This one\'s for Elmer, come Christmas.","who":["e082ac4d12366","n1","e3cc8f13e9d3f"],"place":"e7827b4b25dde"}],"newcomers":[{"ref":"n1","role":"figure","kind":"tinker","trait":"mends pots, long-traveled, quiet smile","kit":{"form":"person","size":"m","build":"slim","hair":"long","beard":"short","hat":"brim","lower":"trousers","skin":"tan","held":"bundle"}}],"departs":[],"thread":"letter for Elmer at Hog Knob","interpretations":[{"current":"away","gist":"Hands and neighbors gone off; a letter fills the quiet"}],"plants":[{"due_days":2,"kind":"letter","target":"e3cc8f13e9d3f","payload":{"from":"tinker"}}],"wants":["a name for the tinker\'s road"]}',
+  '{"v":1,"id":"a7ed6df59c4ba","summary":"Alma meets a mail rider at Buck Flat; Elmer\'s letter is still on the road.","beats":[{"cue":"road","kind":"meet","line":"At Buck Flat, Alma Kessler waves down a mail rider on foot, one hand on a sealed envelope that bears Elmer Hensley\'s careful handwriting.","short":"Is that Elmer\'s hand on the envelope?","who":["e082ac4d12366","n1"],"place":"e124063a778fe"},{"cue":"arrive","kind":"moment","line":"Alma reaches Hog Knob, sets a jar of apple cinnamon on the porch rail, and leaves the letter unopened for Elmer to read when he is home.","short":"Keep the porch light on, he\'ll be back.","who":["e082ac4d12366","e3cc8f13e9d3f"],"place":"e7827b4b25dde"}],"newcomers":[{"ref":"n1","role":"figure","kind":"mail rider","trait":"carries news on foot down the hill road","kit":{"form":"person","size":"m","main":"denim","trim":"wood","rests":"ground","slots":{"build":"slim","hat":"brim","held":"bundle","lower":"trousers","skin":"tan"}}}],"departs":[],"thread":"Elmer\'s letter waits unopened at Hog Knob.","interpretations":[{"current":"away","gist":"The road keeps Elmer off the farm; a letter carries him back."}],"plants":[{"due_days":2,"kind":"letter","target":"e3cc8f13e9d3f","payload":{"note":"Elmer reads the letter at the spring"}}],"wants":["a moment at the spring with the letter"]}',
+]
+
+test('ST6b both real Haiku replies of a declined ask now validate, without their gist and their kit', () => {
+  for (const [at, text] of HAIKU_REPLIES.entries()) {
+    const checked = validateStoryReply(parseStoryReply(text), HAIKU_ASK)
+    expect(checked.ok, `reply ${at + 1}`).toBe(true)
+    expect(checked.ok && checked.reply.interpretations, `reply ${at + 1}`).toEqual([])
+    expect(checked.ok && checked.reply.newcomers[0]?.kit, `reply ${at + 1}`).toBeUndefined()
+    expect(checked.ok && checked.reply.beats.length, `reply ${at + 1}`).toBe(2)
+  }
 })
 
 test('ST4 an invalid kit is dropped and the rest of the reply is kept', () => {
@@ -241,7 +298,7 @@ test('CP5 the banned words of surprise.ts match the contract list', () => {
     expect(isClean(word), word).toBe(false)
     const r = reply()
     r.summary = `Orrin says ${word} twice.`
-    expect(why(r), word).toBe('text')
+    expect(why(r), word).toBe('summary')
   }
   expect(isClean('moonshine and cider')).toBe(true)
 })
@@ -265,12 +322,46 @@ test('SH6 the prompt is a function of the ask file only', () => {
   expect(/\$\.|Date|random|process\./.test(source)).toBe(false)
   expect(storySystemPrompt()).toContain('Showrunner')
   expect(storySystemPrompt()).toContain('Continuity')
-  expect(STORY_PROMPT_V).toBe(2)
+  expect(STORY_PROMPT_V).toBe(3)
   expect(STORY_TOKEN_CAP).toBe(900)
   const prompt = storyPromptOf(STORY_ASK_CONTRACT, '')
   for (const rule of ['seeds', 'work', 'homage', 'lyrics', 'surprise', 'past', 'kind']) {
     expect(prompt.toLowerCase(), rule).toContain(rule)
   }
+})
+
+test('SH2b each text field fails with its own reason word, and the retry note states that field\'s rule', () => {
+  const cases: [string, (r: Record<string, any>) => void, string][] = [
+    ['summary', r => (r.summary = 'a'.repeat(81)), '80'],
+    ['thread', r => (r.thread = 'a'.repeat(49)), '48'],
+    ['line', r => (r.beats[0].line = 'a'.repeat(141)), '140'],
+    ['short', r => (r.beats[0].short = 'a'.repeat(49)), '48'],
+    ['newcomer_kind', r => (r.newcomers[0].kind = 'Tinker!'), '16'],
+    ['trait', r => (r.newcomers[0].trait = 'a'.repeat(49)), '48'],
+    ['gist', r => (r.interpretations = [{ current: 'busy', gist: 'a damn gist' }]), '48'],
+    ['want', r => (r.wants = ['a'.repeat(49)]), '48'],
+  ]
+  for (const [word, change, limit] of cases) {
+    const r = word === 'newcomer_kind' || word === 'trait' ? newcomerReply() : reply()
+    change(r)
+    expect(why(r), word).toBe(word)
+    const note = storyRetryNote(word)
+    expect(note, word).toContain(`"${word}"`)
+    expect(note, word).toContain(limit)
+    expect(note, word).toMatch(/^[\x20-\x7e]+$/)
+  }
+  expect(new Set(cases.map(([word]) => storyRetryNote(word))).size).toBe(cases.length)
+  expect(storyRetryNote('beats')).toBe('An earlier attempt failed the "beats" check. Reply with only the JSON object and keep to every rule.')
+  expect(storyRetryNote('Not A Word')).toContain('"shape"')
+})
+
+test('SH6b the prompt shows a kit the check admits and asks for a short gist', () => {
+  const prompt = storyPromptOf(STORY_ASK_CONTRACT, '')
+  const example = /A kit looks like (\{[^}]*\})/.exec(prompt)?.[1]
+  expect(example).toBeDefined()
+  expect(storyKitJson(JSON.parse(example!))).toBeDefined()
+  expect(prompt).toContain('never under a "slots" key')
+  expect(prompt).toContain('"gist":<a short phrase of about 6 words, up to 48 characters>')
 })
 
 // ---- the ring ----
@@ -317,7 +408,10 @@ const modelCalls: { system: string; prompt: string }[] = []
 const reads: string[] = []
 let clk: MockClock
 let flagsFile: string | undefined
+const devLines: string[] = []
+let devOn = false
 let onSet: ((key: string) => void) | undefined
+let usageUsd: number[] | 'throws' | undefined
 let answer: (n: number, prompt: string) => { isAnswered: boolean; text?: string } = () => ({ isAnswered: true, text: STORY_REPLY_CONTRACT })
 const ASK_PATH = '/home/jeb/Library/Application Support/Jeb/story-ask.json'
 const copy = (value: unknown) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
@@ -328,6 +422,9 @@ const DAY = '2026-05-28'
 const rig = (on: any, entries: Record<string, unknown>, askFile: string | undefined, nowS = STORY_CONTRACT_AT + 10) => {
   db.clear()
   for (const [key, value] of Object.entries(entries)) {
+    if (key === '__dev' || key === '__headless') {
+      continue
+    }
     db.set(key, copy(value))
   }
   modelCalls.length = 0
@@ -335,9 +432,24 @@ const rig = (on: any, entries: Record<string, unknown>, askFile: string | undefi
   answer = () => ({ isAnswered: true, text: STORY_REPLY_CONTRACT })
   flagsFile = undefined
   onSet = undefined
+  devLines.length = 0
+  devOn = false
+  usageUsd = undefined
   const clock = mock.clock(on, { now: nowS * 1000 })
   clk = clock
-  mock.env(on, { HOME: '/home/jeb', JEB_VISITS: 'off', JEB_UNLOCKS: 'off', JEB_NEWS: 'null' })
+  mock.env(on, {
+    HOME: '/home/jeb',
+    JEB_VISITS: 'off',
+    JEB_UNLOCKS: 'off',
+    JEB_NEWS: 'null',
+    ...(entries.__dev ? { JEB_DEV: '1' } : {}),
+    ...(entries.__headless ? { JEB_STORY_HEADLESS: '1' } : {}),
+  })
+  on('ui.log', (_: any, e: any) => {
+    devLines.push(String(e.text))
+
+    return { value: undefined }
+  })
   on('fs.read', (_: any, e: any) => {
     const path = (e as { path: string }).path
     reads.push(path)
@@ -377,6 +489,14 @@ const rig = (on: any, entries: Record<string, unknown>, askFile: string | undefi
   on('command.register', () => ({ value: { command: 'jeb' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'me' }))
+  on('session.usage', () => {
+    if (usageUsd === 'throws') {
+      throw new Error('no ledger')
+    }
+    const usd = usageUsd?.shift()
+
+    return { value: { startedAt: 0, context: {}, rateLimits: [], ...(usd === undefined ? {} : { cost: { usd } }) } }
+  })
   on('session.root', () => ({ value: '/w/api' }))
   on('session.repo', () => ({ value: { root: '/w/api', remote: null, internal: false, name: null } }))
   on('agent.list', () => ({ value: [] }))
@@ -390,6 +510,7 @@ const rig = (on: any, entries: Record<string, unknown>, askFile: string | undefi
 }
 
 const start = ($: any) => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+const startHeadless = ($: any) => $.session.start({ cwd: '/', surface: 'print', isInteractive: false })
 const settle = async () => {
   for (let i = 0; i < 6; i += 1) {
     await clk.advance(MINUTE)
@@ -460,7 +581,7 @@ test('SH2 the retry prompt adds only the reason word, never the rejected text', 
   expect(modelCalls.length).toBe(2)
   const [first, second] = [modelCalls[0]!.prompt, modelCalls[1]!.prompt]
   expect(first).toBe(storyPromptOf(STORY_ASK_CONTRACT, ''))
-  expect(second).toBe(storyPromptOf(STORY_ASK_CONTRACT, storyRetryNote('text')))
+  expect(second).toBe(storyPromptOf(STORY_ASK_CONTRACT, storyRetryNote('summary')))
   expect(second.startsWith(first)).toBe(true)
   expect(second).not.toContain('xylophonist')
 })
@@ -493,6 +614,35 @@ test('SH5 two failed checks write a declined entry for that ask', { timeoutMs: 1
   expect(JSON.stringify(ringNow()?.[0])).toBe(STORY_DECLINED_CONTRACT.replace('a00000000000c', ASK_ID))
 })
 
+test('SH10 with JEB_DEV a failed check logs its field and the outcome; the retry prompt never carries them', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT)
+  answer = () => ({ isAnswered: true, text: BAD })
+  await start($)
+  await settle()
+  const story = devLines.filter(line => line.startsWith('jeb story:'))
+  expect(story[0]).toBe(`jeb story: ask ${ASK_ID} attempt 1: failed summary at summary: "a damn xylophonist"`)
+  expect(story[1]).toContain('attempt 2: failed summary at summary')
+  expect(story[2]).toBe(`jeb story: ask ${ASK_ID} declined after 2 failed checks`)
+  expect(modelCalls[1]!.prompt).not.toContain('xylophonist')
+  expect(modelCalls[1]!.prompt).not.toContain('at summary')
+})
+
+test('SH10 a reply that passes logs its outcome', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT)
+  await start($)
+  await settle()
+  expect(devLines.some(line => line.startsWith(`jeb story: ask ${ASK_ID} replied (`))).toBe(true)
+})
+
+test('SH10 without JEB_DEV nothing is logged, and the ask still runs as before', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, {}, STORY_ASK_CONTRACT)
+  answer = () => ({ isAnswered: true, text: BAD })
+  await start($)
+  await settle()
+  expect(devLines.length).toBe(0)
+  expect(ringNow()).toEqual([{ declined: true, id: ASK_ID, v: 1 }])
+})
+
 test('SH8 no ask file means no call', { timeoutMs: 120_000 }, async ($, on) => {
   rig(on, {}, undefined)
   await start($)
@@ -507,6 +657,55 @@ test('SH8 an ask past its ttl means no call and no claim', { timeoutMs: 120_000 
   expect(modelCalls.length).toBe(0)
   expect(db.has('story')).toBe(false)
   expect(db.has('storyTaken')).toBe(false)
+})
+
+test('SH8 an ask stamped days ahead (a dev time skip) means no call and no claim', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, {}, STORY_ASK_CONTRACT, STORY_CONTRACT_AT - 3 * 86_400)
+  await start($)
+  await settle()
+  expect(modelCalls.length).toBe(0)
+  expect(db.has('story')).toBe(false)
+  expect(db.has('storyTaken')).toBe(false)
+})
+
+test('SH11 with JEB_DEV and JEB_STORY_HEADLESS a non-interactive session runs the ask once at start', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true, __headless: true }, STORY_ASK_CONTRACT)
+  await startHeadless($)
+  expect(modelCalls.length).toBe(1)
+  expect(ringNow()?.map(e => e.id)).toEqual([ASK_ID])
+  expect(devLines.some(line => line.includes(`ask ${ASK_ID} replied`))).toBe(true)
+})
+
+test('SH11 without JEB_DEV the headless switch does nothing', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __headless: true }, STORY_ASK_CONTRACT)
+  await startHeadless($)
+  await settle()
+  expect(modelCalls.length).toBe(0)
+  expect(db.has('storyTaken')).toBe(false)
+})
+
+test('SH11 JEB_DEV alone does not run the ask in a non-interactive session', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT)
+  await startHeadless($)
+  await settle()
+  expect(modelCalls.length).toBe(0)
+  expect(db.has('storyTaken')).toBe(false)
+})
+
+test('SH11 a non-interactive session alone does not run the ask', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, {}, STORY_ASK_CONTRACT)
+  await startHeadless($)
+  await settle()
+  expect(modelCalls.length).toBe(0)
+  expect(db.has('storyTaken')).toBe(false)
+})
+
+test('SH11 a headless run still honours the app having Creative drops off', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true, __headless: true }, STORY_ASK_CONTRACT)
+  flagsFile = '{"creativeDrops":false}'
+  await startHeadless($)
+  expect(modelCalls.length).toBe(0)
+  expect(reads).not.toContain(ASK_PATH)
 })
 
 test('SH8 the app having Creative drops off means the ask file is not even read', { timeoutMs: 120_000 }, async ($, on) => {
@@ -568,4 +767,145 @@ test('GD1 only flags.json and story-ask.json are read, and the ask file only whe
   for (const path of reads) {
     expect(/\/(flags|scope|story-ask)\.json$/.test(path), path).toBe(true)
   }
+})
+
+// ---- the dev trace (3.14 step 8b) ----
+
+const traceNow = () => (db.get('devStoryTrace') as { v: number; events: Record<string, unknown>[] } | undefined)?.events
+const kinds = () => traceNow()?.map(e => e.ev)
+
+test('TR1 traceWith keeps the newest 20 events within 8 KiB and cuts text values to 80 characters', () => {
+  let saved: unknown
+  for (let i = 0; i < 50; i += 1) {
+    saved = traceWith(saved, { t: i, ev: 'attempt', ask: ASK_ID, value: 'x'.repeat(500) })
+  }
+  const events = (saved as { events: Record<string, unknown>[] }).events
+  expect(STORY_TRACE_MAX).toBe(20)
+  expect(STORY_TRACE_MAX_BYTES).toBe(8192)
+  expect(events.length).toBeLessThanOrEqual(20)
+  expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBeLessThanOrEqual(8192)
+  expect(events[events.length - 1]!.t).toBe(49)
+  expect(String(events[0]!.value).length).toBe(80)
+  expect(traceWith('junk', { t: 1, ev: 'seen' })).toEqual({ v: 1, events: [{ t: 1, ev: 'seen' }] })
+})
+
+test('TR1 a skip repeating the newest event for the same ask, or in-ring right after its outcome, is not added', () => {
+  const once = traceWith(undefined, { t: 1, ev: 'skip', ask: ASK_ID, why: 'in-ring' })
+  expect(traceWith(once, { t: 2, ev: 'skip', ask: ASK_ID, why: 'in-ring' })).toEqual(once)
+  expect((traceWith(once, { t: 2, ev: 'skip', ask: ASK_ID, why: 'claimed' }) as any).events).toHaveLength(2)
+  const replied = traceWith(undefined, { t: 1, ev: 'outcome', ask: ASK_ID, result: 'replied' })
+  expect(traceWith(replied, { t: 2, ev: 'skip', ask: ASK_ID, why: 'in-ring' })).toEqual(replied)
+  const seen = traceWith(undefined, { t: 1, ev: 'seen', ask: ASK_ID })
+  expect((traceWith(seen, { t: 2, ev: 'seen', ask: ASK_ID }) as any).events).toHaveLength(2)
+})
+
+test('TR2 askReasonOf tells no ask, expired, ahead and bad apart, and is undefined for a usable ask', () => {
+  expect(askReasonOf(undefined, STORY_CONTRACT_AT)).toBe('no-ask')
+  expect(askReasonOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 10)).toBeUndefined()
+  expect(askReasonOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 1800)).toBe('expired')
+  expect(askReasonOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - 3 * 86_400)).toBe('ahead')
+  expect(askReasonOf('not json', STORY_CONTRACT_AT)).toBe('bad')
+  expect(askReasonOf(JSON.stringify({ ...JSON.parse(STORY_ASK_CONTRACT), slot: 'noon' }), STORY_CONTRACT_AT)).toBe('bad')
+})
+
+test('TR3 with JEB_DEV a run traces seen, claim, the attempt and the outcome, under the salted session key', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT)
+  await start($)
+  await settle()
+  expect(kinds()).toEqual(['seen', 'claim', 'attempt', 'outcome'])
+  const [seen, , attempt, outcome] = traceNow()!
+  expect(seen).toMatchObject({ ask: ASK_ID, slot: 'am' })
+  expect(attempt).toMatchObject({ ask: ASK_ID, n: 1, ok: true, bytes: new TextEncoder().encode(STORY_REPLY_CONTRACT).length })
+  expect(typeof attempt!.ms).toBe('number')
+  expect(outcome).toMatchObject({ ask: ASK_ID, result: 'replied' })
+  for (const e of traceNow()!) {
+    expect(typeof e.t).toBe('number')
+    expect(e.s).not.toBe('me')
+  }
+  expect(JSON.stringify(db.get('devStoryTrace'))).not.toContain('"me"')
+})
+
+test('TR3 two failed checks trace each attempt with its reason, field and shortened value, then a decline', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT)
+  answer = () => ({ isAnswered: true, text: BAD })
+  await start($)
+  await settle()
+  expect(kinds()).toEqual(['seen', 'claim', 'attempt', 'attempt', 'outcome'])
+  const events = traceNow()!
+  expect(events[2]).toMatchObject({ n: 1, ok: false, why: 'summary', field: 'summary', value: 'a damn xylophonist' })
+  expect(events[3]).toMatchObject({ n: 2, ok: false, why: 'summary' })
+  expect(events[4]).toMatchObject({ result: 'declined' })
+})
+
+test('TR3 a timeout traces the outcome only, and the next check finds the ask still claimed', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT)
+  answer = () => ({ throws: true }) as any
+  await start($)
+  await settle()
+  expect(kinds()).toEqual(['seen', 'claim', 'outcome', 'skip'])
+  expect(traceNow()![2]).toMatchObject({ result: 'none' })
+  expect(traceNow()![3]).toMatchObject({ ask: ASK_ID, why: 'claimed' })
+})
+
+test('TR4 without JEB_DEV no trace is written', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, {}, STORY_ASK_CONTRACT)
+  await start($)
+  await settle()
+  expect(ringNow()?.map(e => e.id)).toEqual([ASK_ID])
+  expect(db.has('devStoryTrace')).toBe(false)
+})
+
+test('TR5 no ask file writes no trace', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, undefined)
+  await start($)
+  await settle()
+  await settle()
+  expect(db.has('devStoryTrace')).toBe(false)
+})
+
+test('TR5 an ask in the ring traces one skip however many checks see it', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true, story: { v: 1, ring: [JSON.parse(STORY_DECLINED_CONTRACT.replace('a00000000000c', ASK_ID))] } }, STORY_ASK_CONTRACT)
+  await start($)
+  await settle()
+  await settle()
+  expect(traceNow()).toHaveLength(1)
+  expect(traceNow()![0]).toMatchObject({ ev: 'skip', ask: ASK_ID, why: 'in-ring' })
+})
+
+test('TR5 an expired ask traces its reason once', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 1800)
+  await start($)
+  await settle()
+  expect(traceNow()?.map(e => e.why)).toEqual(['expired'])
+})
+
+test('TR5 an ask claimed elsewhere traces its reason once', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true, storyTaken: { day: DAY, ids: [], claims: [{ ask: ASK_ID, by: RIVAL }] } }, STORY_ASK_CONTRACT)
+  await start($)
+  await settle()
+  expect(traceNow()?.map(e => e.why)).toEqual(['claimed'])
+})
+
+test('TR6 a headless run traces the session cost delta around the ask', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true, __headless: true }, STORY_ASK_CONTRACT)
+  usageUsd = [0.01, 0.0125]
+  await startHeadless($)
+  expect(kinds()).toEqual(['seen', 'claim', 'attempt', 'outcome', 'cost'])
+  expect(traceNow()![4]).toMatchObject({ ask: ASK_ID, usd: 0.0025 })
+})
+
+test('TR6 a headless run whose usage cannot be read still runs the ask and traces no cost', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true, __headless: true }, STORY_ASK_CONTRACT)
+  usageUsd = 'throws'
+  await startHeadless($)
+  expect(ringNow()?.map(e => e.id)).toEqual([ASK_ID])
+  expect(kinds()).toEqual(['seen', 'claim', 'attempt', 'outcome'])
+})
+
+test('TR6 a headless run with Creative drops off traces why nothing ran', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, { __dev: true, __headless: true }, STORY_ASK_CONTRACT)
+  flagsFile = '{"creativeDrops":false}'
+  await startHeadless($)
+  expect(traceNow()?.map(e => [e.ev, e.why])).toEqual([['skip', 'drops-off']])
+  expect(reads).not.toContain(ASK_PATH)
 })

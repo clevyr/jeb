@@ -1,0 +1,122 @@
+play days=7 seed=1 creative=off start=2026-12-14 zone=America/Chicago hours=8-17
+2026-12-14 Mon sessions=3 live_minutes=283 asks=0 local=3 expired=0 beats=7 shown=2 outage=0
+2026-12-15 Tue sessions=1 live_minutes=264 asks=0 local=2 expired=0 beats=2 shown=0 outage=0
+2026-12-16 Wed sessions=2 live_minutes=357 asks=0 local=3 expired=0 beats=8 shown=0 outage=0
+2026-12-17 Thu sessions=3 live_minutes=271 asks=0 local=3 expired=0 beats=7 shown=3 outage=0
+2026-12-18 Fri sessions=3 live_minutes=233 asks=0 local=4 expired=0 beats=12 shown=5 outage=0
+2026-12-19 Sat sessions=0 live_minutes=0 asks=0 local=0 expired=0 beats=0 shown=0 outage=0
+2026-12-20 Sun sessions=0 live_minutes=0 asks=0 local=0 expired=0 beats=0 shown=0 outage=0
+outage days=0 flag=no
+== entities
+e26e805332605 figure fiddler 'Hattie Triplett' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"beard":"short","build":"tall","form":"person","hair":"curly","hat":"brim","lower":"trousers","main":"denim","rests":"ground","size":"l","skin":"pale","trim":"dirt"},"src":"kit"} seen=12-16 10:26 trait=plays for whoever listens
+edbb903da4a94 figure tinker 'Beulah Crabtree' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"beard":"long","build":"slim","form":"person","hair":"bald","hat":"cap","held":"tool","lower":"overalls","main":"copper","rests":"ground","size":"m","skin":"pale","trim":"pine"},"src":"kit"} seen=12-16 10:26 trait=fixes what the farm breaks
+e5f3af949c58b figure fisherman 'Vesta Cantrell' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"build":"broad","form":"person","hair":"curly","hat":"brim","held":"staff","lower":"skirt","main":"denim","rests":"ground","size":"s","skin":"pale","trim":"wood"},"src":"kit"} seen=12-16 10:50 trait=patient as a still pond
+e59952de8adb5 figure postmaster 'Sadie Pennington' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"beard":"mustache","build":"slim","form":"person","hair":"long","hat":"cap","held":"bundle","lower":"trousers","main":"denim","rests":"ground","size":"s","skin":"brown","trim":"red"},"src":"kit"} seen=12-16 10:26 trait=knows everybody's business
+ebd0965387565 place crossroads 'Sawmill Branch' here anchor=1 days=5 origin=local look={"b":2,"g":2,"kit":{"base":"path","form":"ground","main":"dirt","rests":"ground","size":"m","trim":"stone"},"src":"kit"} seen=12-18 14:00 trait=where the folks all pass through
+ecb3182c59353 figure fisherman 'June Kessler' leaving anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"build":"stocky","form":"person","hair":"curly","hat":"brim","held":"staff","lower":"skirt","main":"yellow","rests":"ground","size":"m","skin":"tan","trim":"white"},"src":"kit"} seen=12-15 11:00 trait=patient as a still pond
+e175ecccb6bae figure storyteller 'Josiah Pennington' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"beard":"long","build":"slim","form":"person","hair":"long","held":"tool","lower":"overalls","main":"denim","rests":"ground","size":"s","skin":"pale","trim":"corn"},"src":"kit"} seen=12-18 09:53 trait=spins a yarn out of nothin'
+ec7565ec65e15 figure neighbor 'June Burress' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"build":"slim","form":"person","hair":"long","lower":"trousers","main":"dirt","rests":"ground","size":"m","skin":"deep","trim":"green"},"src":"kit"} seen=12-18 09:53 trait=always brings a covered dish
+e12865d158340 figure peddler 'Arlo Hager' here anchor=1 days=3 origin=local look={"b":2,"g":2,"kit":{"beard":"mustache","build":"slim","form":"person","hair":"short","hat":"brim","held":"bundle","lower":"skirt","main":"copper","rests":"ground","size":"m","skin":"deep","trim":"denim"},"src":"kit"} seen=12-18 14:00 trait=sells whatever the road provides
+edd7dd0101641 figure neighbor 'Ida Gibson' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"beard":"short","build":"slim","form":"person","hair":"bald","hat":"hood","held":"basket","lower":"trousers","main":"stone","rests":"ground","size":"m","skin":"pale","trim":"red"},"src":"kit"} seen=12-18 14:00 trait=always brings a covered dish
+e82bd50dfdf64 figure tinker 'Flora Triplett' here anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"build":"slim","form":"person","hair":"curly","hat":"cap","held":"tool","lower":"skirt","main":"amber","rests":"ground","size":"m","skin":"brown","trim":"purple"},"src":"kit"} seen=12-18 14:00 trait=fixes what the farm breaks
+e5bb5e4128e56 place spring 'Bitter Ridge' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"base":"spout","form":"water","main":"denim","rests":"ground","size":"s","trim":"white"},"src":"kit"} seen=12-17 14:00 trait=cool, clear and easy to miss
+ea218e384542a figure tinker 'Homer Wilder' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"short","build":"slim","form":"person","hair":"bald","hat":"cap","held":"tool","lower":"overalls","main":"copper","rests":"ground","size":"m","skin":"tan","trim":"green"},"src":"kit"} seen=12-18 11:00 trait=fixes what the farm breaks
+e6f01b1bdc70e figure fisherman 'Boone Absher' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"long","build":"tall","form":"person","hair":"curly","hat":"brim","held":"staff","lower":"skirt","main":"purple","rests":"ground","size":"s","skin":"tan","trim":"pine"},"src":"kit"} seen=12-18 14:00 trait=patient as a still pond
+== gists
+i5db81db5d66a c0ba86e5a155b - local at=12-14 08:38 [no time to sit a spell]
+i962e561469c2 cd80b22a039eb - local at=12-14 08:38 [neighbors swapped stories by the stove]
+i39f0dc25a69e cbbf74fd1435a - local at=12-14 10:47 [slow and easy, like molasses]
+i4c7833e98dc6 c2933f68b9644 - local at=12-14 13:54 [somebody's overdue for supper]
+ia971979ede21 ccf69c2d366a8 - local at=12-14 13:54 [the party line is busy again]
+ic716142be66e c448ededbefa0 - local at=12-15 11:00 [a hush has settled over the place]
+i469f2f73efdf c6988b2dbfb05 - local at=12-16 10:26 [word travels quick down the lane]
+i50269849e379 cf87548a1bcbf - local at=12-16 10:26 [plenty of friendly faces around]
+i57d1623c2685 c4cfabfc66b1c - local at=12-16 13:55 [old ways make room for new ones]
+ib4a13164bd39 c2933f68b9644 - local at=12-16 13:55 [a gate stands open and nobody's home]
+ifb149432b3ac c28a3a4c2fa09 - local at=12-17 10:22 [two heads are better than one at the fence]
+i5b8fb2d8de77 c82cfc6ff734d - local at=12-17 11:00 [the plow ain't stopped since sunup]
+iadf1ab9a7a79 c7cd47872e41b - local at=12-17 14:00 [only the crickets keep working]
+i3dba71309ca2 c8e2c541b27aa - local at=12-18 11:00 [everybody's elbow-deep in work]
+ic2dbf3eb9d15 c24ccc64d2b68 - local at=12-18 14:00 [a long breath between chores]
+== plants
+p3a03db40dbbf local weather sprouted target=edbb903da4a94 due=12-15 08:38..12-16 08:38 {"k":"weather"}
+p7ac2dff183f7 local visitor sprouted target=e26e805332605 due=12-15 08:38..12-17 08:38 {"k":"visitor"}
+p5551c9a23f92 local visitor sprouted target=e5f3af949c58b due=12-15 10:47..12-17 10:47 {"k":"visitor"}
+p2630ee257408 local mood sprouted target=ebd0965387565 due=12-15 13:54..12-16 13:54 {"k":"mood"}
+pa8a2a2388010 local mood sprouted target=e59952de8adb5 due=12-15 13:54..12-16 13:54 {"k":"mood"}
+p0587724b15a5 local visitor sprouted target=ec7565ec65e15 due=12-17 10:26..12-18 10:26 {"k":"visitor"}
+p381fa63dda53 local gift sprouted target=e175ecccb6bae due=12-17 10:26..12-18 10:26 {"k":"gift"}
+p20bb8d42598c local visitor sprouted target=e12865d158340 due=12-17 13:55..12-18 13:55 {"k":"visitor"}
+p4987850a7f60 local visitor sprouted target=ebd0965387565 due=12-17 13:55..12-18 13:55 {"k":"visitor"}
+pa174aa838add local mood hidden target=edd7dd0101641 due=12-18 10:22..12-20 10:22 {"k":"mood"}
+pbac73bf7e543 local mood sprouted target=e82bd50dfdf64 due=12-18 11:00..12-19 11:00 {"k":"mood"}
+p5a8980950189 local mood hidden target=ea218e384542a due=12-19 11:00..12-21 11:00 {"k":"mood"}
+== beats
+2026-12-14 12-14 08:38 +90s meet road who=e26e805332605 shown local | Jeb met Hattie Triplett by the gate. A fiddler, and friendly as a pup. | Jeb meets Hattie Triplett.
+2026-12-14 12-14 08:58 +90s meet arrive who=edbb903da4a94 shown local | Jeb met Beulah Crabtree by the gate. A tinker, and friendly as a pup. | Jeb meets Beulah Crabtree.
+2026-12-14 12-14 10:47 +90s moment arrive who=e26e805332605 dropped local | Hattie Triplett leaned on the fence and watched the work go by. | Hattie Triplett watches the work.
+2026-12-14 12-14 11:07 +90s meet road who=e5f3af949c58b dropped local | Folks say Vesta Cantrell is a fisherman worth knowin'. Jeb agrees. | Vesta Cantrell came by.
+2026-12-14 12-14 11:27 +90s moment arrive who=edbb903da4a94 dropped local | Beulah Crabtree stopped to fix a loose board on the gate. | Beulah Crabtree fixes the gate.
+2026-12-14 12-14 13:54 +90s meet arrive who=e59952de8adb5 dropped local | Folks say Sadie Pennington is a postmaster worth knowin'. Jeb agrees. | Sadie Pennington came by.
+2026-12-14 12-14 14:14 +90s meet road who=ebd0965387565 dropped local | Jeb found Sawmill Branch, a crossroads tucked in the hills. | Jeb finds Sawmill Branch.
+2026-12-15 12-15 11:00 +90s meet road who=ecb3182c59353 dropped local | Jeb met June Kessler by the gate. A fisherman, and friendly as a pup. | Jeb meets June Kessler.
+2026-12-15 12-15 11:20 +90s moment arrive who=ebd0965387565 dropped local | Sawmill Branch sat quiet in the sun, the way a crossroads does. | Sawmill Branch sits quiet.
+2026-12-16 12-16 10:26 +90s moment arrive who=edbb903da4a94 dropped local | The weather turned fickle around Beulah Crabtree, and Jeb took notice. | Weather turns at Beulah Crabtree.
+2026-12-16 12-16 10:46 +90s moment road who=e26e805332605 dropped local | Hattie Triplett came calling with news from down the holler. | Hattie Triplett brings news.
+2026-12-16 12-16 10:50 +90s moment road who=e5f3af949c58b dropped local | Vesta Cantrell came calling with news from down the holler. | Vesta Cantrell brings news.
+2026-12-16 12-16 11:06 +90s moment arrive who=ebd0965387565 dropped local | A cheerful sort of mood hung over Sawmill Branch. | Good cheer at Sawmill Branch.
+2026-12-16 12-16 11:26 +90s moment road who=e59952de8adb5 dropped local | Sadie Pennington whistled all day, light as a feather. | Sadie Pennington whistles along.
+2026-12-16 12-16 11:46 +90s meet arrive who=ec7565ec65e15 dropped local | June Burress, a neighbor, wandered up the lane and tipped a hat to Jeb. | June Burress tips a hat.
+2026-12-16 12-16 12:06 +90s meet road who=e175ecccb6bae dropped local | Josiah Pennington the storyteller came by with a nod and a wave for Jeb. | Josiah Pennington waves hello.
+2026-12-16 12-16 13:55 +90s meet road who=e12865d158340 dropped local | Folks say Arlo Hager is a peddler worth knowin'. Jeb agrees. | Arlo Hager came by.
+2026-12-17 12-17 10:22 +90s meet road who=edd7dd0101641 shown local | Folks say Ida Gibson is a neighbor worth knowin'. Jeb agrees. | Ida Gibson came by.
+2026-12-17 12-17 10:42 +90s moment arrive who=ebd0965387565 shown local | Jeb passed Sawmill Branch and stopped to look around. | Jeb passes Sawmill Branch.
+2026-12-17 12-17 11:00 +90s meet road who=e82bd50dfdf64 shown local | A tinker named Flora Triplett stopped to talk crops and weather. | Flora Triplett stops to chat.
+2026-12-17 12-17 11:02 +90s moment road who=e12865d158340 dropped local | Arlo Hager shared a jar of preserves with Jeb on the porch. | Arlo Hager shares preserves.
+2026-12-17 12-17 14:00 +90s moment road who=ebd0965387565 dropped local | Sawmill Branch sat quiet in the sun, the way a crossroads does. | Sawmill Branch sits quiet.
+2026-12-17 12-17 14:20 +90s moment arrive who=edd7dd0101641 dropped local | Ida Gibson stopped to fix a loose board on the gate. | Ida Gibson fixes the gate.
+2026-12-17 12-17 14:40 +90s meet road who=e5bb5e4128e56 dropped local | Jeb found Bitter Ridge, a spring tucked in the hills. | Jeb finds Bitter Ridge.
+2026-12-18 12-18 09:53 +90s moment arrive who=ec7565ec65e15 shown local | June Burress stopped by the gate with a story and a grin. | June Burress stops by.
+2026-12-18 12-18 10:13 +90s moment road who=e175ecccb6bae shown local | Josiah Pennington left a basket of apples on Jeb's porch. | Josiah Pennington leaves apples.
+2026-12-18 12-18 10:33 +90s moment arrive who=ebd0965387565 shown local | Fresh tracks led up to Sawmill Branch and off again. | Tracks lead to Sawmill Branch.
+2026-12-18 12-18 10:53 +90s moment road who=edd7dd0101641 shown local | Ida Gibson the neighbor hummed an old tune while the farm worked. | Ida Gibson hums a tune.
+2026-12-18 12-18 11:00 +90s farewell road who=ecb3182c59353 planned local | June Kessler tipped a hat to Jeb one last time and headed down the road. | June Kessler heads down the road.
+2026-12-18 12-18 11:13 +90s moment arrive who=e12865d158340 shown local | Arlo Hager shared a jar of preserves with Jeb on the porch. | Arlo Hager shares preserves.
+2026-12-18 12-18 11:20 +90s meet arrive who=ea218e384542a planned local | Homer Wilder, a tinker, wandered up the lane and tipped a hat to Jeb. | Homer Wilder tips a hat.
+2026-12-18 12-18 14:00 +90s moment arrive who=e12865d158340 planned local | Arlo Hager stopped by the gate with a story and a grin. | Arlo Hager stops by.
+2026-12-18 12-18 14:20 +90s moment road who=e82bd50dfdf64 planned local | Flora Triplett whistled all day, light as a feather. | Flora Triplett whistles along.
+2026-12-18 12-18 14:40 +90s moment arrive who=ebd0965387565 planned local | Jeb passed Sawmill Branch and stopped to look around. | Jeb passes Sawmill Branch.
+2026-12-18 12-18 15:00 +90s moment road who=edd7dd0101641 planned local | Ida Gibson the neighbor hummed an old tune while the farm worked. | Ida Gibson hums a tune.
+2026-12-18 12-18 15:20 +90s meet arrive who=e6f01b1bdc70e planned local | Boone Absher, a fisherman, wandered up the lane and tipped a hat to Jeb. | Boone Absher tips a hat.
+== currents
+current c0ba86e5a155b busy 0 born=1797257400 fed=1797260880 faded=1797344160 read=340 [sessions=0]
+current c10e61257d2cc busy 0 born=1797345960 fed=1797345960 faded=1797428640 read=0 [sessions=0]
+current c24ccc64d2b68 quiet 0 born=1797614460 fed=1797614460 faded=1797832740 read=0 [sessions=0]
+current c28a3a4c2fa09 together 0 born=1797523680 fed=1797610860 faded=1797832740 read=1000 [sessions=0]
+current c2933f68b9644 away 181 born=1797272580 fed=1797619560 faded=- read=685 [sessions=181]
+current c43385af83837 chatter 1 born=1797544680 fed=1797628380 faded=1797832740 read=0 [slack=1]
+current c448ededbefa0 quiet 0 born=1797347760 fed=1797347760 faded=1797428640 read=0 [sessions=0]
+current c4cfabfc66b1c change 54 born=1797449880 fed=1797530340 faded=- read=397 [workday=54]
+current c6988b2dbfb05 chatter 0 born=1797437040 fed=1797437040 faded=1797523680 read=719 [slack=0]
+current c7cd47872e41b quiet 0 born=1797527280 fed=1797527280 faded=1797567060 read=0 [sessions=0]
+current c82cfc6ff734d busy 0 born=1797525480 fed=1797525480 faded=1797567060 read=352 [sessions=0]
+current c8e2c541b27aa busy 0 born=1797612660 fed=1797612660 faded=1797832740 read=380 [sessions=0]
+current cb0c846550cdd together 0 born=1797344160 fed=1797344160 faded=1797428640 read=0 [sessions=0]
+current cbbf74fd1435a quiet 0 born=1797259200 fed=1797262680 faded=1797344160 read=552 [sessions=0]
+current ccf69c2d366a8 chatter 0 born=1797267540 fed=1797267540 faded=1797354000 read=535 [slack=0]
+current cd80b22a039eb together 0 born=1797255600 fed=1797259080 faded=1797344160 read=1000 [sessions=0]
+current cf87548a1bcbf together 0 born=1797428640 fed=1797438360 faded=1797523680 read=957 [sessions=0]
+link e12865d158340 c4cfabfc66b1c 600
+link e175ecccb6bae c6988b2dbfb05 600
+link e26e805332605 cd80b22a039eb 600
+link e59952de8adb5 ccf69c2d366a8 600
+link e5bb5e4128e56 c7cd47872e41b 600
+link e5f3af949c58b cbbf74fd1435a 600
+link e6f01b1bdc70e c24ccc64d2b68 600
+link e82bd50dfdf64 c82cfc6ff734d 600
+link ea218e384542a c8e2c541b27aa 600
+link ebd0965387565 c2933f68b9644 600
+link ec7565ec65e15 cf87548a1bcbf 600
+link ecb3182c59353 c448ededbefa0 600
+link edbb903da4a94 c0ba86e5a155b 600
+link edd7dd0101641 c28a3a4c2fa09 600

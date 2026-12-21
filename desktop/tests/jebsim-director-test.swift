@@ -158,6 +158,10 @@ func runDirectorTests(_ check: (String, Bool) -> Void) {
     check("R5 an ask is written at the slot", Director.step(input(t(15, 11))) == [.writeAsk("am")])
     check("R5 a written ask waits for its deadline", Director.step(input(t(15, 11, 5), asks: [written])) == [.wait(t(15, 11, 15))])
     check("R5 at +15 minutes the slot goes local and names the ask row", Director.step(input(t(15, 11, 15), asks: [written])) == [.planLocal(slot: "am", markAskID: "a0123456789ab")])
+    let declined = AskRecord(slot: "am", at: t(15, 11), tries: 1, state: .declined, id: "a0123456789ab")
+    check("R5 a declined ask goes local at once and names the ask row", Director.step(input(t(15, 11, 3), asks: [declined])) == [.planLocal(slot: "am", markAskID: "a0123456789ab")])
+    let markedLocal = AskRecord(slot: "am", at: t(15, 11), tries: 1, state: .local, id: "a0123456789ab")
+    check("R5 once marked local the declined slot is not planned again", Director.step(input(t(15, 11, 4), asks: [markedLocal])) == [.wait(t(15, 14))])
     check("R5 with Creative off the slot goes local with no row to mark", Director.step(input(t(15, 11), creative: false)) == [.planLocal(slot: "am", markAskID: nil)])
     check("R5 nothing due gives no action", Director.step(input(t(15, 18), asks: [AskRecord(slot: "am", at: t(15, 11), tries: 1, state: .answered), AskRecord(slot: "pm", at: t(15, 14), tries: 1, state: .answered)])).isEmpty)
 

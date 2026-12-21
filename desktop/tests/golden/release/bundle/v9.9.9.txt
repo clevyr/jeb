@@ -175,6 +175,12 @@ desktop/src/fixtures/story-2.store.json
 desktop/src/fixtures/story-3.store.json
 desktop/src/fixtures/story-4.store.json
 desktop/src/fixtures/story-5.store.json
+desktop/src/fixtures/story-arrive.store.json
+desktop/src/fixtures/story-declined.store.json
+desktop/src/fixtures/story-home.store.json
+desktop/src/fixtures/story-meet.store.json
+desktop/src/fixtures/story-place.store.json
+desktop/src/fixtures/story-setpiece.store.json
 desktop/src/fixtures/thanksgiving.store.json
 desktop/src/fixtures/truck-butter.store.json
 desktop/src/fixtures/truck-home.store.json
@@ -402,6 +408,12 @@ desktop/src/fixtures/story-2.store.json
 desktop/src/fixtures/story-3.store.json
 desktop/src/fixtures/story-4.store.json
 desktop/src/fixtures/story-5.store.json
+desktop/src/fixtures/story-arrive.store.json
+desktop/src/fixtures/story-declined.store.json
+desktop/src/fixtures/story-home.store.json
+desktop/src/fixtures/story-meet.store.json
+desktop/src/fixtures/story-place.store.json
+desktop/src/fixtures/story-setpiece.store.json
 desktop/src/fixtures/thanksgiving.store.json
 desktop/src/fixtures/truck-butter.store.json
 desktop/src/fixtures/truck-home.store.json
