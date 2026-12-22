@@ -49,6 +49,7 @@ extension World {
                 }
                 withStory { s in
                     if let summary = result.summary { try? s.insertLog(day: day, at: now, summary: summary) }
+                    for want in result.wants { try? s.addWant(kind: "art", note: want, at: now) }
                     switch result.thread {
                     case .keep: break
                     case .close: if let open = s.openThread() { try? s.closeThread(open.id, now: now) }

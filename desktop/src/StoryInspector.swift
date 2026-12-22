@@ -30,6 +30,8 @@ struct InspectorInput {
     let walBytes: Int64
     let todaySlots: [(slot: String, at: Date)]
     let nextSlot: Date?
+    /// world.db is over the soft limit (the wal is not counted).
+    var overLimit: Bool { dbBytes > Int64(Limits.softWarnBytes) }
 }
 
 struct StoryInspectorModel {
@@ -47,6 +49,7 @@ struct StoryInspectorModel {
         var out = ["now \(stamp(i.now))  clock +\(String(format: "%.1f", i.skew / 3600))h",
                    "outage \(i.outageDays) day(s), flag \(i.outageFlag ? "on" : "off")",
                    "world.db \(i.dbBytes) bytes, wal \(i.walBytes) bytes"]
+        if i.overLimit { out.append("warning: world.db is over the \(Limits.softWarnBytes / 1_048_576) MB soft limit") }
         let byslot = Dictionary(i.asks.map { ($0.slot, $0.state) }, uniquingKeysWith: { _, last in last })
         out.append("slots today: " + (i.todaySlots.isEmpty ? "none" : i.todaySlots.map { "\($0.slot) \(clock($0.at)) (\(byslot[$0.slot] ?? "-"))" }.joined(separator: ", ")))
         out.append("next slot " + (i.nextSlot.map(stamp) ?? "none"))

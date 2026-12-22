@@ -96,6 +96,8 @@ public struct ApplyResult: Equatable {
     /// The summary for the log and the thread change, after the Slack-name check; nil/keep when a part was dropped.
     public var summary: String?
     public var thread: ThreadChange = .keep
+    /// The reply's wants that pass the text checks, each once, in order.
+    public var wants: [String] = []
     public init() {}
 }
 
@@ -132,6 +134,8 @@ public enum Director {
         case .close: out.thread = .close
         case .open(let t): if fits(t, max: 48, slackHit: slackHit) { out.thread = .open(t) }
         }
+
+        for w in reply.wants where fits(w, max: 48, slackHit: slackHit) && !out.wants.contains(w) { out.wants.append(w) }
 
         // Newcomers: a name from the generator, or no entity at all.
         var refs: [String: String] = [:]

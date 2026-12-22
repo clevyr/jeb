@@ -242,8 +242,8 @@ final class World: RawFactSink, JobStateStore {
 
     // MARK: Thinning
 
-    /// One transaction: raw facts older than 30 days fold into raw_day, raw_day rows older than 365 days fold into chronicle_day. The chronicle and
-    /// the townsfolk are never deleted from. Safe to run again.
+    /// Two separate transactions, so a failure in one neither undoes nor skips the other: raw facts older than 30 days fold into raw_day and
+    /// raw_day rows older than 365 days into chronicle_day (never deleted from), then `StoryStore.thinStory` bounds the story tables. Safe to run again.
     func thin(now at: Date) {
         queue.sync {
             let t = Int64(at.timeIntervalSince1970)
@@ -266,6 +266,7 @@ final class World: RawFactSink, JobStateStore {
                     try db.exec("DELETE FROM raw_day WHERE day < date(?, 'unixepoch')", [.int(dayCutoff)])
                 }
             } catch { rejected += 1 }
+            do { try story.thinStory(now: at) } catch { rejected += 1 }
             writeStatus()
         }
     }

@@ -127,7 +127,7 @@ All three are configuration constants. None caps what a director may invent. The
 
 There is no cap on beats per day. Pacing comes from the on-stage density constant.
 
-**Limit constants (planned, PR 3).** None of these exists yet. They arrive in chunks 3.2 to 3.12. Values marked placeholder are not fixed by the design and are tuned later; the rest are settled in `docs/design/story-engine.md` section 4.
+**Limit constants (PR 3).** They arrive in chunks 3.2 to 3.12; rows marked planned are not confirmed as built. Values marked placeholder are not fixed by the design and are tuned later; the rest are settled in `docs/design/story-engine.md` section 4.
 
 | Name | Value | Layer | Where it lives |
 |---|---|---|---|
@@ -140,11 +140,12 @@ There is no cap on beats per day. Pacing comes from the on-stage density constan
 | Ask deadline | 15 minutes, then local | Spotlight (cadence) | `JebSim/Config/Limits.swift` (planned) |
 | Ask time to live | 1800 seconds | Spotlight | `JebSim/Config/Limits.swift` (planned) |
 | Reply ring | 3 replies, 16 KiB at most | Spotlight | `JebSim/Config/Limits.swift` (planned) |
-| Interpretations kept | 14 days | Population | `JebSim/Config/Limits.swift` (planned) |
-| Story log kept | 200 entries | Population | `JebSim/Config/Limits.swift` (planned) |
-| Asks kept | 30 days | Population | `JebSim/Config/Limits.swift` (planned) |
-| Gone to archive | 90 days | Population | `JebSim/Config/Limits.swift` (planned) |
-| Database soft warning | 50 MB | Population | `JebSim/Config/Limits.swift` (planned) |
+| Interpretations kept | 14 days | Population | `JebSim/Story/Canon.swift` and `World/StoryStore.swift` (`interpretationLife`, and a CHECK in `World/WorldSchema.swift`) |
+| Story log kept | 200 entries | Population | `JebSim/Config/Limits.swift` |
+| Asks kept | 30 days | Population | `JebSim/Config/Limits.swift` |
+| Gone to archive | 90 days | Population | `JebSim/Config/Limits.swift` |
+| Beats and finished plants kept | 90 days | Population | `JebSim/Config/Limits.swift` |
+| Database soft warning | 50 MB | Population | `JebSim/Config/Limits.swift` |
 | Non-anchor fade | 3 days | Population | `JebSim/Config/Limits.swift` (planned) |
 | Anchor presence | 2 or more days | Population | `JebSim/Config/Limits.swift` (planned) |
 | Catch-up gap | 4 hours or more, at most 3 beats; over 7 days, one summary beat | Population | `JebSim/Config/Limits.swift` |

@@ -4,6 +4,7 @@
 // callers a clear error first, and enforce the text charset rule, which SQL cannot (design 3.2: "in Swift, not SQL").
 
 import Foundation
+import JebSim
 
 /// The text rules for anything the story writes. Pure functions, no state.
 enum StoryText {
@@ -458,6 +459,16 @@ final class StoryStore {
         ((try? store.rows("SELECT name FROM slack_name", [])) ?? []).compactMap { $0.first ?? nil }
     }
 
+    /// Counts a thing the story asked to have. A repeat of the same kind and note adds 1 and moves `last_at`.
+    func addWant(kind: String, note: String, at: Date) throws {
+        guard StoryText.isKindToken(kind), (1...48).contains(note.count), StoryText.isClean(note) else { throw StoryError(message: "bad want") }
+        let t = Int64(at.timeIntervalSince1970)
+        try store.execute("""
+            INSERT INTO story_want(kind, note, n, first_at, last_at) VALUES (?, ?, 1, ?, ?)
+            ON CONFLICT(kind, note) DO UPDATE SET n = n + 1, last_at = excluded.last_at
+            """, [.text(kind), .text(note), .int(t), .int(t)])
+    }
+
     // MARK: The one open thread
 
     /// Opens a thread. A second open one is refused (by the partial unique index).
@@ -476,6 +487,57 @@ final class StoryStore {
     func openThread() -> (id: String, title: String)? {
         guard let r = (try? store.rows("SELECT id, title FROM story_thread WHERE state = 'open'", []))?.first, let id = r[0], let title = r[1] else { return nil }
         return (id, title)
+    }
+
+    // MARK: Storage bounds (chunk 3.12)
+
+    /// One transaction that keeps the story tables bounded (the windows are in `Limits`). "Older than" is strictly before now minus the window.
+    /// Gone entities that nothing refers to any more are folded into `entity_archive`; a referenced one waits for a later run.
+    func thinStory(now: Date) throws {
+        let t = Int64(now.timeIntervalSince1970)
+        let old = t - Int64(Limits.archiveAfterDays) * 86_400
+        try store.transaction { db in
+            try db.exec("DELETE FROM interpretation WHERE expires_at <= ?", [.int(t)])
+            try db.exec("DELETE FROM story_ask WHERE made_at < ?", [.int(t - Int64(Limits.asksKeepDays) * 86_400)])
+            try db.exec("DELETE FROM story_log WHERE rowid NOT IN (SELECT rowid FROM story_log ORDER BY at DESC, rowid DESC LIMIT ?)", [.int(Int64(Limits.logKeep))])
+            try db.exec("DELETE FROM story_beat WHERE at < ? AND id NOT IN (SELECT beat_id FROM interpretation WHERE beat_id IS NOT NULL)", [.int(old)])
+            // A hidden plant stays: a late one still sprouts.
+            try db.exec("DELETE FROM plant WHERE state IN ('sprouted','dropped') AND due_to < ?", [.int(old)])
+            try Self.archiveGone(db, before: old)
+        }
+    }
+
+    /// Inside the caller's transaction: counts and names each unreferenced gone entity under its (UTC day it went, role), then deletes it.
+    private static func archiveGone(_ db: WorldConnection, before cutoff: Int64) throws {
+        let rows = try db.rows("""
+            SELECT id, date(gone_at, 'unixepoch'), role, name FROM entity AS e
+            WHERE state = 'gone' AND gone_at < ?
+              AND NOT EXISTS(SELECT 1 FROM story_beat_who WHERE entity_id = e.id)
+              AND NOT EXISTS(SELECT 1 FROM story_beat WHERE who1 = e.id OR who2 = e.id OR place_entity = e.id)
+              AND NOT EXISTS(SELECT 1 FROM interpretation WHERE entity_id = e.id)
+              AND NOT EXISTS(SELECT 1 FROM plant WHERE target_entity = e.id)
+            ORDER BY gone_at, id
+            """, [.int(cutoff)])
+        var groups: [[String]: [(id: String, name: String)]] = [:]
+        for r in rows {
+            guard r.count == 4, let id = r[0], let day = r[1], let role = r[2], let name = r[3] else { continue }
+            groups[[day, role], default: []].append((id, name))
+        }
+        for (key, gone) in groups {
+            let args: [SQLValue] = [.text(key[0]), .text(key[1])]
+            var summary = try db.scalar("SELECT summary FROM entity_archive WHERE day = ? AND role = ?", args) ?? ""
+            // Whole names while they fit the column's 80 characters; `n` counts every one.
+            for e in gone {
+                let next = summary.isEmpty ? e.name : summary + ", " + e.name
+                if next.count > 80 { break }
+                summary = next
+            }
+            try db.exec("""
+                INSERT INTO entity_archive(day, role, n, summary) VALUES (?, ?, ?, ?)
+                ON CONFLICT(day, role) DO UPDATE SET n = n + excluded.n, summary = excluded.summary
+                """, args + [.int(Int64(gone.count)), .text(summary)])
+            for e in gone { try db.exec("DELETE FROM entity WHERE id = ?", [.text(e.id)]) }
+        }
     }
 
     // MARK: New world

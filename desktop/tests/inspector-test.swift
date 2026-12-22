@@ -42,6 +42,20 @@ check("D4 an input with no plants and spoilers on says none", !StoryInspectorMod
       canon: CanonInspection(entities: [], interpretations: [], plants: []), currents: "", asks: [], outageDays: 0, outageFlag: false,
       dbBytes: 0, walBytes: 0, todaySlots: [], nextSlot: nil), spoilers: true).lines(calendar: cal).filter { $0 == "plants: none" }.isEmpty)
 
+// W-T4: the database soft warning, off at exactly 50 MB and on one byte over
+func sized(_ bytes: Int64, wal: Int64 = 0) -> InspectorInput {
+    InspectorInput(now: t0, skew: 0, canon: CanonInspection(entities: [], interpretations: [], plants: []), currents: "", asks: [],
+                   outageDays: 0, outageFlag: false, dbBytes: bytes, walBytes: wal, todaySlots: [], nextSlot: nil)
+}
+let limit: Int64 = 50 * 1024 * 1024
+let atLimit = sized(limit, wal: limit), over = sized(limit + 1)
+check("W-T4 at exactly 50 MB the flag and line are off, whatever the wal holds",
+      !atLimit.overLimit && !StoryInspectorModel(input: atLimit).lines(calendar: cal).contains { $0.hasPrefix("warning:") })
+let warned = StoryInspectorModel(input: over).lines(calendar: cal)
+let dbLine = warned.firstIndex { $0.hasPrefix("world.db") } ?? -1
+check("W-T4 one byte over, the flag is on and the warning follows the world.db line",
+      over.overLimit && warned.firstIndex { $0.hasPrefix("warning:") } == dbLine + 1 && warned.filter { $0.hasPrefix("warning:") }.count == 1)
+
 let store = InMemoryCanonStore()
 store.saveEntity(entity)
 store.savePlant(plant)

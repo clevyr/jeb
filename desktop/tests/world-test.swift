@@ -1929,6 +1929,93 @@ do {
     g("W-N1 refused", "backup cannot be written=notDone, story kept, epoch 1\nread-only world=notDone")
 }
 
+// W-T1 to W-T3: the story's storage bounds (chunk 3.12), all through World.thin
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    let st = w.store, story = w.story
+    func ago(_ days: Double, _ extra: Double = 0) -> Date { fixedNow.addingTimeInterval(-days * day + extra) }
+    func made(_ n: Int, _ name: String, role: String = "figure", gone: Date?) -> String {
+        let id = String(format: "e%012x", n)
+        _ = try? story.insertEntity(origin: "local", role: role, name: name, kind: "peddler", trait: "a", id: id, now: ago(200))
+        if let gone { try? story.setState(id, "gone", now: gone) }
+        return id
+    }
+    func beat(_ id: String, at: Date, who: [String], place: String? = nil, state: String = "shown") {
+        try? story.insertBeat(StoryBeatRow(id: id, day: "2026-01-01", at: Int64(at.timeIntervalSince1970), durS: 10, kind: "meet", who: who, cue: nil,
+                                           line: "A wave.", short: "Hi", author: "local", state: state, crowd: 0, placeEntity: place))
+    }
+    func plant(_ id: String, _ state: String, due: Date, target: String?) {
+        _ = try? story.insertPlant(author: "local", kind: "mood", target: target, payload: "{}", dueFrom: due.addingTimeInterval(-day), dueTo: due, id: id, now: ago(200))
+        if state != "hidden" { try? story.setPlantState(id, state) }
+    }
+    // Orrin goes first on the day though his id sorts second.
+    let orrin = made(2, "Orrin", gone: ago(91)), bess = made(1, "Bess", gone: ago(91, 60))
+    _ = made(3, "Early", gone: ago(89)); _ = made(4, "Edge", gone: ago(90))
+    let sleepy = made(5, "Sleepy", gone: nil); try? story.setState(sleepy, "dormant", now: ago(150))
+    let held = made(6, "Held", gone: ago(91)), spot = made(7, "Spot", role: "place", gone: ago(91))
+    let hidden = made(8, "Hidden", gone: ago(91)), gisted = made(9, "Gisted", gone: ago(91))
+    try? st.execute("INSERT INTO local_name(entity_id, name) VALUES (?, 'Orrin the Miller')", [.text(orrin)])
+    beat("b000000000001", at: ago(91), who: [orrin, bess], state: "planned")
+    beat("b000000000002", at: ago(1), who: [held], place: spot)
+    beat("b000000000003", at: ago(91), who: [], state: "dropped")
+    beat("b000000000004", at: ago(90), who: [])
+    plant("p000000000001", "sprouted", due: ago(91), target: orrin)
+    plant("p000000000002", "dropped", due: ago(91), target: nil)
+    plant("p000000000003", "hidden", due: ago(120), target: hidden)
+    plant("p000000000004", "sprouted", due: ago(90), target: nil)
+    let c = (try? story.insertCurrent(kind: "busy", strengthMilli: 500, halfLifeSeconds: 100, now: ago(1))) ?? "none"
+    _ = try? story.insertInterpretation(current: c, entity: gisted, gist: "busy", author: "local", id: "i000000000001", at: ago(1))
+    try? st.execute("UPDATE interpretation SET beat_id = 'b000000000003'")
+    w.thin(now: fixedNow)
+    let goneDay = WorldBackupFiles.utc(ago(91), "yyyy-MM-dd")
+    let archive = { rowsText(st, "SELECT day, role, n, summary FROM entity_archive ORDER BY day, role") }
+    check("W-T1 old gone entities become one archive row per day and role", archive(), "\(goneDay)|figure|2|Orrin, Bess")
+    check("W-T1 the entities kept: 89 and 90 days, dormant and still referenced", rowsText(st, "SELECT name FROM entity ORDER BY id"), "Early,Edge,Sleepy,Held,Spot,Hidden,Gisted".replacingOccurrences(of: ",", with: ";"))
+    check("W-T1 their private names go with them", count(st, "local_name"), "0")
+    check("W-T1 old beats go unless an interpretation refers to one", rowsText(st, "SELECT id FROM story_beat ORDER BY id"), "b000000000002;b000000000003;b000000000004")
+    check("W-T1 the old beat's cast rows go too", rowsText(st, "SELECT beat_id FROM story_beat_who"), "b000000000002")
+    check("W-T1 old finished plants go, hidden and recent ones stay", rowsText(st, "SELECT id, target_entity FROM plant ORDER BY id"), "p000000000003|\(hidden);p000000000004|nil")
+    check("W-T1 nothing was rejected", "\(w.rejectedWrites)", "0")
+    let all = { ["entity", "entity_archive", "story_beat", "story_beat_who", "plant", "interpretation"].map { rowsText(st, "SELECT * FROM \($0) ORDER BY 1, 2") }.joined(separator: "/") }
+    let before = all()
+    w.thin(now: fixedNow)
+    check("W-T1 a second run changes nothing", all(), before)
+    _ = made(10, "Tansy", gone: ago(91, 120))
+    w.thin(now: fixedNow)
+    check("W-T1 a later archive into the same day and role adds to it", archive(), "\(goneDay)|figure|3|Orrin, Bess, Tansy")
+    // the summary holds as many whole names as fit in 80 characters; n counts them all
+    for (i, letter) in ["a", "b", "c", "d"].enumerated() { _ = made(20 + i, "L" + String(repeating: letter, count: 23), role: "thing", gone: ago(91, Double(i))) }
+    w.thin(now: fixedNow)
+    check("W-T1 whole names only, up to 80 characters", rowsText(st, "SELECT n, summary FROM entity_archive WHERE role = 'thing'"),
+          "4|" + ["a", "b", "c"].map { "L" + String(repeating: $0, count: 23) }.joined(separator: ", "))
+    w.close()
+}
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    // the first ten share a time, so the order among them is the order they were written
+    for i in 1...205 { try? w.story.insertLog(day: "2026-05-28", at: at(max(i, 10)), summary: "line \(i)") }
+    w.thin(now: fixedNow)
+    check("W-T2 the log keeps the newest 200", rowsText(w.store, "SELECT count(*) FROM story_log") + "|" + rowsText(w.store, "SELECT summary FROM story_log ORDER BY at, rowid LIMIT 2"), "200|line 6;line 7")
+    w.close()
+}
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    let c = (try? w.story.insertCurrent(kind: "busy", strengthMilli: 500, halfLifeSeconds: 100, now: fixedNow)) ?? "none"
+    for (id, age) in [("i000000000001", 14 * day + 1), ("i000000000002", 14 * day), ("i000000000003", 14 * day - 1)] {
+        _ = try? w.story.insertInterpretation(current: c, gist: "busy", author: "local", id: id, at: fixedNow.addingTimeInterval(-age))
+    }
+    for (id, age) in [("a000000000001", 30 * day + 1), ("a000000000002", 30 * day), ("a000000000003", 30 * day - 1)] {
+        try? w.story.insertAsk(id: id, day: "2026-04-28", slot: "am", madeAt: fixedNow.addingTimeInterval(-age))
+    }
+    w.thin(now: fixedNow)
+    check("W-T3 expired interpretations go", rowsText(w.store, "SELECT id FROM interpretation ORDER BY id"), "i000000000003")
+    check("W-T3 asks older than 30 days go", rowsText(w.store, "SELECT id FROM story_ask ORDER BY id"), "a000000000002;a000000000003")
+    w.close()
+}
+
 // CU5 the story-signals adapter reads counts only: no Slack name, e1 or raw_fact text reaches a signal or the currents' bytes
 do {
     let home = freshHome()
@@ -2081,6 +2168,28 @@ do {
         let before = ["story_beat", "interpretation", "story_log", "story_thread"].map { rows(w, "SELECT count(*) FROM \($0)") }
         let again = w.takeStoryReplies(ring([reply]), now: at, calendar: utc, apply: apply)
         check("R8 the same ring twice applies once", "\(again)|" + ["story_beat", "interpretation", "story_log", "story_thread"].map { rows(w, "SELECT count(*) FROM \($0)") }.joined(separator: ","), "0|" + before.joined(separator: ","))
+        w.close()
+    }
+    // W-T5: a reply's wants are counted in story_want.
+    do {
+        let (w, apply) = fresh()
+        func wanting(_ id: String, _ wants: [String]) -> Data {
+            ring([reply.replacingOccurrences(of: "a0123456789ab", with: id).replacingOccurrences(of: "\"wants\":[]", with: "\"wants\":[" + wants.map { "\"\($0)\"" }.joined(separator: ",") + "]")])
+        }
+        let saved = { rows(w, "SELECT kind, note, n, first_at, last_at FROM story_want ORDER BY rowid") }
+        let t = Int(at.timeIntervalSince1970)
+        let first = wanting("a0123456789ab", ["more honey", "more honey"])
+        _ = w.takeStoryReplies(first, now: at, calendar: utc, apply: apply)
+        check("W-T5 a want is saved once though the reply names it twice", saved(), "art|more honey|1|\(t)|\(t)")
+        _ = w.takeStoryReplies(first, now: at, calendar: utc, apply: apply)
+        check("W-T5 the same ring taken twice counts once", saved(), "art|more honey|1|\(t)|\(t)")
+        try? w.story.insertAsk(id: "a00000000000c", day: "2026-05-28", slot: "pm", madeAt: fixedNow)
+        _ = w.takeStoryReplies(wanting("a00000000000c", ["more honey"]), now: at.addingTimeInterval(60), calendar: utc, apply: apply)
+        check("W-T5 a repeat in a second reply adds one and moves last_at", saved(), "art|more honey|2|\(t)|\(t + 60)")
+        try? w.store.execute("INSERT INTO slack_name(id, kind, name, saved_at, named_at) VALUES ('U0EXAMPLE08', 'person', 'Pike', 1000, 1500)")
+        try? w.story.insertAsk(id: "a00000000000d", day: "2026-05-28", slot: "pm", madeAt: fixedNow)
+        _ = w.takeStoryReplies(wanting("a00000000000d", ["a hat for Pike", "a red barn"]), now: at.addingTimeInterval(120), calendar: utc, apply: apply)
+        check("W-T5 a want holding a stored Slack name is not saved", rows(w, "SELECT note FROM story_want ORDER BY rowid"), "more honey;a red barn")
         w.close()
     }
     // R1: a newcomer is named by the generator and the beat names the new id.

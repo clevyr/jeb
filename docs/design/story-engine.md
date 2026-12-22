@@ -1,6 +1,6 @@
 # Story engine and simulation split: design (draft)
 
-Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.11 and 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.12 is next.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.12 and 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.13 is next.
 
 Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
@@ -240,7 +240,7 @@ Settled decisions, each with its reason.
 - World backups run daily and keep 7; a backup runs before any migration. Reason: canon is the data most worth protecting.
 - "New world..." backs up first, empties story tables, bumps a world epoch, and keeps Jeb, Blue, the farm, Slack names, facts, connectors and jobs. After a reset, folk return only if currents re-form and the director recreates them. Reason: a clean restart without losing the farm.
 - Uninstall keeps the world unless `--delete-world` is passed; there is no prompt. Reason: deleting a user's world must be explicit (3.1 ruling).
-- Storage is bounded: gone entities older than 90 days become archive rows, the story log keeps 200 entries, interpretations 14 days, asks 30 days, and a database over 50 MB raises a soft warning in the inspector. Reason: bounded growth without silent data loss.
+- Storage is bounded: gone entities older than 90 days become archive rows, the story log keeps 200 entries, interpretations 14 days, asks 30 days, beats and finished plants 90 days, and a database over 50 MB raises a soft warning in the inspector. Reason: bounded growth without silent data loss.
 - Saved looks record grammar and bible versions, and later versions render or upgrade through JebSim functions with per-version goldens (grammar 1 stock ids upgrade to kits on read). Reason: never silently drop saved art.
 - One world per Mac, no sync. Reason: simplicity; export may come later.
 
@@ -476,6 +476,14 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 - Tests: CC1 to CC5 (`run-jebsim-test.sh`), CC6 (`run-pipeline-test.sh`, the real driver and `world.db`) and the L4 extension.
 
 **3.12 Storage bounds.** Files: `World/StoryStore.swift` with `thinStory(now:)` called from the existing thinning job. Gone entities older than 90 days become archive rows; the log keeps 200; interpretations 14 days; asks 30 days; over 50 MB raises a soft warning in the inspector snapshot. The reply's `wants` are written to `story_want` (kind `art`, note = the text; a repeat adds 1 to `n`), so a later builder chapter or PR 7 can draw what the story keeps asking for. Tests: W-T1 to W-T4, observing database rows and the warning flag; W-T5 (a repeated want increments `n`).
+
+**3.12 as landed.**
+- `StoryStore.thinStory(now:)` runs from `World.thin` in its own transaction, so a failure there or in the fact thinning does not undo or skip the other. It deletes expired interpretations, asks past 30 days and all but the newest 200 log rows.
+- Owner's ruling of 2026-12-22: beats and finished (sprouted or dropped) plants older than 90 days are deleted, so that gone entities can be archived. A beat an interpretation still refers to stays, and so does every hidden plant.
+- A gone entity older than 90 days that nothing refers to is folded into `entity_archive` under the UTC day it went and its role (`n` counts them; `summary` holds as many whole names as fit in 80 characters), then deleted. A referenced one waits for a later run.
+- `ApplyResult.wants` carries the reply's wants that pass the text and Slack-name checks, each once; the reply intake counts them in `story_want`.
+- The inspector warns when `world.db` (not the wal) is over 50 MB. There is no migration.
+- Tests: W-T1 to W-T3 and W-T5 (`run-world-test.sh`), W-T4 (`run-inspector-test.sh`).
 
 **3.13 StoryPlugin add-ons.** Files: `JebSim/Story/StoryPlugin.swift` (the protocol) and a test fixture plugin only. Add-ons never call Haiku; disabling one makes only its entities dormant; core cannot be disabled. Tests: P1 (proposals go through the gate); P2 (disable makes its entities dormant and leaves the rest untouched); P3 (no ask access, by construction: there is no API); P4 (re-enable returns dormant to here).
 
