@@ -12,6 +12,7 @@
 //     gate with the day's planned beats as booked. There is no cap on beats a day.
 // Beats not shown by the end of their local day are dropped at the next run. Entities a saved beat names are seen at plan time (a
 // leaver's farewell leaves it leaving).
+// A catch-up (3.11) plans at past times: `limit` caps the run's beats, and `showOn` is the day they are filed and shown on.
 //
 // Deterministic: the draws are seeded from the world seed, the theme, the slot and the local day with the stable hashes; time is the
 // `now` passed in and the day comes from the canon's calendar. Foundation only.
@@ -84,17 +85,19 @@ public enum StoryLocal {
     }
 
     /// Plans the beats of one slot at `now` and saves the admitted ones. The currents are read (a reading is marked) and the canon changes.
+    /// At most `limit` beats are proposed (nil: no cap), filed on `showOn`'s day (nil: `now`'s).
     @discardableResult
-    public static func plan(slot: String, now: Date, currents: Currents, canon: Canon, fit: TextFit) -> LocalPlan {
+    public static func plan(slot: String, now: Date, currents: Currents, canon: Canon, fit: TextFit, limit: Int? = nil, showOn: Date? = nil) -> LocalPlan {
         let cal = canon.calendar
-        let day = dateKey(of: now, calendar: cal)
+        let filed = showOn ?? now
+        let day = dateKey(of: filed, calendar: cal)
         var out = LocalPlan()
         var draw = Draw(state: Currents.mix(Plants.fnv1a("\(canon.seed)|\(canon.theme.rawValue)|\(slot)|\(day)")))
 
         // f. Earlier days' unshown beats are dropped; the days looked at also say which leavers have had their farewell.
         var history: [StoryBeat] = []
         for k in 0...lookbackDays {
-            history += canon.beats(day: dateKey(of: cal.date(byAdding: .day, value: -k, to: now) ?? now, calendar: cal))
+            history += canon.beats(day: dateKey(of: cal.date(byAdding: .day, value: -k, to: filed) ?? filed, calendar: cal))
         }
         for var b in history where b.day != day && b.state == .planned {
             b.state = .dropped
@@ -111,8 +114,9 @@ public enum StoryLocal {
         var newcomers = 0   // at most Limits.newcomersPerRun a run; farewells are not capped
         var touched = Set(booked.flatMap(\.who))
         let cueFlip = draw.below(2)
+        func room() -> Bool { limit.map { drafts.count < $0 } ?? true }
         func line(_ list: [LocalLine], _ e: CanonEntity?) -> LocalLine? {
-            guard !list.isEmpty else { return nil }
+            guard room(), !list.isEmpty else { return nil }
             return list[draw.below(list.count)].filled(name: e?.name ?? "", kind: e?.kind ?? "")
         }
         func propose(_ kind: BeatKind, who: [String], _ l: LocalLine, see: [String]) {
@@ -181,7 +185,7 @@ public enum StoryLocal {
                 }
             } else if let dormant = linked.first(where: { $0.state == .dormant }) {
                 figure = dormant
-            } else if hasReading && newcomers < Limits.newcomersPerRun {
+            } else if hasReading && newcomers < Limits.newcomersPerRun && room() {
                 let rows = StoryLocalPool.cast(c.kind)
                 let row = rows[draw.below(rows.count)]
                 if let e = canon.create(role: row.role, kind: row.kind, trait: row.trait, kit: nil, origin: .local, now: now) {
@@ -221,5 +225,21 @@ public enum StoryLocal {
             for id in d.see { canon.see(id, now: now) }
         }
         return out
+    }
+
+    /// One beat with no cast, its line from `lines`, at `at` and filed on `showOn`'s day (a catch-up's quiet or summary beat). Gated
+    /// like any other; nil when nothing was saved.
+    @discardableResult
+    public static func remark(_ lines: [LocalLine], slot: String, at: Date, showOn: Date, canon: Canon, fit: TextFit) -> StoryBeat? {
+        guard !lines.isEmpty else { return nil }
+        let day = dateKey(of: showOn, calendar: canon.calendar)
+        var draw = Draw(state: Currents.mix(Plants.fnv1a("\(canon.seed)|\(canon.theme.rawValue)|\(slot)|\(day)")))
+        let l = lines[draw.below(lines.count)]
+        let p = BeatProposal(id: canon.newBeatID(), kind: .moment, who: [], cue: draw.below(2) == 0 ? .road : .arrive, at: at, duration: beatSeconds,
+                             line: l.line, short: l.short, crowd: 0, origin: .local)
+        let booked = canon.beats(day: day).filter { $0.state == .planned }.map { (cue: $0.cue, at: $0.at, duration: $0.duration) }
+        guard StoryGate.admit([p], GateContext(now: at, live: [:], leaving: [], fit: fit, booked: booked)).admitted == [p.id] else { return nil }
+        let beat = StoryBeat(id: p.id, day: day, at: at, duration: p.duration, kind: p.kind, who: [], cue: p.cue, line: p.line, short: p.short, author: .local)
+        return canon.saveBeat(beat) ? beat : nil
     }
 }

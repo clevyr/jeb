@@ -1,11 +1,12 @@
 // The story pipeline driver (docs/design/story-engine.md 2.9 to 2.11), compiled by run-pipeline-test.sh (also `--build OUT`, which dev/run
 // uses) with the real StoryDirector, World, Store reader and JebSim. It stands in for the rest of the app (the globals below) and for the
 // Claude Code mod (a fake that reads story-ask.json from the home and writes the `story` ring to the store, the shape mod/hooks/story.ts writes).
-//   pipeline-test --phase ask|take|all --home DIR --days N --seed S --scenario NAME --model stub|real [--start EPOCH]
+//   pipeline-test --phase ask|take|all|catchup --home DIR --days N --seed S --scenario NAME --model stub|real [--start EPOCH]
 // Scenarios (stub model): good, bad-good (the mod's first answer fails its check, the retry is good: only the good one is written), bad-bad
 // (two failures: a decline is written), no-budget (the story budget is spent: nothing is written), silence (nothing is written).
 // Phase ask: opens the world in DIR on a manual sim clock and runs until an ask is written (the fake mod does not answer it). Phase take: reopens
 // the world and takes whatever ring the store holds (the stub's mod answers the written ask first). The real model has no fake mod. Phase all: N days, the fake mod answering each ask 2 minutes after it is written, a canon dump at the end.
+// Phase catchup (CC6, story-engine 3.11): launches, sleep and wake against the same world; prints PASS/FAIL and exits 1 on a FAIL.
 // The store is JEB_STORE_PATH, else DIR/store.json. Report lines go to stdout (time is sim time; ids are shown as ask#N); logs go to stderr.
 // The dev trace (DevTrace.swift) is on in the driver, and the report's step lines are its rows.
 import Foundation
@@ -78,7 +79,7 @@ while ai < argv.count {
     }
     ai += 2
 }
-guard ["ask", "take", "all"].contains(phase) else { die("--phase is ask, take or all") }
+guard ["ask", "take", "all", "catchup"].contains(phase) else { die("--phase is ask, take, all or catchup") }
 guard ["good", "bad-good", "bad-bad", "no-budget", "silence"].contains(scenario) else { die("--scenario is good, bad-good, bad-bad, no-budget or silence") }
 guard ["stub", "real"].contains(model) else { die("--model is stub or real") }
 if model == "real" && phase == "all" { die("--model real needs --phase ask or --phase take") }
@@ -131,8 +132,15 @@ final class Rig {
     var handled = Set<String>()   // ask ids the fake mod has answered or ignored
     var live: [String: LiveRecord] { ["tok": LiveRecord(["v": 1, "at": clock.now.timeIntervalSince1970 * 1000, "frame": 0])!] }
 
+    /// The beats a launch's catch-up reported and the story_beat rows it added (both 0 without `launch`).
+    var launched = (reported: 0, rows: 0)
+
+    var beatRows: Int { world.withStory { (try? $0.store.scalar("SELECT count(*) FROM story_beat")) ?? nil }.flatMap { Int($0) } ?? -1 }
+    var lastSeen: Date? { world.withStory { $0.meta("last_seen") }.flatMap { Double($0) }.map { Date(timeIntervalSince1970: $0) } }
+
     /// `start` is given by the caller, or read from the world (the last ask's time plus 2 minutes) when nil and the world has asks.
-    init(start: Date?) {
+    /// `launch` runs the launch catch-up before the driver starts, as main.swift does.
+    init(start: Date?, launch: Bool = false, catchesUp: Bool = true) {
         simClock = clock
         let w = World(home: home, now: { [clock] in clock.now }, log: { log("world: \($0)") })
         w.open()
@@ -148,9 +156,14 @@ final class Rig {
         sim.attachCanon(PipeCanon(inner: w.canonStore, seed: worldSeed, now: { [clock] in clock.now }), seed: worldSeed)
         DevTrace.shared = DevTrace(home: home, env: env, now: { [clock] in clock.now })
         guard DevTrace.shared != nil else { die("the dev trace did not open in \(home)") }
-        driver = StoryDirector(world: w, sim: sim, settings: settings)
+        driver = StoryDirector(world: w, sim: sim, settings: settings, catchesUp: catchesUp)
         for (i, a) in known.enumerated() { labels[a.id] = "ask#\(i + 1)" }
         lastTraceRow = traceRows(after: Int64.max).last?.rowid ?? maxTraceRow()
+        if launch {
+            let before = beatRows
+            let n = driver.catchUp(now: clock.now)
+            launched = (n, beatRows - before)
+        }
         driver.noteActivity(live: live, now: clock.now)
         driver.start()
     }
@@ -345,12 +358,67 @@ final class Rig {
     }
 }
 
+// MARK: Catch-up (CC6)
+
+/// Launches, ticks, sleep and wake against one world. Times start off hours (18:00), so no ask is written.
+func catchUpPhase(from t0: Date) -> Bool {
+    var ok = true
+    func check(_ name: String, _ pass: Bool) { out("\(pass ? "PASS" : "FAIL")  \(name)"); if !pass { ok = false } }
+    func at(_ hours: Double) -> Date { t0.addingTimeInterval((hours * 3600).rounded()) }
+    let minute = 1.0 / 60
+
+    let first = Rig(start: t0, launch: true)
+    check("CC6 a first run adds no chapter and saves last-seen", first.launched == (0, 0) && first.lastSeen == t0)
+    first.driver.tick(now: at(5 * minute))
+    check("CC6 a tick within 10 minutes does not save again", first.lastSeen == t0)
+    first.driver.tick(now: at(11 * minute))
+    check("CC6 a tick after 10 minutes saves last-seen", first.lastSeen == at(11 * minute))
+    first.driver.saveLastSeen(now: at(15 * minute))
+    check("CC6 shutdown saves last-seen", first.lastSeen == at(15 * minute))
+    first.finish()
+
+    let again = Rig(start: at(6), launch: true)
+    check("CC6 reopening after a gap adds 1 to 3 beat rows and moves last-seen", (1...3).contains(again.launched.rows) && again.launched.reported == again.launched.rows && again.lastSeen == at(6))
+    let total = again.beatRows
+    again.finish()
+
+    let twice = Rig(start: at(6 + 2 * minute), launch: true)
+    check("CC6 a second reopen adds none", twice.launched == (0, 0) && total > 0)
+
+    twice.driver.willSleep(now: at(7))
+    check("CC6 going to sleep saves last-seen", twice.lastSeen == at(7))
+    for h in [8.0, 9, 10, 11] { twice.clock.now = at(h); twice.driver.tick(now: at(h)) }
+    twice.driver.saveLastSeen(now: at(11))
+    check("CC6 ticks and a shutdown during sleep do not move last-seen", twice.lastSeen == at(7))
+    var before = twice.beatRows
+    twice.clock.now = at(13)
+    let woke = twice.driver.didWake(now: at(13))
+    check("CC6 waking after a long sleep adds the chapter once and moves last-seen", (1...3).contains(woke) && twice.beatRows - before == woke && twice.lastSeen == at(13))
+    before = twice.beatRows
+    check("CC6 a second wake adds none", twice.driver.didWake(now: at(13 + minute)) == 0 && twice.beatRows == before)
+    twice.driver.tick(now: at(13 + 20 * minute))
+    check("CC6 ticks save last-seen again after a wake", twice.lastSeen == at(13 + 20 * minute))
+    twice.finish()
+
+    let fixed = Rig(start: at(30), launch: true, catchesUp: false)
+    fixed.driver.tick(now: at(31))
+    fixed.driver.willSleep(now: at(31))
+    check("CC6 a fixed clock makes no chapter and leaves last-seen alone", fixed.launched == (0, 0) && fixed.driver.didWake(now: at(40)) == 0 && fixed.lastSeen == at(13 + 20 * minute))
+    fixed.finish()
+    return ok
+}
+
 // MARK: Main
 
 // 2026-06-01 (a Monday) 08:00 UTC: the 8 to 17 window's slots fall at 11:00 and 14:00.
 let defaultStart = Date(timeIntervalSince1970: 1_780_300_800)
 out("pipeline phase=\(phase) scenario=\(scenario) model=\(model) days=\(days) seed=\(seed)")
 let startDate: Date? = startArg.map { Date(timeIntervalSince1970: $0) } ?? (model == "real" ? Date() : (phase == "take" ? nil : defaultStart))
+if phase == "catchup" {
+    let ok = catchUpPhase(from: defaultStart.addingTimeInterval(10 * 3600))
+    cleanUp()
+    exit(ok ? 0 : 1)
+}
 let rig = Rig(start: startDate)
 switch phase {
 case "ask":

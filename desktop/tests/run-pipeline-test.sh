@@ -3,6 +3,7 @@
 # a fake mod standing in for Claude Code. Compiles the driver (a dev build: -D JEB_DEV_BUILD, DevTrace.swift) and runs each scenario
 # (good, bad-good, bad-bad, no-budget, silence) on a temp home and a temp store, TZ=UTC. Its report and canon dump are diffed against
 # desktop/tests/golden/pipeline/<scenario>.txt (check.sh does not walk that folder). --update rewrites the goldens (review every changed line first).
+# Then the catch-up phase (CC6) runs on its own home.
 # `--build OUT` only compiles the driver to OUT (what dev/run uses): nothing is printed on success, no scenario runs.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -82,6 +83,11 @@ if [ "$update" != 1 ]; then
   if grep -q '"admitted":1' "$tmp/out/split-take.txt" && grep -q 'take result {"acted":1}' "$tmp/out/split-take.txt" && [ "$st" = answered ] && [ "$bt" = 1 ] && cmp -s "$sh_store" "$tmp/split-store.before"; then
     echo "PASS  P3 phase take reopens the world, applies the planted reply (ask answered, one story_beat) and leaves the store as it was"
   else cat "$tmp/out/split-take.txt"; echo "FAIL  P3 phase take (state=$st beats=$bt)"; rc=1; fi
+
+  # CC6 (story-engine 3.11): the app's side of the catch-up chapter (last-seen, launch, sleep, wake) against a real world.db
+  home="$tmp/home-catchup"; mkdir -p "$home"
+  env -i PATH="$PATH" HOME="$tmp/hm" TZ=UTC LC_ALL=C LANG=C "$tmp/pipeline" --phase catchup --home "$home" --seed 424242 > "$tmp/out/catchup.txt" 2> "$tmp/out/catchup.err" || { cat "$tmp/out/catchup.err"; rc=1; }
+  grep -E "^(PASS|FAIL)" "$tmp/out/catchup.txt" || { echo "FAIL  CC6 the catch-up phase printed no result"; rc=1; }
 fi
 if [ "$update" = 1 ]; then
   [ "$rc" = 0 ] || { echo "pipeline: not updating the goldens while a run fails" >&2; exit 1; }

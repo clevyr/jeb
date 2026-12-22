@@ -293,5 +293,6 @@ runDirectorTests(check)
 runKitTests(check)
 runStageTests(check)
 runSkipTests(check)
+runCatchUpTests(check)
 
 exit(failed ? 1 : 0)

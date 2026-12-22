@@ -108,7 +108,7 @@ Status: written in chunk 2.0 of the simulation split. Terms marked **(planned)**
 
 **Teaser (planned, PR 3).** A vague hint of what is coming. Must not name an entity or a time.
 
-**Catch-up chapter (planned, PR 3).** The past-only beats the local director produces headless after a gap of 4 hours or more (at most 3 beats; a gap over 7 days gives one summary beat). Not the same as a builder chapter.
+**Catch-up chapter.** The past-only beats the local director produces headless after a gap of 4 hours or more (at most 3 beats; a gap over 7 days gives one summary beat). Not the same as a builder chapter.
 
 ## Directing
 

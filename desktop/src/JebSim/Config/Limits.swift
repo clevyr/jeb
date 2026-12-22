@@ -36,4 +36,12 @@ public enum Limits {
     // MARK: Local director
     /// Newcomers one local run may create. Farewells are not capped.
     public static let newcomersPerRun = 2
+
+    // MARK: Catch-up
+    /// Seconds away that make a catch-up chapter, and the most it may be before one summary beat takes its place.
+    public static let catchUpGap: TimeInterval = 4 * 3600
+    public static let catchUpSummaryOver: TimeInterval = 7 * 86_400
+    /// The points a chapter is planned at, and the most beats it holds.
+    public static let catchUpPoints = 3
+    public static let catchUpBeats = 3
 }

@@ -964,8 +964,13 @@ func startWorld() {
                 DevRecord.shared = DevRecord(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 and JEB_RECORD=1 only, never the installed home
                 desktop.devRecordStore()
                 #endif
-                let driver = StoryDirector(world: opened, sim: desktop.sim, settings: settings)
+                let driver = StoryDirector(world: opened, sim: desktop.sim, settings: settings, catchesUp: appConfig.fixedNow == nil)
                 storyDirector = driver
+                // the catch-up chapter for the time away (3.11), before any reply or tick of this run; again after each sleep
+                driver.catchUp()
+                let workspace = NSWorkspace.shared.notificationCenter
+                workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in driver.willSleep() }
+                workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in driver.didWake() }
                 desktop.onActivity = { driver.noteActivity(live: $0) }
                 desktop.onStory = { driver.takeReplies($0) }
                 if let ring = desktop.storySlice { driver.takeReplies(ring) }
@@ -1034,6 +1039,7 @@ func shutDown(reason: ShutdownReason = .appQuit) -> Never {
     desktop.slackController?.tearDown()
     jobQueue?.stop()
     connectors?.stopAllAndWait(reason: reason, timeoutS: 7)
+    storyDirector?.saveLastSeen()
     world?.flush()
     world?.close()
     unlink(heartbeatFile)

@@ -1,6 +1,7 @@
 // The app's story driver (docs/design/story-engine.md 2.9 to 2.11, chunk 3.9). It runs on the main thread and ties the pure parts together:
 // the cadence says what is due (Director.step), the driver writes the ask or hands the slot to the local director, takes the model's
-// replies in from the store's `story` key, feeds the connector counts to the sim once an hour, and counts the failing days.
+// replies in from the store's `story` key, feeds the connector counts to the sim once an hour, and counts the failing days. It also keeps
+// when the app was last seen, so a launch or a wake after a long gap gets a catch-up chapter (chunk 3.11).
 //
 // It re-asks nothing: an ask that is not answered in 15 minutes is marked `local` and the slot is planned locally. Nothing here shows the
 // user a message about a failing model; the outage flag is kept for the later inspector only.
@@ -20,9 +21,16 @@ final class StoryDirector {
     private var firstActivity: Date?
     private var lastActivity: Date?
     private var lastSignals: Date?
+    /// False under a fixed clock: no chapter, and the last-seen time is left alone.
+    private let catchesUp: Bool
+    /// Between willSleep and didWake the last-seen time stays put, so the minute ticks of a dark wake do not split the gap.
+    private var asleep = false
+    private var lastSeenSaved: Date?
+    private static let lastSeenKey = "last_seen"
+    private static let lastSeenEvery: TimeInterval = 600
 
-    init(world: World, sim: Sim, settings: UserDefaults) {
-        self.world = world; self.sim = sim; self.settings = settings
+    init(world: World, sim: Sim, settings: UserDefaults, catchesUp: Bool = true) {
+        self.world = world; self.sim = sim; self.settings = settings; self.catchesUp = catchesUp
     }
 
     /// Whether three failing working days in a row were counted (read by the later inspector; no user-facing surface).
@@ -31,6 +39,41 @@ final class StoryDirector {
     func start() {
         sim.onEvent { [weak self] e in if case .storyTrigger(let at) = e { self?.triggers.append(at); self?.tick() } }
         tick()
+    }
+
+    // MARK: Catch-up
+
+    /// At launch and on wake: the time since the app was last seen becomes a catch-up chapter. Returns the beats added.
+    @discardableResult
+    func catchUp(now: Date = nowDate()) -> Int {
+        guard catchesUp else { return 0 }
+        let last = world.withStory { $0.meta(Self.lastSeenKey) }.flatMap { Double($0) }.map { Date(timeIntervalSince1970: $0) }
+        saveLastSeen(now: now)   // before the chapter, so a run cut short cannot add it twice
+        guard let last else { return 0 }
+        let n = sim.catchUpChapter(from: last, to: now)
+        if n > 0 {
+            log("story: catch-up added \(n) beat(s)")
+            trace("catchup", "{\"beats\":\(n),\"gap\":\(Int(now.timeIntervalSince(last)))}", at: now)
+        }
+        return n
+    }
+
+    /// Saves when the app was last seen: every 10 minutes from the tick, at sleep and at shutdown.
+    func saveLastSeen(now: Date = nowDate()) {
+        guard catchesUp, !asleep else { return }
+        lastSeenSaved = now
+        try? world.withStory { try $0.setMeta(Self.lastSeenKey, String(Int64(now.timeIntervalSince1970))) }
+    }
+
+    func willSleep(now: Date = nowDate()) {
+        saveLastSeen(now: now)
+        asleep = true
+    }
+
+    @discardableResult
+    func didWake(now: Date = nowDate()) -> Int {
+        asleep = false
+        return catchUp(now: now)
     }
 
     /// A store read saw live records: that is the day's activity.
@@ -66,6 +109,7 @@ final class StoryDirector {
     /// The minute tick, a story change or the wait's own time. `localOnly` (a middle stop of a dev time skip) plans a due slot locally
     /// instead of writing an ask, so a long skip never asks the model for slots it skips past; only the skip's last stop may ask.
     func tick(now: Date = nowDate(), localOnly: Bool = false) {
+        if lastSeenSaved.map({ abs(now.timeIntervalSince($0)) >= Self.lastSeenEvery }) ?? true { saveLastSeen(now: now) }
         settleOutage(now: now)
         feedSignals(now: now)
         var next: Date?

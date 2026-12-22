@@ -206,6 +206,10 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
                 for t in list { gate(.moment, t.filled(name: longName, kind: "drover"), who: role != nil ? [id] : [], leaving: false, label: "sprout \(k) \(role?.rawValue ?? "none")") }
             }
         }
+        // the catch-up chapter's cast-less lines (3.11)
+        for l in StoryLocalPool.quietLines { gate(.moment, l, who: [], leaving: false, label: "quiet") }
+        for l in StoryLocalPool.summaryLines { gate(.moment, l, who: [], leaving: false, label: "summary") }
+        check("L4 two or more quiet lines and summary lines for a catch-up", StoryLocalPool.quietLines.count >= 2 && StoryLocalPool.summaryLines.count >= 2)
         for f in failures { print("  L4 fail: \(f)") }
         check("L4 every pool template (\(tried) filled ones) passes the gate with a 24-character name", failures.isEmpty && tried > 200 && counts.allSatisfy { $0 >= 2 })
         check("L4 each beat kind has three or more lines for each role", [BeatKind.meet, .moment, .farewell, .return].allSatisfy { b in EntityRole.allCases.allSatisfy { StoryLocalPool.lines(b, role: $0).count >= 3 } })

@@ -147,7 +147,7 @@ There is no cap on beats per day. Pacing comes from the on-stage density constan
 | Database soft warning | 50 MB | Population | `JebSim/Config/Limits.swift` (planned) |
 | Non-anchor fade | 3 days | Population | `JebSim/Config/Limits.swift` (planned) |
 | Anchor presence | 2 or more days | Population | `JebSim/Config/Limits.swift` (planned) |
-| Catch-up gap | 4 hours or more, at most 3 beats; over 7 days, one summary beat | Population | `JebSim/Config/Limits.swift` (planned) |
+| Catch-up gap | 4 hours or more, at most 3 beats; over 7 days, one summary beat | Population | `JebSim/Config/Limits.swift` |
 | Full line | 140 characters | Spotlight (text) | `JebSim/Config/Limits.swift` (planned) |
 | Short line | 48 characters | Spotlight (text) | `JebSim/Config/Limits.swift` (planned) |
 | Interpretation gist | 48 characters | Spotlight (text) | `JebSim/Config/Limits.swift` (planned) |
@@ -289,7 +289,7 @@ world store (anonymous kinds and counts)  +  player events
 - **Haiku director.** The app writes a small private ask (`story-ask.json`); the mod makes one Haiku call and writes the reply to the `story` store key; the app reads it back. The app never waits: after 15 minutes, or after two failures, or with Creative drops off, the local director takes over without any user-facing message. The privacy boundary is in `docs/design/connectors.md` section 3.19.
 - **StoryGate.** Every proposal from either director, or from an add-on, passes the same rules: live entities, one farewell per leaver, look allowlist (an unknown look is dropped), text fit through the Stage's TextFit, no teaser that names an entity or a time, past or present only, the content denylist, and the on-stage density cap from the style bible. The gate is origin-blind.
 - **Spotlight.** The part of the world sent in an ask: a relevance-ranked cast (about 12), the top 8 currents, recent canon and do-not-repeat gists, trimmed deterministically to the 6144-byte budget.
-- **Catch-up.** On launch or wake after a gap of 4 hours or more, the local director runs headless over the gap on a fast-forwarded `sim` lane and produces one past-only chapter of at most 3 beats. A gap over 7 days gives one summary beat. It uses the same code path as the normal local director.
+- **Catch-up** (built). On launch or wake after a gap of 4 hours or more, the local director plans at past points in the gap, without moving the clock, and produces one past-only chapter of at most 3 beats. A gap over 7 days gives one summary beat. It uses the same code path as the normal local director.
 - **Add-ons.** A `StoryPlugin` is a proposal source that is not core. It has no API to the ask and never calls Haiku. Disabling one makes only its entities dormant.
 - **Determinism.** The rules in section 3 still hold: the new JebSim files take clock, seed and config by injection, and the F2 lint covers them.
 

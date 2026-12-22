@@ -49,7 +49,7 @@ public protocol SimClock: AnyObject {
     /// group of wakes fired together once; the sim lane counts each one-shot wake (recurring ones are not counted).
     func fired(in lane: SimLane) -> Int
 
-    /// Moves the sim's time forward by `seconds` (dev time skip, chunk 3.14; catch-up, 3.11): sim wakes now due fire in deadline order,
+    /// Moves the sim's time forward by `seconds` (dev time skip, chunk 3.14): sim wakes now due fire in deadline order,
     /// a recurring sim wake fires once for the missed span, stage lanes keep their own time. Zero or negative is ignored.
     func skip(by seconds: TimeInterval)
 }

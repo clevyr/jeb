@@ -1,6 +1,6 @@
 # Story engine and simulation split: design (draft)
 
-Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.10b and 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.11 is next.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.11 and 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.12 is next.
 
 Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
@@ -166,7 +166,7 @@ Terms marked (planned) arrive with the story engine. The long-form glossary live
 | Place, block, path (PR 6) | A place is a run-time space made of blocks and linked to others by paths; no fixed zones. Earlier called a region. See `docs/design/world-studio.md` section 4. |
 | Style bible | Data, enforced by code, changed only by the builder: on-stage density, palette, kit vocabulary and part table, picture-safety limits. It constrains style, never which things may exist. |
 | Builder | The daily sandboxed Claude described in `creative/brief.md`; one daily build is a builder chapter. |
-| Catch-up chapter (planned) | The past-only beats the local director produces headless after a gap. Not the same as a builder chapter. |
+| Catch-up chapter | The past-only beats the local director produces headless after a gap. Not the same as a builder chapter. |
 | World | `world.db`, its API and its backups. |
 | Inspector (planned) | A dev-only window: currents, asks, outage flag, db size, plants behind spoilers. |
 | Add-on (StoryPlugin, planned) | A proposal source that is not core; never calls Haiku. Disabling it makes its entities dormant. |
@@ -467,6 +467,13 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 - Tests: P1 (paint golden: bounding boxes, outline and palette names, in the pixel-art check); P2 (crowd members differ from one another and are stable per seed); the `runtime/story-beats` goldens (print lines and bench step lines); `check.sh --render` on the new fixtures; `simday-golden.txt` and `story-golden.txt` unchanged; `jebgates day all`; creative tests; full `check.sh`.
 
 **3.11 Catch-up chapter.** Files: `JebSim/Story/CatchUp.swift` (new); the wake hook in `main.swift`. On launch or wake, a gap of 4 hours or more runs the local director headless over the gap on a fast-forwarded sim lane and produces one past-only chapter of at most 3 beats; a gap over 7 days gives one summary beat. Tests (JT): CC1 (a 3h59 gap gives none); CC2 (a 4-hour gap gives 1 to 3 beats, all dated before now); CC3 (an 8-day gap gives exactly one summary beat); CC4 (deterministic bytes).
+
+**3.11 as landed.**
+- `CatchUp.decide(from:to:)`: under 4 hours (or a negative gap) is nothing, over 7 days is a summary, anything between is a chapter planned at `from + gap * k/4` (k = 1 to 3). The numbers are in `Limits`.
+- No sim lane is fast-forwarded and the clock never moves: `Sim.catchUpChapter(from:to:)` passes each past time to `StoryLocal.plan` with a beat limit (one a point, an unused share going to a later point) and `showOn`, the return day. Beats are filed under the return day, where trips can take them, and keep their past `at`. No `story_ask` rows are written and there is no migration.
+- A chapter with nothing to tell gets one quiet line, and a summary is one line with no cast (`StoryLocalPool.quietLines` and `summaryLines`).
+- The app: `StoryDirector` keeps `last_seen` in `story_meta`, saved every 10 minutes, at sleep and at shutdown; it does not move while asleep. `main.swift` catches up at launch, before any reply or tick, and on wake. There is no chapter on a first run, under a fixed clock or bench, or from a dev time skip. The dev recorder does not record a catch-up.
+- Tests: CC1 to CC5 (`run-jebsim-test.sh`), CC6 (`run-pipeline-test.sh`, the real driver and `world.db`) and the L4 extension.
 
 **3.12 Storage bounds.** Files: `World/StoryStore.swift` with `thinStory(now:)` called from the existing thinning job. Gone entities older than 90 days become archive rows; the log keeps 200; interpretations 14 days; asks 30 days; over 50 MB raises a soft warning in the inspector snapshot. The reply's `wants` are written to `story_want` (kind `art`, note = the text; a repeat adds 1 to `n`), so a later builder chapter or PR 7 can draw what the story keeps asking for. Tests: W-T1 to W-T4, observing database rows and the warning flag; W-T5 (a repeated want increments `n`).
 

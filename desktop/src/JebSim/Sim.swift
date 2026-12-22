@@ -129,6 +129,30 @@ public final class Sim {
         return times.count
     }
 
+    /// The catch-up chapter for the time from `from` (last seen) to `to` (now), chunk 3.11: the local director plans at past points in
+    /// the gap, or makes one summary beat for a long one, all filed on `to`'s day. Returns the beats added.
+    @discardableResult
+    public func catchUpChapter(from: Date, to: Date) -> Int {
+        switch CatchUp.decide(from: from, to: to) {
+        case .nothing:
+            return 0
+        case .summary:
+            let beat = StoryLocal.remark(StoryLocalPool.summaryLines, slot: "catchup", at: to.addingTimeInterval(-StoryLocal.beatSpacing), showOn: to, canon: canon, fit: textFit)
+            return beat == nil ? 0 : 1
+        case .chapter(let points):
+            var added = 0
+            for (i, at) in points.enumerated() {
+                // one beat a point; a point with nothing to say leaves its share to a later one
+                let limit = Limits.catchUpBeats - added - (points.count - 1 - i)
+                added += StoryLocal.plan(slot: "catchup\(i + 1)", now: at, currents: currents, canon: canon, fit: textFit, limit: limit, showOn: to).beats.count
+            }
+            canonStore.saveCurrents(currents.export())
+            if added == 0, let last = points.last,
+               StoryLocal.remark(StoryLocalPool.quietLines, slot: "catchup", at: last, showOn: to, canon: canon, fit: textFit) != nil { added = 1 }
+            return added
+        }
+    }
+
     private func plan(slot: String, at: Date) {
         StoryLocal.plan(slot: slot, now: at, currents: currents, canon: canon, fit: textFit)
         canonStore.saveCurrents(currents.export())

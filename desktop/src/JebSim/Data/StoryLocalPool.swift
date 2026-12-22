@@ -123,6 +123,18 @@ public enum StoryLocalPool {
         }
     }
 
+    /// A catch-up with nothing else to tell (3.11): a quiet spell, with no cast.
+    public static let quietLines: [LocalLine] = [
+        LocalLine("It was quiet while you were gone. Jeb minded the fence and the dog dozed.", "All quiet while you were gone."),
+        LocalLine("The hens ran the yard and Jeb held down the porch while you were gone.", "Jeb held down the porch."),
+        LocalLine("Jeb patched a bucket and watched the creek while you were gone.", "Jeb patched an old bucket.")]
+
+    /// The one beat for a long absence (3.11).
+    public static let summaryLines: [LocalLine] = [
+        LocalLine("A good long spell passed, and Jeb kept the fields tended and the porch swept.", "Jeb kept the farm tended."),
+        LocalLine("While you were gone the garden grew, the creek ran, and Jeb saved you a seat.", "Jeb saved you a seat."),
+        LocalLine("Plenty went by while you were gone, and the old farm is still standin'.", "The farm is still standin'.")]
+
     /// The kinds a plant may take: tokens, `^[a-z][a-z_]{0,23}$`.
     public static let plantKinds = ["weather", "visitor", "gift", "mood"]
 
