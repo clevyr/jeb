@@ -103,7 +103,7 @@ final class StoryStore {
     static let legacyLook = "{\"source\":\"stock\",\"grammar_v\":1,\"bible_v\":1}"
     static let interpretationLife: Int64 = 14 * 86_400
     static let storyTables = ["entity_current", "local_name", "interpretation", "plant", "story_beat_who", "story_beat", "story_log", "story_thread", "story_ask",
-                              "story_want", "entity_archive", "current_share", "current", "entity"]   // child tables first: foreign keys are on
+                              "story_want", "entity_archive", "current_share", "current", "entity_sprite", "entity"]   // child tables first: foreign keys are on
 
     let store: WorldStore
     init(store: WorldStore) { self.store = store }
@@ -139,20 +139,48 @@ final class StoryStore {
 
     // MARK: Entities
 
-    /// Adds an entity in state `new`. Name, kind, trait and look are checked here first. Returns the new id.
+    /// Adds an entity in state `new`, with its drawn sprite in the same transaction. Name, kind, trait and look are checked here first.
+    /// Returns the new id.
     func insertEntity(origin: String, plugin: String = "core", role: String, name: String, kind: String, trait: String,
-                      look: String = StoryStore.legacyLook, anchor: Bool = false, id suppliedID: String? = nil, now: Date) throws -> String {
+                      look: String = StoryStore.legacyLook, anchor: Bool = false, id suppliedID: String? = nil, sprite: EntitySprite? = nil, now: Date) throws -> String {
         guard StoryText.isEntityName(name), StoryText.isClean(name) else { throw StoryError(message: "bad entity name") }
         guard StoryText.isEntityKind(kind) else { throw StoryError(message: "bad entity kind") }
         guard (1...48).contains(trait.count), StoryText.isClean(trait) else { throw StoryError(message: "bad entity trait") }
         if let suppliedID, !StoryText.isID(suppliedID, prefix: "e") { throw StoryError(message: "bad entity id") }
         let id = suppliedID ?? Self.newID("e")
         let t = Int64(now.timeIntervalSince1970)
-        try store.execute("""
-            INSERT INTO entity(id, origin, plugin, role, name, kind, look, trait, state, anchor, days_seen, made_at, seen_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?)
-            """, [.text(id), .text(origin), .text(plugin), .text(role), .text(name), .text(kind), .text(look), .text(trait), .int(anchor ? 1 : 0), .int(t), .int(t)])
+        try store.transaction { db in
+            try db.exec("""
+                INSERT INTO entity(id, origin, plugin, role, name, kind, look, trait, state, anchor, days_seen, made_at, seen_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?)
+                """, [.text(id), .text(origin), .text(plugin), .text(role), .text(name), .text(kind), .text(look), .text(trait), .int(anchor ? 1 : 0), .int(t), .int(t)])
+            if let sprite { try Self.addSprite(db, id, sprite, at: t) }
+        }
         return id
+    }
+
+    // MARK: Sprites
+
+    /// A second sprite for an entity throws: the first is kept.
+    func insertSprite(_ entity: String, _ sprite: EntitySprite, now: Date) throws {
+        try store.transaction { db in try Self.addSprite(db, entity, sprite, at: Int64(now.timeIntervalSince1970)) }
+    }
+
+    private static func addSprite(_ db: WorldConnection, _ entity: String, _ sprite: EntitySprite, at t: Int64) throws {
+        let rows = String(decoding: try JSONSerialization.data(withJSONObject: sprite.rows), as: UTF8.self)
+        try db.exec("INSERT INTO entity_sprite(entity_id, w, h, frames, rows, made_at, hidden) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [.text(entity), .int(Int64(sprite.w)), .int(Int64(sprite.h)), .int(Int64(sprite.frames)), .text(rows), .int(t), .int(sprite.hidden ? 1 : 0)])
+    }
+
+    func setSpriteHidden(_ entity: String, _ hidden: Bool) throws {
+        try store.execute("UPDATE entity_sprite SET hidden = ? WHERE entity_id = ?", [.int(hidden ? 1 : 0), .text(entity)])
+    }
+
+    func sprite(_ entity: String) -> EntitySprite? {
+        guard let r = (try? store.rows("SELECT w, h, frames, rows, hidden FROM entity_sprite WHERE entity_id = ?", [.text(entity)]))?.first, r.count == 5,
+              let w = r[0].flatMap({ Int($0) }), let h = r[1].flatMap({ Int($0) }), let frames = r[2].flatMap({ Int($0) }),
+              let rows = r[3].flatMap({ (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String] }) else { return nil }
+        return EntitySprite(w: w, h: h, frames: frames, rows: rows, hidden: r[4] == "1")
     }
 
     func entity(_ id: String) -> StoryEntity? { entities(where: "id = ?", [.text(id)]).first }
@@ -188,7 +216,7 @@ final class StoryStore {
                           [.text(state), .int(t), state == "gone" ? .int(t) : .null, .text(id)])
     }
 
-    /// Writes the lifecycle fields of an entity (state, anchor, days seen, last seen, gone time). Name, trait and look are write-once or fixed and are not touched.
+    /// Writes the lifecycle fields of an entity (state, anchor, days seen, last seen, gone time). Name and trait are written once, and the look has its own setter.
     /// A gone entity stays gone.
     func updateEntity(_ id: String, state: String, anchor: Bool, daysSeen: Int, seenAt: Date, goneAt: Date?) throws {
         guard Self.entityStates.contains(state) else { throw StoryError(message: "bad entity state") }
@@ -197,6 +225,11 @@ final class StoryStore {
         try store.execute("UPDATE entity SET state = ?, anchor = ?, days_seen = ?, seen_at = ?, gone_at = ? WHERE id = ?",
                           [.text(state), .int(anchor ? 1 : 0), .int(Int64(daysSeen)), .int(Int64(seenAt.timeIntervalSince1970)),
                            goneAt.map { .int(Int64($0.timeIntervalSince1970)) } ?? .null, .text(id)])
+    }
+
+    /// Replaces an entity's stored look.
+    func setLook(_ id: String, _ look: String) throws {
+        try store.execute("UPDATE entity SET look = ? WHERE id = ?", [.text(look), .text(id)])
     }
 
     /// Whether the name is in use, ignoring case, by a saved Slack name (any row, left or not) or a live entity. The only thing the sim learns about either.

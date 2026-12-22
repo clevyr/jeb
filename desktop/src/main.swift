@@ -964,8 +964,10 @@ func startWorld() {
                 DevRecord.shared = DevRecord(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 and JEB_RECORD=1 only, never the installed home
                 desktop.devRecordStore()
                 #endif
-                let driver = StoryDirector(world: opened, sim: desktop.sim, settings: settings, catchesUp: appConfig.fixedNow == nil)
+                let driver = StoryDirector(world: opened, sim: desktop.sim, settings: settings, sprites: desktop.art.spriteRefs, catchesUp: appConfig.fixedNow == nil)
                 storyDirector = driver
+                let onArt = desktop.onArt
+                desktop.onArt = { onArt?($0); driver.sprites = $0.spriteRefs }
                 // the catch-up chapter for the time away (3.11), before any reply or tick of this run; again after each sleep
                 driver.catchUp()
                 let workspace = NSWorkspace.shared.notificationCenter

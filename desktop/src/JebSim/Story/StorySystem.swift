@@ -85,12 +85,14 @@ public protocol StoryBeatSource: AnyObject {
 }
 
 /// One drawn thing of a beat's cast: the entity (or crowd member) id, its kit as canonical JSON, and where it rests
-/// ("ground", "air:<band>" or "on:<entity id>", already grounded by the gate's rule 4c).
+/// ("ground", "air:<band>" or "on:<entity id>", already grounded by the gate's rule 4c). `sprite` is its drawn picture, drawn in place
+/// of the kit; nil when it has none or it is hidden.
 public struct StageKit: Equatable {
     public let id: String
     public let kit: String
     public let rests: String
-    public init(id: String, kit: String, rests: String) { self.id = id; self.kit = kit; self.rests = rests }
+    public let sprite: EntitySprite?
+    public init(id: String, kit: String, rests: String, sprite: EntitySprite? = nil) { self.id = id; self.kit = kit; self.rests = rests; self.sprite = sprite }
 }
 
 /// What a planned beat draws: its live figures (people), things, a crowd of seeded onlookers, and the place it is set in (a backdrop).
@@ -105,8 +107,11 @@ public struct StageCast: Equatable {
     public init(beat: String, people: [StageKit], things: [StageKit], crowd: [StageKit], place: StageKit?, order: [String] = []) {
         self.beat = beat; self.people = people; self.things = things; self.crowd = crowd; self.place = place; self.order = order
     }
-    /// The measuring form: ` cast=p2t1c3@place` (people, things, crowd; "@place" when a place is drawn).
-    public var debug: String { "p\(people.count)t\(things.count)c\(crowd.count)" + (place == nil ? "" : "@place") }
+    /// The measuring form: ` cast=p2t1c3@place+s1` (people, things, crowd; "@place" when a place is drawn; "+sN" for N drawn sprites).
+    public var debug: String {
+        let sprites = (people + things + (place.map { [$0] } ?? [])).filter { $0.sprite != nil }.count
+        return "p\(people.count)t\(things.count)c\(crowd.count)" + (place == nil ? "" : "@place") + (sprites == 0 ? "" : "+s\(sprites)")
+    }
 }
 
 /// A planned beat taken: its id, bubble line, kind, how long it holds the stage, and its cast (nil when it draws nothing).

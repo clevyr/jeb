@@ -437,9 +437,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     /// Opens the dev story inspector (StoryInspector.swift), kept for the menu's life.
     @objc private func openInspector() {
         if inspector == nil {
-            inspector = StoryInspectorPanel { spoilers in
+            inspector = StoryInspectorPanel(read: { spoilers in
                 storyDirector?.inspectorInput(spoilers: spoilers, skew: (simClock as? SystemSimClock)?.skew ?? 0, home: jebHome)
-            }
+            }, hide: { storyDirector?.setSpriteHidden(entity: $0, $1) })
         }
         inspector?.show()
     }

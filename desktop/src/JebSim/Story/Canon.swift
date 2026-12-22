@@ -97,8 +97,13 @@ public struct StoryBeat: Equatable {
 
 public protocol CanonStore: AnyObject {
     func loadEntities() -> [CanonEntity]
-    /// Adds the entity, or updates the lifecycle fields (state, anchor, days seen, seen, gone) of one with that id. False when it cannot be kept.
+    /// Adds the entity, or updates the lifecycle fields (state, anchor, days seen, seen, gone) and a changed kit of one with that id. False when it cannot be kept.
     @discardableResult func saveEntity(_ e: CanonEntity) -> Bool
+    /// `saveEntity` with the entity's drawn sprite, in one write. A sprite is written once: false, and nothing kept, for a second one.
+    @discardableResult func saveEntity(_ e: CanonEntity, sprite: EntitySprite) -> Bool
+    func loadSprite(entity: String) -> EntitySprite?
+    /// Hides or shows an entity's sprite, the one thing about it that changes. False when it has none.
+    @discardableResult func setSpriteHidden(entity: String, _ hidden: Bool) -> Bool
     func loadInterpretations() -> [Interpretation]
     @discardableResult func saveInterpretation(_ i: Interpretation) -> Bool
     func loadPlants() -> [Plant]
@@ -131,6 +136,18 @@ public final class InMemoryCanonStore: CanonStore {
 
     public func loadEntities() -> [CanonEntity] { entities.values.sorted { ($0.madeAt, $0.id) < ($1.madeAt, $1.id) } }
     @discardableResult public func saveEntity(_ e: CanonEntity) -> Bool { entities[e.id] = e; return true }
+    private var sprites: [String: EntitySprite] = [:]
+    @discardableResult public func saveEntity(_ e: CanonEntity, sprite: EntitySprite) -> Bool {
+        guard sprites[e.id] == nil else { return false }
+        sprites[e.id] = sprite
+        return saveEntity(e)
+    }
+    public func loadSprite(entity: String) -> EntitySprite? { sprites[entity] }
+    @discardableResult public func setSpriteHidden(entity: String, _ hidden: Bool) -> Bool {
+        guard sprites[entity] != nil else { return false }
+        sprites[entity]?.hidden = hidden
+        return true
+    }
     public func loadInterpretations() -> [Interpretation] { interpretations.values.sorted { ($0.at, $0.id) < ($1.at, $1.id) } }
     @discardableResult public func saveInterpretation(_ i: Interpretation) -> Bool { interpretations[i.id] = i; return true }
     public func loadPlants() -> [Plant] { plants.values.sorted { ($0.dueFrom, $0.id) < ($1.dueFrom, $1.id) } }
@@ -205,6 +222,9 @@ public final class Canon {
     public func entities() -> [CanonEntity] { store.loadEntities() }
     public func entity(_ id: String) -> CanonEntity? { store.loadEntities().first { $0.id == id } }
 
+    /// The sprite drawn for an entity, nil when it has none. A hidden one draws the kit.
+    public func sprite(of id: String) -> EntitySprite? { store.loadSprite(entity: id) }
+
     // MARK: Add-ons
 
     /// Whether the entity's add-on is switched off.
@@ -249,13 +269,15 @@ public final class Canon {
 
     /// Makes an entity from a kit a director proposed, or from none: the kit is admitted by the gate's rule 4a (else a kit is derived from
     /// the new id, the kind and the trait) and kept as look grammar 2. Nil (nothing saved) as for `create(role:kind:trait:look:...)`.
-    public func create(role: EntityRole, kind: String, trait: String, kit: Kit?, origin: EntityOrigin = .director, plugin: String = "core", now: Date) -> CanonEntity? {
+    public func create(role: EntityRole, kind: String, trait: String, kit: Kit?, sprite: EntitySprite? = nil, origin: EntityOrigin = .director, plugin: String = "core", now: Date) -> CanonEntity? {
         guard Self.isKind(kind), (1...48).contains(trait.count) else { return nil }
         let id = store.mintID(prefix: "e")
         guard let name = Naming.name(seed: seed, theme: theme, role: role, id: id, taken: { [store] in store.nameTaken($0) }) else { return nil }
         let admitted = StoryGate.admitKit(kit).kit ?? KitDerive.derive(id: id, kind: kind, role: role, trait: trait)
         let e = CanonEntity(id: id, role: role, name: name, kind: kind, trait: trait, look: KitLook.encode(admitted), origin: origin, plugin: plugin, state: .new, madeAt: now, seenAt: now)
-        return store.saveEntity(e) ? e : nil
+        // A checked sprite goes in the same write as its entity.
+        let saved = sprite.map { store.saveEntity(e, sprite: $0) } ?? store.saveEntity(e)
+        return saved ? e : nil
     }
 
     /// Rewrites the `on:<ref>` of a just-made entity's kit to the id the ref resolved to (the director maps a reply's refs once every newcomer exists).

@@ -17,6 +17,14 @@ struct InspectorAsk {
     let madeAt: Date
 }
 
+/// One entity's drawn sprite as the inspector shows it.
+struct InspectorSprite {
+    let id: String
+    let name: String
+    let w: Int, h: Int, frames: Int
+    let hidden: Bool
+}
+
 /// Everything the inspector shows, read once per refresh.
 struct InspectorInput {
     let now: Date
@@ -30,6 +38,7 @@ struct InspectorInput {
     let walBytes: Int64
     let todaySlots: [(slot: String, at: Date)]
     let nextSlot: Date?
+    var sprites: [InspectorSprite] = []
     /// world.db is over the soft limit (the wal is not counted).
     var overLimit: Bool { dbBytes > Int64(Limits.softWarnBytes) }
 }
@@ -59,6 +68,8 @@ struct StoryInspectorModel {
         out += i.canon.entities.map { e in
             "  \(e.id) \(e.name) (\(e.kind), \(e.role.rawValue)) \(e.state.rawValue)\(e.anchor ? " anchor" : "") days \(e.daysSeen) seen \(stamp(e.seenAt))"
         }
+        out.append("sprites (\(i.sprites.count))")
+        out += i.sprites.map { s in "  \(s.id) \(s.name) \(s.w)x\(s.h), \(s.frames) frame(s), \(s.hidden ? "hidden" : "shown")" }
         out.append("interpretations (\(i.canon.interpretations.count))")
         out += i.canon.interpretations.map { g in
             "  \(g.id) \(g.currentID) \(g.entityID ?? "-") \"\(g.gist)\" by \(g.author.rawValue) until \(stamp(g.expiresAt))"
@@ -79,17 +90,23 @@ struct StoryInspectorModel {
     }
 }
 
-/// The inspector window: monospaced text, a Spoilers box (memory only), Refresh, and a 2-second refresh while open.
+/// The inspector window: monospaced text, a Spoilers box (memory only), Refresh, a sprite picker with its Hidden switch, and a 2-second
+/// refresh while open.
 final class StoryInspectorPanel: NSObject, NSWindowDelegate {
     private let panel: NSPanel
     private let text = NSTextView()
     private let spoilerBox: NSButton
     private let read: (Bool) -> InspectorInput?
+    private let hide: (String, Bool) -> Void
+    private let spritePicker = NSPopUpButton()
+    private let hiddenBox = NSButton(checkboxWithTitle: "Hidden", target: nil, action: nil)
+    private var sprites: [InspectorSprite] = []
     private var timer: Timer?
 
-    /// `read(spoilers)` gathers the input (nil when the story driver has not started).
-    init(read: @escaping (Bool) -> InspectorInput?) {
+    /// `read(spoilers)` gathers the input (nil when the story driver has not started); `hide` sets one entity's sprite hidden or shown.
+    init(read: @escaping (Bool) -> InspectorInput?, hide: @escaping (String, Bool) -> Void) {
         self.read = read
+        self.hide = hide
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520), styleMask: [.titled, .closable, .resizable, .utilityWindow],
                         backing: .buffered, defer: false)
         spoilerBox = NSButton(checkboxWithTitle: "Spoilers", target: nil, action: nil)
@@ -105,7 +122,9 @@ final class StoryInspectorPanel: NSObject, NSWindowDelegate {
         scroll.hasVerticalScroller = true
         scroll.documentView = text
         text.autoresizingMask = [.width]
-        let bar = NSStackView(views: [spoilerBox, refreshButton])
+        spritePicker.target = self; spritePicker.action = #selector(refresh)
+        hiddenBox.target = self; hiddenBox.action = #selector(toggleSprite)
+        let bar = NSStackView(views: [spoilerBox, refreshButton, spritePicker, hiddenBox])
         let stack = NSStackView(views: [bar, scroll])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -128,6 +147,32 @@ final class StoryInspectorPanel: NSObject, NSWindowDelegate {
         let spoilers = spoilerBox.state == .on
         guard let input = read(spoilers) else { text.string = "The story driver has not started (no world yet)."; return }
         text.string = StoryInspectorModel(input: input, spoilers: spoilers).lines(calendar: .current).joined(separator: "\n")
+        showSprites(input.sprites)
+    }
+
+    /// The picker keeps its choice across refreshes; with no sprites both controls are off.
+    private func showSprites(_ now: [InspectorSprite]) {
+        let chosen = spritePicker.selectedItem?.representedObject as? String
+        if now.map(\.id) != sprites.map(\.id) {
+            spritePicker.removeAllItems()
+            for s in now {
+                let item = NSMenuItem(title: "\(s.name) (\(s.id))", action: nil, keyEquivalent: "")
+                item.representedObject = s.id
+                spritePicker.menu?.addItem(item)
+            }
+            if let at = now.firstIndex(where: { $0.id == chosen }) { spritePicker.selectItem(at: at) }
+        }
+        sprites = now
+        let selected = now.first { $0.id == spritePicker.selectedItem?.representedObject as? String }
+        spritePicker.isEnabled = selected != nil
+        hiddenBox.isEnabled = selected != nil
+        hiddenBox.state = selected?.hidden == true ? .on : .off
+    }
+
+    @objc private func toggleSprite() {
+        guard let id = spritePicker.selectedItem?.representedObject as? String else { return }
+        hide(id, hiddenBox.state == .on)
+        refresh()
     }
 
     func windowWillClose(_ notification: Notification) { timer?.invalidate(); timer = nil }

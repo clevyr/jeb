@@ -86,17 +86,17 @@ do {
     let home = freshHome()
     let s = WorldStore(home: home, now: clock)
     check("1 fresh open", describe(s.open()), "ready")
-    check("1 user_version", try? s.scalar("PRAGMA user_version"), "7")
+    check("1 user_version", try? s.scalar("PRAGMA user_version"), "8")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
     check("1 tables", tables.joined(separator: ","), WorldSchema.tableNames.sorted().joined(separator: ","))
-    check("1 table count", String(tables.count), "25")
-    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000")
+    check("1 table count", String(tables.count), "26")
+    check("1 migration_log", (try? s.rows("SELECT version, at FROM migration_log"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000;8@1780000000")
     check("1 world.db mode", mode(home + "/world.db"), "600")
     check("1 world.lock mode", mode(home + "/world.lock"), "600")
     check("1 journal_mode", try? s.scalar("PRAGMA journal_mode"), "wal")
     check("1 foreign_keys", try? s.scalar("PRAGMA foreign_keys"), "1")
     check("1 quick_check", s.quickCheckResult, "ok")
-    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=7\nmigration_log=1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
+    g("1 fresh", "tables=\(tables.joined(separator: ","))\nuser_version=8\nmigration_log=1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000;8@1780000000\nmode=\(mode(home + "/world.db"))\njournal=wal")
     s.close()
     check("1 closed", s.isOpen ? "open" : "closed", "closed")
 }
@@ -108,7 +108,7 @@ do {
     _ = a.open(); a.close()
     let b = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("6a reopen", describe(b.open()), "ready")
-    check("6a migration_log still seven rows", try? b.scalar("SELECT count(*) FROM migration_log"), "7")
+    check("6a migration_log still eight rows", try? b.scalar("SELECT count(*) FROM migration_log"), "8")
     check("6a log time unchanged", try? b.scalar("SELECT at FROM migration_log WHERE version = 1"), "1780000000")
     g("6a reopen", "migration_log rows=1 at=1780000000")
     b.close()
@@ -133,7 +133,7 @@ do {
     probe.close()
     let again = WorldStore(home: home, now: clock)
     check("7 later normal open", describe(again.open()), "ready")
-    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "7")
+    check("7 later user_version", try? again.scalar("PRAGMA user_version"), "8")
     g("7 rollback", "outcome=\(describe(outcome))\nuser_version after failure=0\ntables after failure=0\nlater open=ready")
     again.close()
 }
@@ -297,7 +297,7 @@ do {
     var lines: [String] = []
     let s = WorldStore(home: home, now: clock, sources: WorldImport.sources + [fixtureSource("good.json", .mirror), fixtureSource("gone.json", .mirror)], log: { lines.append($0) })
     check("4 open", describe(s.open()), "ready")
-    check("4 user_version", try? s.scalar("PRAGMA user_version"), "7")
+    check("4 user_version", try? s.scalar("PRAGMA user_version"), "8")
     check("4 import_log", importLog(s), "gone.json|missing|0|1780000000|0;good.json|imported|1|1780000000|0;story.json|skipped|0|1780000000|0")
     check("4 log line", lines.joined(separator: ";"), "skipped story.json: not the expected story shape")
     check("4 only the good rows", chronicle(s), "2026-01-01|fixture|good.json-0|0")
@@ -456,7 +456,7 @@ do {
         sqlite3_finalize(st)
         sqlite3_close(h)
     }
-    check("16 backup user_version", ver, "7")
+    check("16 backup user_version", ver, "8")
     check("16 backup entity row", rowsSeen, "f1")
     g("16 backup", "result=\(describe(r))\nmode=\(mode(file))\ndir mode=\(mode(home + "/backups"))\nbackup user_version=\(ver)\nbackup row=\(rowsSeen)")
     s.close()
@@ -592,7 +592,7 @@ do {
     let s = WorldStore(home: home, now: clock, log: { lines.append($0) })
     check("20 open", describe(s.open()), "ready")
     check("20 lastRecovery", describe(s.lastRecovery), "fresh")
-    check("20 user_version", try? s.scalar("PRAGMA user_version"), "7")
+    check("20 user_version", try? s.scalar("PRAGMA user_version"), "8")
     check("20 empty entity", try? s.scalar("SELECT count(*) FROM entity"), "0")
     check("20 log line", lines.joined(separator: ";"), "Jeb's world could not be restored, so it starts fresh")
     check("20 world.db mode", mode(home + "/world.db"), "600")
@@ -844,10 +844,10 @@ let nowS = Int64(1_780_000_000)
 do {
     let s = WorldStore(home: freshHome(), now: clock)
     check("W-M2 open", describe(s.open()), "ready")
-    check("W-M2 user_version", try? s.scalar("PRAGMA user_version"), "7")
+    check("W-M2 user_version", try? s.scalar("PRAGMA user_version"), "8")
     let t = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('connector','connector_value','observed_seq') ORDER BY name")) ?? []).compactMap { $0[0] }
     check("W-M2 tables", t.joined(separator: ","), "connector,connector_value,observed_seq")
-    check("W-M2 migration_log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000")
+    check("W-M2 migration_log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1780000000;3@1780000000;4@1780000000;5@1780000000;6@1780000000;7@1780000000;8@1780000000")
     let textInt = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 'soon', 1)")
     let badVia = fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'nope', 'x', 1, 1)")
     let badSource = fails(s, "INSERT INTO connector_value(plugin, kind, source, at) VALUES ('a', 'k', 'nope', 1)")
@@ -862,7 +862,7 @@ do {
     yes("W-M2 negative numbers fail", negN != nil && negAt != nil && negFresh != nil && negChanged != nil)
     check("W-M2 null n is allowed", fails(s, "INSERT INTO connector_value(plugin, kind, source, n, at) VALUES ('a', 'k', 'observe', NULL, 0)"), nil)
     check("W-M2 good rows", fails(s, "INSERT INTO connector(plugin, via, state, fresh_at, changed_at) VALUES ('a', 'host', 'x', 1, 1)"), nil)
-    g("W-M2 fresh", "user_version=7\ntables=\(t.joined(separator: ","))\ntext into INTEGER=\(textInt != nil ? "rejected" : "ok")\nbad via=\(badVia != nil ? "rejected" : "ok")\nbad source=\(badSource != nil ? "rejected" : "ok")\nnegative numbers=\(negN != nil && negAt != nil && negFresh != nil && negChanged != nil ? "rejected" : "ok")")
+    g("W-M2 fresh", "user_version=8\ntables=\(t.joined(separator: ","))\ntext into INTEGER=\(textInt != nil ? "rejected" : "ok")\nbad via=\(badVia != nil ? "rejected" : "ok")\nbad source=\(badSource != nil ? "rejected" : "ok")\nnegative numbers=\(negN != nil && negAt != nil && negFresh != nil && negChanged != nil ? "rejected" : "ok")")
     s.close()
 }
 
@@ -877,14 +877,14 @@ do {
     v1.close()
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("W-M2u reopen", describe(s.open()), "ready")
-    check("W-M2u version", try? s.scalar("PRAGMA user_version"), "7")
+    check("W-M2u version", try? s.scalar("PRAGMA user_version"), "8")
     let facts = (try? s.rows("SELECT plugin, kind, at, e1, n FROM raw_fact"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
     let jobs = (try? s.rows("SELECT plugin, job, crashes FROM job_state"))?.map { $0.map { $0 ?? "nil" }.joined(separator: "|") }.joined(separator: ";")
     check("W-M2u raw_fact intact", facts, "sim|presence|1779999000|away|2")
     check("W-M2u job_state intact", jobs, "sim|presence|3")
     check("W-M2u new tables", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE name IN ('connector','connector_value','observed_seq')"), "3")
-    check("W-M2u log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000;7@1790000000")
-    g("W-M2u v1 to v5", "version=7\nraw_fact=\(facts ?? "nil")\njob_state=\(jobs ?? "nil")\nmigration_log=1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000;7@1790000000")
+    check("W-M2u log", (try? s.rows("SELECT version, at FROM migration_log ORDER BY version"))?.map { ($0[0] ?? "") + "@" + ($0[1] ?? "") }.joined(separator: ";"), "1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000;7@1790000000;8@1790000000")
+    g("W-M2u v1 to v5", "version=8\nraw_fact=\(facts ?? "nil")\njob_state=\(jobs ?? "nil")\nmigration_log=1@1780000000;2@1790000000;3@1790000000;4@1790000000;5@1790000000;6@1790000000;7@1790000000;8@1790000000")
     s.close()
 }
 
@@ -901,7 +901,7 @@ do {
     _ = s.open()
     let cols = ((try? s.rows("SELECT name FROM pragma_table_info('slack_name') ORDER BY cid")) ?? []).compactMap { $0[0] }
     check("WS1 columns", cols.joined(separator: ","), "id,kind,name,saved_at,named_at,left_at,checked_at")
-    check("WS1 version", try? s.scalar("PRAGMA user_version"), "7")
+    check("WS1 version", try? s.scalar("PRAGMA user_version"), "8")
     check("WS1 checked_at is required", try? s.scalar("SELECT \"notnull\" FROM pragma_table_info('slack_name') WHERE name = 'checked_at'"), "1")
     check("WS1 left_at is nullable", try? s.scalar("SELECT \"notnull\" FROM pragma_table_info('slack_name') WHERE name = 'left_at'"), "0")
     check("WS1 empty", try? s.scalar("SELECT count(*) FROM slack_name"), "0")
@@ -920,11 +920,11 @@ do {
     v2.close()
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("WS2 reopen", describe(s.open()), "ready")
-    check("WS2 version", try? s.scalar("PRAGMA user_version"), "7")
+    check("WS2 version", try? s.scalar("PRAGMA user_version"), "8")
     check("WS2 v2 rows intact", try? s.scalar("SELECT (SELECT count(*) FROM connector) || '|' || (SELECT trait FROM entity WHERE name = 'Jebbie')"), "1|jeb")
     check("WS2 slack_name exists and empty", try? s.scalar("SELECT count(*) FROM slack_name"), "0")
     check("WS2 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 3"), "1790000000")
-    g("WS2 v2 to v5", "version=7\nrows kept=1|jeb\nslack_name=0")
+    g("WS2 v2 to v5", "version=8\nrows kept=1|jeb\nslack_name=0")
     s.close()
 }
 
@@ -1005,11 +1005,11 @@ do {
     v3.close()
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_790_000_000) })
     check("WS7 reopen", describe(s.open()), "ready")
-    check("WS7 version", try? s.scalar("PRAGMA user_version"), "7")
+    check("WS7 version", try? s.scalar("PRAGMA user_version"), "8")
     let rows = ((try? s.rows("SELECT id, named_at, checked_at FROM slack_name ORDER BY id")) ?? []).map { $0.map { $0 ?? "nil" }.joined(separator: "|") }
     check("WS7 checked_at is backfilled from named_at", rows.joined(separator: " ; "), "\(chan)|1500|1500 ; \(person)|2500|2500")
     check("WS7 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 4"), "1790000000")
-    g("WS7 v3 to v4", "version=7\nrows=\(rows.joined(separator: " ; "))")
+    g("WS7 v3 to v4", "version=8\nrows=\(rows.joined(separator: " ; "))")
     s.close()
 }
 
@@ -1463,7 +1463,7 @@ do {
     check("W-M5 reopen", describe(s.open()), "ready")
     check("W-M5 version", try? s.scalar("PRAGMA user_version"), "5")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
-    check("W-M5 tables", tables.joined(separator: ","), WorldSchema.tableNames.filter { $0 != "current_share" && $0 != "story_beat_who" }.sorted().joined(separator: ","))
+    check("W-M5 tables", tables.joined(separator: ","), WorldSchema.tableNames.filter { $0 != "current_share" && $0 != "story_beat_who" && $0 != "entity_sprite" }.sorted().joined(separator: ","))
     check("W-M5 townsfolk gone", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'townsfolk' OR name = 'townsfolk_character_once'"), "0")
     check("W-M5 old local_name gone, new one empty", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('local_name')"), "entity_id,name")
     check("W-M5 local_name rows", count(s, "local_name"), "0")
@@ -1655,19 +1655,19 @@ do {
     s.close()
 }
 
-// W-E7 a database newer than version 7 is left alone
+// W-E7 a database newer than version 8 is left alone
 do {
     let home = freshHome()
     let prep = WorldStore(home: home, now: clock, migrations: [])
     _ = prep.open()
-    try? prep.execute("PRAGMA user_version = 8")
+    try? prep.execute("PRAGMA user_version = 9")
     prep.close()
     let s = WorldStore(home: home, now: clock)
-    check("W-E7 outcome", describe(s.open()), "tooNew(8)")
-    check("W-E7 user_version unchanged", try? s.scalar("PRAGMA user_version"), "8")
+    check("W-E7 outcome", describe(s.open()), "tooNew(9)")
+    check("W-E7 user_version unchanged", try? s.scalar("PRAGMA user_version"), "9")
     check("W-E7 no tables made", try? s.scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table'"), "0")
     check("W-E7 not writable", s.isWritable ? "writable" : "read-only", "read-only")
-    g("W-E7 newer than 7", "outcome=tooNew(8)\nuser_version=8\ntables=0\nwrites=rejected")
+    g("W-E7 newer than 8", "outcome=tooNew(9)\nuser_version=9\ntables=0\nwrites=rejected")
     s.close()
 }
 
@@ -1689,7 +1689,7 @@ do {
     check("W-M6 version", try? s.scalar("PRAGMA user_version"), "6")
     check("W-M6 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 6"), "1790000000")
     let tables = ((try? s.rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")) ?? []).compactMap { $0[0] }
-    check("W-M6 tables", tables.joined(separator: ","), WorldSchema.tableNames.filter { $0 != "story_beat_who" }.sorted().joined(separator: ","))
+    check("W-M6 tables", tables.joined(separator: ","), WorldSchema.tableNames.filter { $0 != "story_beat_who" && $0 != "entity_sprite" }.sorted().joined(separator: ","))
     check("W-M6 share table columns", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('current_share')"), "current_id,source,milli")
     check("W-M6 current columns", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('current')"), "id,kind,strength_milli,half_life_s,born_at,fed_at,faded_at,as_of,read_milli")
     check("W-M6 old rows kept, new columns at 0", rowsText(s, "SELECT id = '\(c)', kind, strength_milli, as_of, read_milli FROM current"), "1|busy|800|0|0")
@@ -1719,7 +1719,7 @@ do {
     var lines: [String] = []
     let s = WorldStore(home: home, now: { Date(timeIntervalSince1970: 1_800_000_000) }, log: { lines.append($0) })
     check("W-M7 reopen", describe(s.open()), "ready")
-    check("W-M7 version", try? s.scalar("PRAGMA user_version"), "7")
+    check("W-M7 version", try? s.scalar("PRAGMA user_version"), "8")
     check("W-M7 log", try? s.scalar("SELECT at FROM migration_log WHERE version = 7"), "1800000000")
     check("W-M7 columns", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('story_beat_who')"), "beat_id,ord,entity_id")
     check("W-M7 who1 and who2 are copied in order, once each", rowsText(s, "SELECT beat_id, ord, entity_id = '\(a)', entity_id = '\(b)' FROM story_beat_who ORDER BY beat_id, ord"),
@@ -1729,7 +1729,7 @@ do {
     check("W-M7 a negative position and an unknown entity are refused", "\(fails(s, "INSERT INTO story_beat_who(beat_id, ord, entity_id) VALUES ('b0000000000b3', -1, '\(a)')") != nil),\(fails(s, "INSERT INTO story_beat_who(beat_id, ord, entity_id) VALUES ('b0000000000b3', 0, 'e0000000000zz')") != nil)", "true,true")
     check("W-M7 who rows go with their beat", { try? s.execute("DELETE FROM story_beat WHERE id = 'b0000000000b1'"); return count(s, "story_beat_who") }(), "2")
     check("W-M7 no migration problems logged", lines.filter { $0.contains("fail") }.joined(), "")
-    g("W-M7 v6 to v7", "version=7\nstory_beat_who=beat_id, ord, entity_id; primary key (beat_id, ord), unique (beat_id, entity_id), ord >= 0, cascade with the beat\nwho1 then who2 copied as ord 0 and 1; a repeated who2 and empty columns skipped\nwho1 and who2 stay, unread")
+    g("W-M7 v6 to v7", "version=8\nstory_beat_who=beat_id, ord, entity_id; primary key (beat_id, ord), unique (beat_id, entity_id), ord >= 0, cascade with the beat\nwho1 then who2 copied as ord 0 and 1; a repeated who2 and empty columns skipped\nwho1 and who2 stay, unread")
     s.close()
 }
 
@@ -2311,6 +2311,114 @@ do {
         yes("R4 the check is whole words, any case, and ignores empty names", hit("pike jones waved") && !hit("a pikeman jonesed") && !hit("no names here!!!"))
         w.close()
     }
+}
+
+// SP (chunk 3.17): the drawn sprite in the world: migration 8, written once with its newcomer, gone with it, and never in an ask.
+do {
+    let home = freshHome()
+    let v7 = WorldStore(home: home, now: clock, migrations: Array(WorldSchema.migrations.prefix(7)), log: { _ in })
+    _ = v7.open()
+    check("W-M8 v7 has no entity_sprite", try? v7.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'entity_sprite'"), "0")
+    v7.close()
+    let s = WorldStore(home: home, now: clockAt(1_780_000_000 + 2 * 86_400), log: { _ in })
+    check("W-M8 reopen", describe(s.open()), "ready")
+    check("W-M8 version", try? s.scalar("PRAGMA user_version"), "8")
+    check("W-M8 columns", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('entity_sprite')"), "entity_id,w,h,frames,rows,made_at,hidden")
+    check("W-M8 the key is the entity", try? s.scalar("SELECT group_concat(name, ',') FROM pragma_table_info('entity_sprite') WHERE pk > 0"), "entity_id")
+    check("W-M8 a backup was made first", backupNames(home), "world-20260530.db.lzma")
+    check("W-M8 the backup is of version 7", probeBackup(home + "/backups/world-20260530.db.lzma", tmp: home + "/probe.db").version, "7")
+    s.close()
+}
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    let canon = WorldCanon(story: w.story)
+    func entity(_ id: String, _ name: String) -> CanonEntity {
+        CanonEntity(id: id, role: .figure, name: name, kind: "tinker", trait: "mends carts", look: "hand-work", origin: .director, state: .new, madeAt: fixedNow, seenAt: fixedNow)
+    }
+    let first = EntitySprite(w: 6, h: 6, frames: 1, rows: Array(repeating: "kkkkkk", count: 6))
+    let second = EntitySprite(w: 6, h: 6, frames: 1, rows: Array(repeating: "wwwwww", count: 6))
+    let e = entity("e0123456789ab", "Orrin")
+    yes("SP3 an entity and its sprite are written", canon.saveEntity(e, sprite: first))
+    check("SP3 the row", rowsText(w.store, "SELECT entity_id, w, h, frames, rows, made_at, hidden FROM entity_sprite"),
+          "e0123456789ab|6|6|1|[\"kkkkkk\",\"kkkkkk\",\"kkkkkk\",\"kkkkkk\",\"kkkkkk\",\"kkkkkk\"]|1780000000|0")
+    yes("SP3 a second write is refused", !canon.saveEntity(e, sprite: second))
+    yes("SP3 the first is kept", canon.loadSprite(entity: e.id) == first)
+    yes("SP3 the pixels cannot be rewritten", fails(w.store, "UPDATE entity_sprite SET rows = '[]' WHERE entity_id = 'e0123456789ab'") != nil)
+    try? w.store.execute("UPDATE entity_sprite SET hidden = 1")
+    yes("SP3 the hidden flag is read back", canon.loadSprite(entity: e.id)?.hidden == true)
+    yes("SP4 the setter shows it again, the picture unchanged", canon.setSpriteHidden(entity: e.id, false) && canon.loadSprite(entity: e.id) == first)
+    yes("SP4 the setter hides it, through the queued store too",
+        w.canonStore.setSpriteHidden(entity: e.id, true) && canon.loadSprite(entity: e.id)?.hidden == true && w.canonStore.loadSprite(entity: e.id)?.hidden == true)
+    yes("SP4 an entity with no sprite has nothing to hide", !canon.setSpriteHidden(entity: "e000000000000", true))
+    yes("SP3 an entity whose sprite cannot be kept is not kept either",
+        !canon.saveEntity(entity("e0123456789ac", "Ada"), sprite: EntitySprite(w: 40, h: 6, frames: 1, rows: first.rows)) && w.story.entity("e0123456789ac") == nil)
+    // gone long ago and unreferenced: archived, and the sprite goes with it
+    try? w.story.updateEntity(e.id, state: "gone", anchor: false, daysSeen: 1, seenAt: fixedNow, goneAt: fixedNow)
+    w.thin(now: fixedNow.addingTimeInterval(Double(Limits.archiveAfterDays + 1) * 86_400))
+    check("SP3 archiving the entity removes its sprite", "\(count(w.store, "entity"))|\(count(w.store, "entity_sprite"))", "0|0")
+    _ = canon.saveEntity(entity("e0123456789ad", "Wanda"), sprite: first)
+    _ = w.newWorld()
+    check("SP3 a new world holds no sprite", count(w.store, "entity_sprite"), "0")
+    w.close()
+}
+do {
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    let refs = SpriteCheck.References(font: [:], palette: [0, 0xFF00_0001], colours: ["ink": 1], stock: [])
+    let good = "{\"h\":6,\"rows\":[" + Array(repeating: "\"kkkkkk\"", count: 6).joined(separator: ",") + "],\"w\":6}"
+    let small = "{\"h\":5,\"rows\":[],\"w\":5}"
+    // One reply whose newcomers draw `sprites` (nil for none), taken into a fresh world.
+    func take(_ sprites: [String?]) -> World {
+        let w = World(home: freshHome(), now: clock)
+        _ = w.open()
+        try? w.story.insertAsk(id: "a0123456789ab", day: "2026-05-28", slot: "am", madeAt: fixedNow)
+        let canon = Canon(store: w.canonStore, seed: 0x4A45_4253, theme: .appalachian, calendar: utc)
+        let newcomers = sprites.enumerated().map { i, sprite in
+            "{\"kind\":\"tinker\",\"ref\":\"n\(i + 1)\",\"role\":\"figure\"\(sprite.map { ",\"sprite\":\($0)" } ?? ""),\"trait\":\"mends pots\"}"
+        }.joined(separator: ",")
+        let reply = "{\"beats\":[{\"cue\":\"road\",\"kind\":\"meet\",\"line\":\"A tinker waves.\",\"short\":\"A wave.\",\"who\":[\"n1\"]}],\"departs\":[],\"id\":\"a0123456789ab\",\"interpretations\":[],\"newcomers\":[\(newcomers)],\"plants\":[],\"summary\":\"A tinker.\",\"thread\":null,\"v\":1,\"wants\":[]}"
+        _ = w.takeStoryReplies(Data("{\"ring\":[\(reply)],\"v\":1}".utf8), now: fixedNow.addingTimeInterval(60), calendar: utc) { r, hit in
+            Director.apply(r, canon: canon, currents: Currents(seed: 0x4A45_4253), fit: WorldFit(), sprites: refs, slackHit: hit, now: fixedNow)
+        }
+        return w
+    }
+    // every newcomer: "kit" for one with a kit and "+sprite" for one with a sprite
+    func kept(_ w: World) -> String {
+        w.story.allEntities().map { e in (e.look.contains("\"kit\"") ? "kit" : "none") + (w.canonStore.loadSprite(entity: e.id) == nil ? "" : "+sprite") }.sorted().joined(separator: ",")
+    }
+    check("SP2 a reply's sprite is stored with its newcomer", kept(take([good])), "kit+sprite")
+    check("SP2 a rejected sprite keeps the newcomer with its kit", kept(take([small])), "kit")
+    check("SP2 a sprite that is not one keeps the newcomer too", kept(take(["7"])), "kit")
+    check("SP2 only the first newcomer carrying a sprite keeps one", kept(take([nil, good, good])), "kit,kit,kit+sprite")
+    check("SP2 a bad first sprite still takes the claim", kept(take([small, good])), "kit,kit")
+
+    let w = take([good])
+    _ = w.writeStoryAsk(slot: "pm", now: fixedNow.addingTimeInterval(3600))
+    let ask = fm.contents(atPath: w.home + "/story-ask.json").flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    yes("SP5 the ask names the newcomer", ask.contains("\"tinker\""))
+    yes("SP5 the ask holds no sprite rows", !ask.contains("kkkkkk") && !ask.contains("sprite") && !ask.contains("\"rows\""))
+    w.close()
+}
+
+// R-on (chunk 3.17): a newcomer resting on another newcomer of the same reply is stored resting on that newcomer's id.
+do {
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    try? w.story.insertAsk(id: "a0123456789ab", day: "2026-05-28", slot: "am", madeAt: fixedNow)
+    let canon = Canon(store: w.canonStore, seed: 0x4A45_4253, theme: .appalachian, calendar: utc)
+    let reply = "{\"beats\":[{\"cue\":\"road\",\"kind\":\"meet\",\"line\":\"A tinker waves.\",\"short\":\"A wave.\",\"who\":[\"n1\"]}],\"departs\":[],\"id\":\"a0123456789ab\",\"interpretations\":[],\"newcomers\":[{\"kind\":\"tinker\",\"ref\":\"n1\",\"role\":\"figure\",\"trait\":\"mends pots\"},{\"kind\":\"kettle\",\"kit\":{\"form\":\"object\",\"main\":\"copper\",\"rests\":\"on:n1\",\"size\":\"s\",\"trim\":\"grey\"},\"ref\":\"n2\",\"role\":\"thing\",\"trait\":\"whistles\"}],\"plants\":[],\"summary\":\"A tinker.\",\"thread\":null,\"v\":1,\"wants\":[]}"
+    _ = w.takeStoryReplies(Data("{\"ring\":[\(reply)],\"v\":1}".utf8), now: fixedNow.addingTimeInterval(60), calendar: utc) { r, hit in
+        Director.apply(r, canon: canon, currents: Currents(seed: 0x4A45_4253), fit: WorldFit(), slackHit: hit, now: fixedNow)
+    }
+    let all = w.story.allEntities()
+    let tinker = all.first { $0.kind == "tinker" }?.id ?? "no tinker"
+    let kettle = all.first { $0.kind == "kettle" }
+    check("R-on the stored look rests on the resolved id", kettle?.look ?? "no kettle",
+          "{\"b\":2,\"g\":2,\"kit\":{\"form\":\"object\",\"main\":\"copper\",\"rests\":\"on:\(tinker)\",\"size\":\"s\",\"trim\":\"grey\"},\"src\":\"kit\"}")
+    w.close()
 }
 
 // pure gates

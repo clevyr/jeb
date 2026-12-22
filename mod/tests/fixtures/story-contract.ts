@@ -44,6 +44,32 @@ export const STORY_BANNED = [
   'beer', 'wine', 'vodka', 'drunk', 'tipsy', 'wasted', 'hangover', 'booze', 'liquor', 'bourbon',
 ]
 
+// The drawn-sprite contract for chunk 3.17 (docs/design/story-engine.md). Read by mod/tests/story.test.tsx (SP1) and by
+// jebsim-sprite-test.swift. [name, sprite JSON as a director may send it, 'kept' or 'dropped']. One vector a line.
+export const STORY_SPRITE_VECTORS: [string, string, string][] = [
+  ['a plain picture', '{"frames":1,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo."],"w":8}', 'kept'],
+  ['two frames', '{"frames":2,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo.","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oooooo.","oo....oo","........"],"w":8}', 'kept'],
+  ['no frames key is one frame', '{"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo."],"w":8}', 'kept'],
+  ['a wide picture', '{"frames":1,"h":6,"rows":["................",".cccccccccccccc.","cccccccccccccccc","cccccccccccccccc",".cccccccccccccc.","..cc........cc.."],"w":16}', 'kept'],
+  ['an extra key is ignored', '{"frames":1,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo."],"w":8,"id":"tinker"}', 'kept'],
+  ['one letter shape', '{"frames":1,"h":8,"rows":["........",".ooo....",".o.o....",".o.o....",".o.o....",".ooo....","........","....oooo"],"w":8}', 'kept'],
+  ['a letter shape in each of two frames', '{"frames":2,"h":8,"rows":["........",".ooo....",".o.o....",".o.o....",".o.o....",".ooo....","........","....oooo","........",".ooo....",".o.o....",".o.o....",".o.o....",".ooo....","........","....oooo"],"w":8}', 'kept'],
+  ['not an object', '[1,2]', 'dropped'],
+  ['a side of 5', '{"frames":1,"h":8,"rows":["ooooo","ooooo","ooooo","ooooo","ooooo","ooooo","ooooo","ooooo"],"w":5}', 'dropped'],
+  ['a side of 17', '{"frames":1,"h":17,"rows":["oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo","oooooooo"],"w":8}', 'dropped'],
+  ['a side as text', '{"frames":1,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo."],"w":"8"}', 'dropped'],
+  ['three frames', '{"frames":3,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo.","........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo.","........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo."],"w":8}', 'dropped'],
+  ['a row missing', '{"frames":1,"h":8,"rows":["..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo."],"w":8}', 'dropped'],
+  ['a short row', '{"frames":1,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo"],"w":8}', 'dropped'],
+  ['a character outside the legend', '{"frames":1,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".zz..zz."],"w":8}', 'dropped'],
+  ['a second frame under a fifth opaque', '{"frames":2,"h":8,"rows":["........","..oooo..",".oooooo.",".orrrro.",".orrrro.",".oooooo.",".oo..oo.",".oo..oo.","oooo....","........","........","........","........","........","........","........"],"w":8}', 'dropped'],
+  ['a stock sprite frame', '{"frames":1,"h":9,"rows":["....y....","...yyy...","..yyyyy..",".yyyyyyy.","yyyyyyyyy",".yyyyyyy.","..yyyyy..","...yyy...","....y...."],"w":9}', 'dropped'],
+  ['a stock sprite frame padded with clear', '{"frames":1,"h":11,"rows":["...........",".....y.....","....yyy....","...yyyyy...","..yyyyyyy..",".yyyyyyyyy.","..yyyyyyy..","...yyyyy...","....yyy....",".....y.....","..........."],"w":11}', 'dropped'],
+  ['a stock sprite as the second frame', '{"frames":2,"h":9,"rows":["ooooooooo","ooooooooo","ooooooooo","ooooooooo","ooooooooo","ooooooooo","ooooooooo","ooooooooo","ooooooooo","....y....","...yyy...","..yyyyy..",".yyyyyyy.","yyyyyyyyy",".yyyyyyy.","..yyyyy..","...yyy...","....y...."],"w":9}', 'dropped'],
+  ['two letter shapes in the opaque cells', '{"frames":1,"h":7,"rows":[".........",".ooo.ooo.",".o.o.o.o.",".o.o.o.o.",".o.o.o.o.",".ooo.ooo.","........."],"w":9}', 'dropped'],
+  ['two letter shapes in one colour on a ground', '{"frames":1,"h":7,"rows":["wwwwwwwww","wooowooow","wowowowow","wowowowow","wowowowow","wooowooow","wwwwwwwww"],"w":9}', 'dropped'],
+]
+
 // The kit contract for chunk 3.10a (docs/design/story-engine.md section 2.14). Read by the Swift tests (K1, K2 in jebsim-kit-test.swift)
 // and by mod/tests/story.test.tsx (CP6, ST4). Keep each literal on one line: the Swift tests extract them the way they extract the
 // other story contract strings.

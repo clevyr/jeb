@@ -41,6 +41,9 @@ final class PipeCanon: CanonStore {
     init(inner: CanonStore, seed: UInt64, now: @escaping () -> Date) { self.inner = inner; self.seed = seed; self.now = now }
     func loadEntities() -> [CanonEntity] { inner.loadEntities() }
     @discardableResult func saveEntity(_ e: CanonEntity) -> Bool { inner.saveEntity(e) }
+    @discardableResult func saveEntity(_ e: CanonEntity, sprite: EntitySprite) -> Bool { inner.saveEntity(e, sprite: sprite) }
+    func loadSprite(entity: String) -> EntitySprite? { inner.loadSprite(entity: entity) }
+    @discardableResult func setSpriteHidden(entity: String, _ hidden: Bool) -> Bool { inner.setSpriteHidden(entity: entity, hidden) }
     func loadInterpretations() -> [Interpretation] { inner.loadInterpretations() }
     @discardableResult func saveInterpretation(_ i: Interpretation) -> Bool { inner.saveInterpretation(i) }
     func loadPlants() -> [Plant] { inner.loadPlants() }
@@ -156,7 +159,7 @@ final class Rig {
         sim.attachCanon(PipeCanon(inner: w.canonStore, seed: worldSeed, now: { [clock] in clock.now }), seed: worldSeed)
         DevTrace.shared = DevTrace(home: home, env: env, now: { [clock] in clock.now })
         guard DevTrace.shared != nil else { die("the dev trace did not open in \(home)") }
-        driver = StoryDirector(world: w, sim: sim, settings: settings, catchesUp: catchesUp)
+        driver = StoryDirector(world: w, sim: sim, settings: settings, sprites: SpriteCheck.References(font: [:], palette: [], colours: [:], stock: []), catchesUp: catchesUp)
         for (i, a) in known.enumerated() { labels[a.id] = "ask#\(i + 1)" }
         lastTraceRow = traceRows(after: Int64.max).last?.rowid ?? maxTraceRow()
         if launch {

@@ -89,7 +89,11 @@ public final class Sim {
         var kits: [String: Kit] = [:]
         for e in people + things + (placeEntity.map { [$0] } ?? []) { kits[e.id] = c.kit(of: e) }
         let grounded = StoryGate.ground(kits, members: Set(kits.keys)).kits
-        func stage(_ e: CanonEntity) -> StageKit { let k = grounded[e.id]!; return StageKit(id: e.id, kit: k.json, rests: k.rests.text) }
+        // The sprite is read here, once per cast, as the kit is; a hidden one is left out.
+        func stage(_ e: CanonEntity) -> StageKit {
+            let k = grounded[e.id]!
+            return StageKit(id: e.id, kit: k.json, rests: k.rests.text, sprite: c.sprite(of: e.id).flatMap { $0.hidden ? nil : $0 })
+        }
         let crowd = (0..<crowdCount).map { i -> StageKit in
             let k = KitDerive.crowd(beat: b.id, index: i)
             return StageKit(id: "\(b.id)#\(i)", kit: k.json, rests: k.rests.text)
@@ -97,6 +101,13 @@ public final class Sim {
         guard !people.isEmpty || !things.isEmpty || !crowd.isEmpty || placeEntity != nil else { return nil }
         return StageCast(beat: b.id, people: people.map(stage), things: things.map(stage), crowd: crowd, place: placeEntity.map(stage), order: b.who.filter { id in (people + things).contains { $0.id == id } })
     }
+
+    /// The sprite drawn for an entity, nil when it has none.
+    public func sprite(of entity: String) -> EntitySprite? { canonStore.loadSprite(entity: entity) }
+
+    /// Hides or shows an entity's sprite; a cast already on stage keeps what it was built with. False when it has none.
+    @discardableResult
+    public func setSpriteHidden(entity: String, _ hidden: Bool) -> Bool { canonStore.setSpriteHidden(entity: entity, hidden) }
 
     /// Moves the sim onto the world's canon store (the app starts with the in-memory one, before the world is open): the currents are
     /// rebuilt on `seed` and restored from what the store saved. Call it before any signal comes in that should be kept.
@@ -110,8 +121,8 @@ public final class Sim {
     /// Takes a parsed model reply in at the clock's now (`Director.apply`) and saves the currents. `slackHit` says whether a text holds a
     /// stored Slack name; the sim never sees the names.
     @discardableResult
-    public func applyReply(_ reply: DirectorReply, slackHit: (String) -> Bool) -> ApplyResult {
-        let r = Director.apply(reply, canon: canon, currents: currents, fit: textFit, slackHit: slackHit, now: clock.now)
+    public func applyReply(_ reply: DirectorReply, sprites: SpriteCheck.References? = nil, slackHit: (String) -> Bool) -> ApplyResult {
+        let r = Director.apply(reply, canon: canon, currents: currents, fit: textFit, sprites: sprites, slackHit: slackHit, now: clock.now)
         canonStore.saveCurrents(currents.export())
         return r
     }

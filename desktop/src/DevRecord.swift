@@ -118,6 +118,7 @@ final class DevRecord {
         let newcomers: [[String: Any]] = r.newcomers.map { n in
             var o: [String: Any] = ["kind": n.kind, "ref": n.ref, "role": n.role.rawValue, "trait": n.trait]
             if let kit = n.kit, let object = (try? JSONSerialization.jsonObject(with: Data(kit.json.utf8))) as? [String: Any] { o["kit"] = object }
+            if let s = n.sprite { o["sprite"] = ["frames": s.frames, "h": s.h, "rows": s.rows, "w": s.w] as [String: Any] }
             return o
         }
         let plants: [[String: Any]] = r.plants.map { p in

@@ -35,6 +35,7 @@ final class Strip {
     let layer = CALayer()
     let width: Int
     private var parts: [String: (key: String, layers: [CALayer])] = [:]
+    private var storySprites = 0   // how many of the story cast's figures were drawn from a sprite
     weak var scene: FarmScene?
 
     init(art: Art, width: Int, scene: FarmScene) {
@@ -520,7 +521,9 @@ struct StageRegion {
 extension Strip {
     /// Draws what the Stage's budget chooses of `cast` in `region`, feet on band row `bottom`: the place as a backdrop behind the fence, the
     /// named people and things in `who` order with the crowd round them, a thing on its `rests` (ground, an air band, or on the top of another
-    /// sprite of the beat, in a chain). Every kit is drawn by the one generic painter (Art.useKit). Nothing here writes back to the beat.
+    /// sprite of the beat, in a chain). A drawn sprite stands in for its kit (Art.useStorySprite); every kit is drawn by the one generic
+    /// painter (Art.useKit). The place is its own layer; everyone in front is composed into one picture on one layer (CastPaint), so a
+    /// walking cast costs one animation however many walk. Nothing here writes back to the beat.
     func storyCast(_ cast: StageCast?, region: StageRegion, bottom: Int) {
         guard let cast else {
             clear("story-cast")
@@ -529,9 +532,9 @@ extension Strip {
         }
         let room = max(0, region.x1 - region.x0)
         let pick = StageBudget.choose(cast, slot: region.slot, room: room)
-        scene?.stageDebug = pick.debug(of: cast)
         let key = "\(cast.beat)|\(region.x0)|\(region.x1)|\(pick.crowd.count)|\(region.faceLeft)|\(region.walking)"
         part("story-cast", key: key) { [self] in
+            storySprites = 0
             // The slots across the region: half the crowd, the named cast, the rest of the crowd.
             let half = (pick.crowd.count + 1) / 2
             let order = Array(pick.crowd.prefix(half)) + pick.named + Array(pick.crowd.dropFirst(half))
@@ -541,23 +544,24 @@ extension Strip {
             let span = step * max(0, slotted.count - 1)
             let start = region.x0 + max(0, (room - span - 12) / 2)
             var out: [CALayer] = []
+            var front: [(level: Int, piece: CastPiece)] = []
             var placed: [String: (cx: Int, top: Int)] = [:]   // each drawn sprite's centre and the row of its top
-            func draw(_ k: StageKit, cx: Int, feet: Int, z: CGFloat) {
-                let name = art.useKit(k)
-                let w = art.width(name), h = art.height(name)
+            func draw(_ k: StageKit, cx: Int, feet: Int, level: Int?) { // nil: the place, behind the fence
+                if k.sprite != nil { storySprites += 1 }
+                let name = k.sprite.map { art.useStorySprite($0) } ?? art.useKit(k)
+                guard let s = art.sprite(name) else { return }
                 let moves = Kit.parse(k.kit).map { KitParts.movingForms.contains($0.form) || $0.pulledBy != nil } ?? false
                 let flip = region.faceLeft && moves
-                let x = cx - w / 2, y = feet - h
-                if moves && region.walking && art.frameCount(name) > 1,
-                   let l = flipbook(clock: FrameClock(frame0: 0, at: scene?.worldNow ?? 0, period: 0.4, frozen: false), count: 2, z: z, flip: flip, { f in (name, f, x, y) }) {
-                    out.append(l)
+                let x = cx - s.w / 2, y = feet - s.h
+                if let level {
+                    front.append((level, CastPiece(sprite: KitSprite(w: s.w, h: s.h, frames: s.frames), x: x, y: y, flip: flip, walks: moves && region.walking)))
                 } else {
-                    out.append(sprite(name, x: x, y: y, frame: 0, flip: flip, z: z))
+                    out.append(sprite(name, x: x, y: y, flip: flip, z: 7.5))
                 }
                 placed[k.id] = (cx, y)
             }
             if let p = pick.place {
-                draw(p, cx: region.x0 + room / 2, feet: bottom - 1, z: 7.5)
+                draw(p, cx: region.x0 + room / 2, feet: bottom - 1, level: nil)
             }
             var i = 0
             var waiting: [StageKit] = []
@@ -565,9 +569,9 @@ extension Strip {
                 switch resting(k) {
                 case .on: waiting.append(k)
                 case .air(let band):
-                    draw(k, cx: start + 6 + i * step + Int(hashOf(k.id) % 5) - 2, feet: bottom - (StyleBible.stageAirLift[band] ?? 8), z: 10.2); i += 1
+                    draw(k, cx: start + 6 + i * step + Int(hashOf(k.id) % 5) - 2, feet: bottom - (StyleBible.stageAirLift[band] ?? 8), level: 0); i += 1
                 case .ground:
-                    draw(k, cx: start + 6 + i * step + Int(hashOf(k.id) % 5) - 2, feet: bottom, z: 10.2); i += 1
+                    draw(k, cx: start + 6 + i * step + Int(hashOf(k.id) % 5) - 2, feet: bottom, level: 0); i += 1
                 }
             }
             // A thing on another sprite stands on its top; a chain resolves in rounds, and one whose base is not drawn stands on the ground.
@@ -577,15 +581,23 @@ extension Strip {
                 for k in waiting {
                     guard case .on(let ref) = resting(k) else { continue }
                     if let base = placed[ref] {
-                        draw(k, cx: base.cx, feet: base.top + 2, z: 10.2 + CGFloat(round) * 0.01)
+                        draw(k, cx: base.cx, feet: base.top + 2, level: round)
                         waiting.removeAll { $0.id == k.id }
                     } else if round > waiting.count {
-                        draw(k, cx: region.x0 + 6, feet: bottom, z: 10.2)
+                        draw(k, cx: region.x0 + 6, feet: bottom, level: 0)
                         waiting.removeAll { $0.id == k.id }
                     }
                 }
             }
+            // Back to front: by level, and within one in the order drawn.
+            let pieces = front.enumerated().sorted { ($0.element.level, $0.offset) < ($1.element.level, $1.offset) }.map(\.element.piece)
+            if let c = CastPaint.compose(pieces) {
+                let name = art.useCast(c.picture)
+                let walk = FrameClock(frame0: 0, at: scene?.worldNow ?? 0, period: 0.4, frozen: c.picture.frames.count < 2)
+                out.append(flipbook(clock: walk, count: 2, z: 10.2) { f in (name, f, c.x, c.y) } ?? sprite(name, x: c.x, y: c.y, z: 10.2))
+            }
             return out
         }
+        scene?.stageDebug = pick.debug(of: cast) + (storySprites == 0 ? "" : " sprites=\(storySprites)")
     }
 }

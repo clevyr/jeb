@@ -199,6 +199,26 @@ No regression: every median is at or below the baseline's. The one high run (sev
 
 Method: `desktop/src/perf.sh` runs `dev/m.sh` in alternation, a run without the app (`none`) then a run with it, 40 seconds each after an 8-second settle: six pairs against the real store (`several`), six against a scratch store with one idle session (`one-idle`), three against one with three busy sessions (`three-busy`), the scratch stores driven by `jebgates fake`. `BIN=./JebDesktop.dev` measures a development build. Each line gives the app's CPU, WindowServer's CPU, resident memory and footprint, wakes per minute (the first screen's scene-clock fires plus the story's wakes, from the stats line the app logs on exit), and the layer count. The screen must stay awake and unlocked for the whole run: `JEB_NO_PAUSE` turns off only the occlusion pause, and `m.sh` marks a run in which the app paused as `INVALID`. Results go to `desktop/src/meas/p3.txt` (not tracked).
 
+Drawn story sprites (chunk 3.17): 2026-12-22, a full road stage (14 walking figures) drawn by `Strip.storyCast`, offscreen with CARenderer at 60 Hz, as 14 different kits (persons and beasts, 3,631 pixels in all) and as 14 different 16x16 two-frame sprites of 24 colours (the largest a sprite can be, 4,536 pixels with outlines). 24 rounds of 2 seconds each, the order reversed every other round; the median is given with the range in brackets. This is a scratch harness over the app's own drawing code, so the figures are not comparable with the whole-app runs above.
+
+| Stage | Runs | Render CPU | Process CPU | Build one picture |
+|---|---|---|---|---|
+| empty | 24 | 0.14% (0.08 to 0.19) | 0.56% (0.42 to 0.93) | - |
+| kits | 24 | 0.43% (0.36 to 0.56) | 1.03% (0.79 to 1.51) | 169 us |
+| sprites | 24 | 0.42% (0.34 to 0.61) | 0.85% (0.76 to 1.20) | 74 us |
+
+Within the target of 10% over kits: round by round, sprites over kits has a median of 1.03 for render CPU (quartiles 0.82 to 1.12) and 0.91 for process CPU (0.76 to 1.03). The Mac was busy during the run (load average 5 to 12), so the noise is wide.
+
+The cast as one picture (2026-12-22): the table above is from before this change, when every figure had its own layer and animation. `Strip.storyCast` now composes everyone in front of the fence into one two-frame picture on one layer (`CastPaint` in `KitPaint.swift`); the place stays its own layer behind the fence. Same harness and stage, the old build and the new one run in the order old, new, new, old, 3 rounds of 2 seconds each time; each cell gives the medians of the two runs.
+
+| Stage | Render CPU, before | Render CPU, after | Process CPU, before | Process CPU, after |
+|---|---|---|---|---|
+| empty | 0.10%, 0.10% | 0.09%, 0.10% | 0.44%, 0.46% | 0.42%, 0.45% |
+| kits | 0.30%, 0.38% | 0.20%, 0.21% | 0.74%, 0.82% | 0.65%, 0.72% |
+| sprites | 0.28%, 0.35% | 0.21%, 0.21% | 0.65%, 0.77% | 0.58%, 0.57% |
+
+Layers and animations for that stage went from 14 to 1. The redraws stay at one per 0.4 s step. Putting a new 14-figure cast on stage, its figures already painted, takes about 0.4 ms of the main thread, once per scene.
+
 ## 11. File map
 
 The layout PR 2 built. Chunk numbers say where each piece arrived.

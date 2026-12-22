@@ -93,16 +93,23 @@ enum StoryReply {
             gists.append(DirectorInterpretation(current: c, gist: text))
         }
         var newcomers: [DirectorNewcomer] = []
+        var spriteClaimed = false
         for n in newObjects {
             // `kit` is optional and never a reason to reject the reply: one the strict kit parser refuses leaves the newcomer without a kit,
             // and the director derives one from its id, kind and trait.
-            guard keys(n, are: n["kit"] == nil ? ["kind", "ref", "role", "trait"] : ["kind", "kit", "ref", "role", "trait"]), let ref = n["ref"] as? String, isRef(ref),
+            // `sprite` is optional too and checked by the director. Only the first newcomer carrying one may keep it.
+            var allowedKeys: Set<String> = ["kind", "ref", "role", "trait"]
+            if n["kit"] != nil { allowedKeys.insert("kit") }
+            if n["sprite"] != nil { allowedKeys.insert("sprite") }
+            guard keys(n, are: allowedKeys), let ref = n["ref"] as? String, isRef(ref),
                   let role = (n["role"] as? String).flatMap(EntityRole.init(rawValue:)), let kind = n["kind"] as? String, let trait = n["trait"] as? String else { return nil }
             var kit: Kit?
             if let raw = n["kit"], JSONSerialization.isValidJSONObject(raw), let bytes = try? JSONSerialization.data(withJSONObject: raw), let text = String(data: bytes, encoding: .utf8) {
                 kit = Kit.parse(text)
             }
-            newcomers.append(DirectorNewcomer(ref: ref, role: role, kind: kind, trait: trait, kit: kit))
+            let sprite = spriteClaimed ? nil : EntitySprite(n["sprite"])
+            spriteClaimed = spriteClaimed || n["sprite"] != nil
+            newcomers.append(DirectorNewcomer(ref: ref, role: role, kind: kind, trait: trait, kit: kit, sprite: sprite))
         }
         var plants: [DirectorPlant] = []
         for p in plantObjects {

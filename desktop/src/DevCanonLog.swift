@@ -39,8 +39,18 @@ final class DevCanonLog: CanonStore {
         return loaded
     }
 
-    @discardableResult func saveEntity(_ e: CanonEntity) -> Bool {
-        let saved = inner.saveEntity(e)
+    func loadSprite(entity: String) -> EntitySprite? { inner.loadSprite(entity: entity) }
+
+    @discardableResult func setSpriteHidden(entity: String, _ hidden: Bool) -> Bool {
+        let saved = inner.setSpriteHidden(entity: entity, hidden)
+        if saved { log("sim: sprite \(entity) \(hidden ? "hidden" : "shown")") }
+        return saved
+    }
+
+    @discardableResult func saveEntity(_ e: CanonEntity) -> Bool { logged(e, saved: inner.saveEntity(e)) }
+    @discardableResult func saveEntity(_ e: CanonEntity, sprite: EntitySprite) -> Bool { logged(e, saved: inner.saveEntity(e, sprite: sprite)) }
+
+    private func logged(_ e: CanonEntity, saved: Bool) -> Bool {
         if saved {
             if let line = CanonDiff.entity(old: entities[e.id], new: e) { log(line) }
             entities[e.id] = e

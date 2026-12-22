@@ -33,6 +33,7 @@ import {
   STORY_REPLY_NEWCOMER,
   STORY_RING_CONTRACT,
   STORY_RING_MAX_BYTES,
+  STORY_SPRITE_VECTORS,
 } from './fixtures/story-contract'
 
 // The mod's side of the story engine (chunk 3.8): the ask file in, one model call through askModel, the strict reply check,
@@ -322,8 +323,8 @@ test('SH6 the prompt is a function of the ask file only', () => {
   expect(/\$\.|Date|random|process\./.test(source)).toBe(false)
   expect(storySystemPrompt()).toContain('Showrunner')
   expect(storySystemPrompt()).toContain('Continuity')
-  expect(STORY_PROMPT_V).toBe(3)
-  expect(STORY_TOKEN_CAP).toBe(900)
+  expect(STORY_PROMPT_V).toBe(4)
+  expect(STORY_TOKEN_CAP).toBe(1400)
   const prompt = storyPromptOf(STORY_ASK_CONTRACT, '')
   for (const rule of ['seeds', 'work', 'homage', 'lyrics', 'surprise', 'past', 'kind']) {
     expect(prompt.toLowerCase(), rule).toContain(rule)
@@ -362,6 +363,46 @@ test('SH6b the prompt shows a kit the check admits and asks for a short gist', (
   expect(storyKitJson(JSON.parse(example!))).toBeDefined()
   expect(prompt).toContain('never under a "slots" key')
   expect(prompt).toContain('"gist":<a short phrase of about 6 words, up to 48 characters>')
+})
+
+// ---- the drawn sprite (chunk 3.17) ----
+
+// The newcomer reply with `sprites` added to its newcomers, one each (undefined for none), and the newcomers as validated.
+const newcomersWith = (...sprites: unknown[]) => {
+  const r = newcomerReply()
+  const base = r.newcomers[0]
+  r.newcomers = sprites.map((sprite, i) => ({ ...base, ref: `n${i + 1}`, ...(sprite === undefined ? {} : { sprite }) }))
+  const checked = check(r)
+
+  return checked.ok ? checked.reply.newcomers : []
+}
+const spriteVector = (name: string) => JSON.parse(STORY_SPRITE_VECTORS.find(one => one[0] === name)![1])
+
+test('SP1 the validator keeps each valid sprite of the contract and drops each broken one', () => {
+  for (const [name, json, outcome] of STORY_SPRITE_VECTORS) {
+    const raw = JSON.parse(json)
+    const kept = newcomersWith(raw)[0]?.sprite
+    const want = outcome === 'kept' ? { frames: raw.frames ?? 1, h: raw.h, rows: raw.rows, w: raw.w } : undefined
+    expect(kept, name).toEqual(want)
+  }
+})
+
+test('SP2 a dropped sprite keeps the newcomer and its kit, and only the first carrying one may keep it', () => {
+  const good = spriteVector('a plain picture')
+  const bad = spriteVector('a stock sprite frame')
+  const plain = newcomersWith(undefined)[0]!
+  expect(plain.kit).toBeDefined()
+  expect(newcomersWith(bad)).toEqual([plain])
+  expect(newcomersWith(undefined, good, good).map(n => n.sprite !== undefined)).toEqual([false, true, false])
+  expect(newcomersWith(bad, good).map(n => n.sprite !== undefined)).toEqual([false, false])
+  expect(newcomersWith(bad, good).map(n => n.kit)).toEqual([plain.kit, plain.kit])
+})
+
+test('SP1b the prompt describes the sprite and its limits', () => {
+  const prompt = storyPromptOf(STORY_ASK_CONTRACT, '')
+  for (const part of ['"sprite"', '6 to 16', 'k=ink', 'fifth', 'letters']) {
+    expect(prompt, part).toContain(part)
+  }
 })
 
 // ---- the ring ----
@@ -404,7 +445,7 @@ test('SH0 the app files the mod may read and the daily cap', () => {
 
 const MINUTE = 60_000
 const db = new Map<string, unknown>()
-const modelCalls: { system: string; prompt: string }[] = []
+const modelCalls: { system: string; prompt: string; maxTokens?: number }[] = []
 const reads: string[] = []
 let clk: MockClock
 let flagsFile: string | undefined
@@ -475,7 +516,7 @@ const rig = (on: any, entries: Record<string, unknown>, askFile: string | undefi
     if (String(e.system ?? '') !== storySystemPrompt()) {
       return { value: { isAnswered: false, text: '' } }
     }
-    modelCalls.push({ system: String(e.system), prompt: String(e.prompt) })
+    modelCalls.push({ system: String(e.system), prompt: String(e.prompt), maxTokens: e.maxTokens })
     const made = answer(modelCalls.length, String(e.prompt))
     if ((made as any).throws) {
       throw new Error('timed out')
@@ -519,6 +560,13 @@ const settle = async () => {
 const taken = () => db.get('storyTaken') as { day: string; ids: string[] } | undefined
 const ringNow = () => (db.get('story') as { v: number; ring: any[] } | undefined)?.ring
 const BAD = JSON.stringify({ ...reply(), summary: 'a damn xylophonist' })
+
+test('SP6 the model request allows 1400 tokens', { timeoutMs: 120_000 }, async ($, on) => {
+  rig(on, {}, STORY_ASK_CONTRACT)
+  await start($)
+  await settle()
+  expect(modelCalls[0]?.maxTokens).toBe(1400)
+})
 
 test('SH1 each attempt takes one call from the day: 1 on a first-try success, 2 with a retry, and the 3-a-day cap stops the next', { timeoutMs: 120_000 }, async ($, on) => {
   rig(on, {}, STORY_ASK_CONTRACT)

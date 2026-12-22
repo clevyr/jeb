@@ -24,7 +24,7 @@ struct WorldMigration {
 
 enum WorldSchema {
     /// The schema number this build writes. A database with a larger `user_version` is left alone.
-    static let current = 7
+    static let current = 8
 
     static let migrations: [WorldMigration] = [
         WorldMigration(version: 1, apply: migration1),
@@ -34,13 +34,14 @@ enum WorldSchema {
         WorldMigration(version: 5, apply: migration5),
         WorldMigration(version: 6, apply: migration6),
         WorldMigration(version: 7, apply: migration7),
+        WorldMigration(version: 8, apply: migration8),
     ]
 
     static let tableNames = [
         "raw_fact", "raw_day", "chronicle_day", "job_state", "migration_log", "import_log",
         "connector", "connector_value", "observed_seq", "slack_name",
         "story_meta", "entity", "entity_current", "local_name", "current", "current_share", "interpretation", "plant", "story_beat_who", "story_beat", "story_log",
-        "story_thread", "story_ask", "story_want", "entity_archive",
+        "story_thread", "story_ask", "story_want", "entity_archive", "entity_sprite",
     ]
 
     /// Migration 1: the first schema. Hook point for chunk 2d S2: the one-time JSON import runs at the end of this
@@ -253,6 +254,30 @@ enum WorldSchema {
     static func migration7(_ db: WorldConnection, _ context: MigrationContext) throws {
         for sql in migration7Statements { try db.exec(sql) }
     }
+
+    /// Migration 8 (story engine, chunk 3.17): the sprite the director drew for an entity. Written once (only `hidden` changes) and gone
+    /// with its entity.
+    static func migration8(_ db: WorldConnection, _ context: MigrationContext) throws {
+        for sql in migration8Statements { try db.exec(sql) }
+    }
+
+    private static let migration8Statements = [
+        """
+        CREATE TABLE entity_sprite(
+            entity_id TEXT PRIMARY KEY REFERENCES entity(id) ON DELETE CASCADE,
+            w INTEGER NOT NULL CHECK(w BETWEEN 6 AND 16),
+            h INTEGER NOT NULL CHECK(h BETWEEN 6 AND 16),
+            frames INTEGER NOT NULL CHECK(frames BETWEEN 1 AND 2),
+            rows TEXT NOT NULL CHECK(length(CAST(rows AS BLOB)) BETWEEN 2 AND 2048),
+            made_at INTEGER NOT NULL CHECK(made_at >= 0),
+            hidden INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0,1))
+        ) STRICT
+        """,
+        """
+        CREATE TRIGGER entity_sprite_once BEFORE UPDATE OF w, h, frames, rows ON entity_sprite
+        BEGIN SELECT RAISE(ABORT, 'a sprite is written once'); END
+        """,
+    ]
 
     private static let migration7Statements = [
         """

@@ -13,6 +13,8 @@ final class StoryDirector {
     private let world: World
     private let sim: Sim
     private let settings: UserDefaults
+    /// What a reply's drawn sprites are checked against; the app sets it again when the art is reloaded.
+    var sprites: SpriteCheck.References
     private var calendar: Calendar { Calendar.current }
     /// Event triggers (a return, people together, a project shift) not yet handled.
     private var triggers: [Date] = []
@@ -29,8 +31,8 @@ final class StoryDirector {
     private static let lastSeenKey = "last_seen"
     private static let lastSeenEvery: TimeInterval = 600
 
-    init(world: World, sim: Sim, settings: UserDefaults, catchesUp: Bool = true) {
-        self.world = world; self.sim = sim; self.settings = settings; self.catchesUp = catchesUp
+    init(world: World, sim: Sim, settings: UserDefaults, sprites: SpriteCheck.References, catchesUp: Bool = true) {
+        self.world = world; self.sim = sim; self.settings = settings; self.sprites = sprites; self.catchesUp = catchesUp
     }
 
     /// Whether three failing working days in a row were counted (read by the later inspector; no user-facing surface).
@@ -97,7 +99,7 @@ final class StoryDirector {
             #if JEB_DEV_BUILD
             DevRecord.shared?.reply(reply, at: now)
             #endif
-            let r = sim.applyReply(reply, slackHit: hit)
+            let r = sim.applyReply(reply, sprites: sprites, slackHit: hit)
             trace("apply", askID: reply.id, "{\"admitted\":\(r.admitted.count),\"rejected\":\(r.rejected.count),\"dropped\":\(r.droppedBeats),\"created\":\(r.created.count),\"departed\":\(r.departed.count),\"interpretations\":\(r.interpretations),\"plants\":\(r.plants)}", at: now)
             return r
         })
@@ -234,11 +236,18 @@ final class StoryDirector {
         let first = activityDay == day ? firstActivity : nil, last = activityDay == day ? lastActivity : nil
         func size(_ path: String) -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0 }
         let state = outage()
-        return InspectorInput(now: now, skew: skew, canon: sim.inspect(spoilers: spoilers), currents: sim.currentsDump(), asks: asks,
+        let canon = sim.inspect(spoilers: spoilers)
+        let sprites = canon.entities.compactMap { e in
+            sim.sprite(of: e.id).map { InspectorSprite(id: e.id, name: e.name, w: $0.w, h: $0.h, frames: $0.frames, hidden: $0.hidden) }
+        }
+        return InspectorInput(now: now, skew: skew, canon: canon, currents: sim.currentsDump(), asks: asks,
                               outageDays: state.days, outageFlag: state.flag, dbBytes: size(home + "/world.db"), walBytes: size(home + "/world.db-wal"),
                               todaySlots: Cadence.slots(on: now, calendar: calendar, hours: hours, first: first, last: last),
-                              nextSlot: TimeSkip.target(.nextSlot, now: now, calendar: calendar, hours: hours, first: first, last: last))
+                              nextSlot: TimeSkip.target(.nextSlot, now: now, calendar: calendar, hours: hours, first: first, last: last),
+                              sprites: sprites)
     }
+    /// The inspector's hide switch.
+    func setSpriteHidden(entity: String, _ hidden: Bool) { sim.setSpriteHidden(entity: entity, hidden) }
     #endif
 
     /// One row in the dev build's trace (DevTrace.swift); nothing in any other build.

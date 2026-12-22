@@ -5,7 +5,8 @@
 // reply and turns each part into a proposal that goes through the same checks as the local director's:
 //   - a newcomer (role, kind, trait, an optional kit, a reply-local ref; never a name) becomes a canon entity, named by the seeded
 //     generator. Its kit is admitted by the gate's rule 4a or derived from its id, kind and trait, so every entity has one. If no name
-//     can be drawn there is no entity, and every beat or plant that refers to the ref is dropped;
+//     can be drawn there is no entity, and every beat or plant that refers to the ref is dropped. A drawn sprite is saved with the entity
+//     only when `SpriteCheck` passes it;
 //   - a beat's `who` holds cast ids or newcomer refs; each beat is a `BeatProposal` (origin haiku) and goes through `StoryGate`.
 //     Only what the gate admits is saved, and an entity in an admitted beat is seen;
 //   - a gist about a current (named by its kind) is kept for 14 days; a plant is due `due_days` days out, a day wide;
@@ -25,7 +26,11 @@ public struct DirectorNewcomer: Equatable {
     public let trait: String
     /// The kit the director proposed; nil when it gave none or the reader found it invalid (a kit is then derived).
     public let kit: Kit?
-    public init(ref: String, role: EntityRole, kind: String, trait: String, kit: Kit? = nil) { self.ref = ref; self.role = role; self.kind = kind; self.trait = trait; self.kit = kit }
+    /// The sprite the director drew, unchecked; nil when it drew none.
+    public let sprite: EntitySprite?
+    public init(ref: String, role: EntityRole, kind: String, trait: String, kit: Kit? = nil, sprite: EntitySprite? = nil) {
+        self.ref = ref; self.role = role; self.kind = kind; self.trait = trait; self.kit = kit; self.sprite = sprite
+    }
 }
 
 public struct DirectorBeat: Equatable {
@@ -138,8 +143,9 @@ public enum Director {
     private static func fits(_ s: String, max: Int, slackHit: (String) -> Bool) -> Bool { StoryText.check(s, max: max) == nil && !slackHit(s) }
 
     /// Takes a reply in at `now`. Saves entities, departures, gists, plants and the beats the gate admits; returns what happened.
+    /// `sprites` is what a drawn sprite is checked against; without it (a caller with no art) none is kept.
     @discardableResult
-    public static func apply(_ reply: DirectorReply, canon: Canon, currents: Currents, fit: TextFit, slackHit: (String) -> Bool, now: Date) -> ApplyResult {
+    public static func apply(_ reply: DirectorReply, canon: Canon, currents: Currents, fit: TextFit, sprites: SpriteCheck.References? = nil, slackHit: (String) -> Bool, now: Date) -> ApplyResult {
         var out = ApplyResult()
         if fits(reply.summary, max: 80, slackHit: slackHit) { out.summary = reply.summary }
         switch reply.thread {
@@ -150,7 +156,7 @@ public enum Director {
 
         for w in reply.wants where fits(w, max: 48, slackHit: slackHit) && !out.wants.contains(w) { out.wants.append(w) }
 
-        let resolve = enter(reply.newcomers, from: .haiku, canon: canon, slackHit: slackHit, now: now, into: &out)
+        let resolve = enter(reply.newcomers, from: .haiku, canon: canon, sprites: sprites, slackHit: slackHit, now: now, into: &out)
 
         for id in reply.departs {
             if let e = canon.depart(id, now: now) { out.departed.append(e.id) }
@@ -181,11 +187,13 @@ public enum Director {
 
     /// Makes the newcomers, each named by the generator or not made at all, and returns how a proposal's id or ref resolves: to a
     /// newcomer just made, or to an entity `source` may use that is not gone and whose add-on is on. Nil for anything else.
-    static func enter(_ newcomers: [DirectorNewcomer], from source: ProposalSource, canon: Canon, slackHit: (String) -> Bool, now: Date, into out: inout ApplyResult) -> (String) -> String? {
+    static func enter(_ newcomers: [DirectorNewcomer], from source: ProposalSource, canon: Canon, sprites: SpriteCheck.References? = nil, slackHit: (String) -> Bool, now: Date, into out: inout ApplyResult) -> (String) -> String? {
         var refs: [String: String] = [:]
         for n in newcomers where refs[n.ref] == nil {
             guard fits(n.kind, max: 16, slackHit: slackHit), fits(n.trait, max: 48, slackHit: slackHit) else { continue }
-            if let e = canon.create(role: n.role, kind: n.kind, trait: n.trait, kit: n.kit, origin: source.origin, plugin: source.plugin, now: now) {
+            // A drawn sprite is kept only when it passes the picture-safety check; the newcomer and its kit stand either way.
+            let sprite = n.sprite.flatMap { s in sprites.flatMap { SpriteCheck.passes(s, $0) ? s : nil } }
+            if let e = canon.create(role: n.role, kind: n.kind, trait: n.trait, kit: n.kit, sprite: sprite, origin: source.origin, plugin: source.plugin, now: now) {
                 refs[n.ref] = e.id
                 out.created.append(e.id)
             }

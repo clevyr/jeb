@@ -167,3 +167,39 @@ enum KitPaint {
         return KitSprite(w: grids0.w + 2, h: grids0.h + 2, frames: frames)
     }
 }
+
+// MARK: - The cast as one picture
+
+/// One figure of a stage: its sprite, where its top-left stands on the band, whether it faces the other way and whether its frames run.
+struct CastPiece {
+    let sprite: KitSprite
+    let x: Int, y: Int
+    var flip = false
+    var walks = false
+}
+
+enum CastPaint {
+    /// The pieces, back to front, as one picture cropped to them, and the band place of its top-left. Two frames when any piece walks (a
+    /// piece that does not keeps its first in both), else one.
+    static func compose(_ pieces: [CastPiece]) -> (x: Int, y: Int, picture: KitSprite)? {
+        guard let x0 = pieces.map(\.x).min(), let y0 = pieces.map(\.y).min(),
+              let x1 = pieces.map({ $0.x + $0.sprite.w }).max(), let y1 = pieces.map({ $0.y + $0.sprite.h }).max() else { return nil }
+        let w = x1 - x0, h = y1 - y0
+        let count = pieces.contains { $0.walks && $0.sprite.frames.count > 1 } ? 2 : 1
+        let frames = (0..<count).map { f -> [UInt8] in
+            var out = [UInt8](repeating: 0, count: w * h)
+            for p in pieces {
+                let s = p.sprite, cells = s.frames[p.walks ? f % s.frames.count : 0]
+                for y in 0..<s.h {
+                    let row = (p.y - y0 + y) * w + p.x - x0
+                    for x in 0..<s.w {
+                        let c = cells[y * s.w + (p.flip ? s.w - 1 - x : x)]
+                        if c != 0 { out[row + x] = c }
+                    }
+                }
+            }
+            return out
+        }
+        return (x0, y0, KitSprite(w: w, h: h, frames: frames))
+    }
+}

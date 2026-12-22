@@ -46,12 +46,29 @@ final class WorldCanon: CanonStore {
         }
     }
 
-    func saveEntity(_ e: CanonEntity) -> Bool {
+    func saveEntity(_ e: CanonEntity) -> Bool { save(e, sprite: nil) }
+
+    func saveEntity(_ e: CanonEntity, sprite: EntitySprite) -> Bool { save(e, sprite: sprite) }
+
+    func loadSprite(entity: String) -> EntitySprite? { story.sprite(entity) }
+
+    func setSpriteHidden(entity: String, _ hidden: Bool) -> Bool {
+        guard story.sprite(entity) != nil else { return false }
+        return (try? story.setSpriteHidden(entity, hidden)) != nil
+    }
+
+    /// A new entity and its sprite are inserted together; a known entity takes a sprite only if it has none, and a changed kit replaces
+    /// its stored kit (`Canon.relink`). A stock look is never rewritten.
+    private func save(_ e: CanonEntity, sprite: EntitySprite?) -> Bool {
         do {
-            if story.entity(e.id) == nil {
-                _ = try story.insertEntity(origin: e.origin.rawValue, plugin: e.plugin, role: e.role.rawValue, name: e.name, kind: e.kind, trait: e.trait, look: Self.lookJSON(e.look), anchor: e.anchor, id: e.id, now: e.madeAt)
+            let known = story.entity(e.id)
+            if known == nil {
+                _ = try story.insertEntity(origin: e.origin.rawValue, plugin: e.plugin, role: e.role.rawValue, name: e.name, kind: e.kind, trait: e.trait, look: Self.lookJSON(e.look), anchor: e.anchor, id: e.id, sprite: sprite, now: e.madeAt)
+            } else if let sprite {
+                try story.insertSprite(e.id, sprite, now: e.madeAt)
             }
             try story.updateEntity(e.id, state: e.state.rawValue, anchor: e.anchor, daysSeen: e.daysSeen, seenAt: e.seenAt, goneAt: e.goneAt)
+            if let known, known.look != e.look, Self.isKitLook(known.look), Self.isKitLook(e.look) { try story.setLook(e.id, e.look) }
             return true
         } catch { return false }
     }
@@ -159,6 +176,9 @@ final class QueuedCanon: CanonStore {
 
     func loadEntities() -> [CanonEntity] { run { $0.loadEntities() } }
     func saveEntity(_ e: CanonEntity) -> Bool { run { $0.saveEntity(e) } }
+    func saveEntity(_ e: CanonEntity, sprite: EntitySprite) -> Bool { run { $0.saveEntity(e, sprite: sprite) } }
+    func loadSprite(entity: String) -> EntitySprite? { run { $0.loadSprite(entity: entity) } }
+    func setSpriteHidden(entity: String, _ hidden: Bool) -> Bool { run { $0.setSpriteHidden(entity: entity, hidden) } }
     func loadInterpretations() -> [Interpretation] { run { $0.loadInterpretations() } }
     func saveInterpretation(_ i: Interpretation) -> Bool { run { $0.saveInterpretation(i) } }
     func loadPlants() -> [Plant] { run { $0.loadPlants() } }

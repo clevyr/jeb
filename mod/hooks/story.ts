@@ -1,7 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
+import { PIXEL_COLOUR, PIXEL_FONT, PIXEL_PALETTE, PIXEL_SPRITES } from './pixel-art'
 import { askModel, DEFAULT_MODEL } from './signals'
-import { isClean, parseReply } from './surprise'
+import { ART_CLEAR, ART_LEGEND, ART_OPAQUE_MIN, isClean, legendText, parseReply } from './surprise'
 import { dateKeyOf, recordOf } from './util'
 
 // The mod's side of the story engine: the desktop app (the story authority) writes `story-ask.json`; the mod reads it, makes one
@@ -9,8 +10,8 @@ import { dateKeyOf, recordOf } from './util'
 // one model call; the prompt is a function of the ask file text and a retry note only. The app does the naming (a newcomer here
 // carries a reply-local ref, never a name) and runs every accepted part through its own gate.
 
-export const STORY_PROMPT_V = 3
-export const STORY_TOKEN_CAP = 900
+export const STORY_PROMPT_V = 4
+export const STORY_TOKEN_CAP = 1400
 // The model: three calls a day, one per attempt (a failed first attempt and its retry take two), counted apart from the drops' and
 // the areas'.
 export const STORY_DAILY_CAP = 3
@@ -32,6 +33,11 @@ const ROLES = ['figure', 'place', 'thing'] as const
 // (test CP6); change the three together. It is a constant so the prompt stays a function of the ask file.
 export const STORY_KIT_VOCAB =
   '{"air_forms":["beast","light"],"colours":["amber","copper","corn","denim","dirt","green","grey","pine","purple","red","stone","white","wood","yellow"],"features":["bell","chimney","door","porch","sign","smoke","steeple","wheel","window"],"forms":["beast","building","ground","light","object","person","water"],"max_features":4,"pulled_by":["object"],"rests":["air:high","air:low","air:mid","ground","on:<ref>"],"sizes":["l","m","s"],"slots":{"beast":{"ears":["floppy","round","upright"],"horns":["curved","long","short"],"shape":["bird","crawler","quadruped","small"],"tail":["bushy","long","short","tuft"]},"building":{"base":["round","square","tall","wide"],"material":["brick","cloth","metal","stone","wood"],"top":["canvas","domed","flat","gabled","pointed","thatched"]},"ground":{"base":["field","mound","path","patch"]},"light":{"base":["flame","glow","lamp","spark"]},"object":{"base":["round","square","tall","wide"],"material":["brick","cloth","metal","stone","wood"],"top":["canvas","domed","flat","gabled","pointed","thatched"]},"person":{"beard":["long","mustache","short"],"build":["broad","slim","stocky","tall"],"hair":["bald","braid","curly","long","short"],"hat":["bonnet","brim","cap","hood"],"held":["basket","bundle","lantern","staff","tool"],"lower":["overalls","skirt","trousers"],"skin":["brown","deep","pale","tan"]},"water":{"base":["pond","pool","spout","stream"]}}}'
+
+// A newcomer's drawn sprite, held to StyleBible's sprite limits in desktop/src/JebSim/Data/StyleBible.swift (opacity is ART_OPAQUE_MIN).
+const SPRITE_SIDE_MIN = 6
+const SPRITE_SIDE_MAX = 16
+const SPRITE_ROWS_MAX_BYTES = 1024
 
 const ASK_ID_RE = /^a[0-9a-f]{12}$/
 const REF_RE = /^n[1-9]$/
@@ -258,6 +264,108 @@ export const storyKitJson = (raw: unknown): string | undefined => {
   return kit === undefined ? undefined : canonicalOf(kit)
 }
 
+// ---- the drawn sprite ----
+
+export type StorySprite = { frames: number; h: number; rows: string[]; w: number }
+
+// A frame as resolved palette colours, -1 for a clear cell.
+type Grid = number[][]
+
+const CLEAR = -1
+const colourOf = (index: number) => (index === 0 ? CLEAR : (PIXEL_PALETTE[index] as number))
+
+// The frame without its fully clear border rows and columns, as one comparable string.
+const trimmedOf = (grid: Grid): string => {
+  const rows = grid.map((row, y) => (row.some(c => c !== CLEAR) ? y : -1)).filter(y => y >= 0)
+  const cols = (grid[0] ?? []).map((_, x) => (grid.some(row => row[x] !== CLEAR) ? x : -1)).filter(x => x >= 0)
+  const cut = grid.slice(rows[0] ?? 0, (rows.at(-1) ?? -1) + 1).map(row => row.slice(cols[0] ?? 0, (cols.at(-1) ?? -1) + 1))
+
+  return cut.map(row => row.join(',')).join(';')
+}
+
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+const bytesFrom = (text: string): number[] => {
+  const out: number[] = []
+  let held = 0
+  let bits = 0
+  for (const ch of text.replace(/=+$/, '')) {
+    held = ((held << 6) | BASE64.indexOf(ch)) & 0xffffff
+    bits += 6
+    if (bits >= 8) {
+      bits -= 8
+      out.push((held >> bits) & 255)
+    }
+  }
+
+  return out
+}
+
+// Every frame of every stock sprite, trimmed; made once, on the first sprite checked.
+let stockFrames: Set<string> | undefined
+const stockOf = () =>
+  (stockFrames ??= new Set(
+    Object.values(PIXEL_SPRITES).flatMap(({ w, frames }) =>
+      frames.map(frame => {
+        const pairs = bytesFrom(frame)
+        const cells: number[] = []
+        for (let i = 0; i < pairs.length; i += 2) {
+          cells.push(...Array<number>(pairs[i] as number).fill(colourOf(pairs[i + 1] as number)))
+        }
+
+        return trimmedOf(Array.from({ length: cells.length / w }, (_, y) => cells.slice(y * w, (y + 1) * w)))
+      }),
+    ),
+  ))
+
+// The 15 bits of every letter and digit of the app's 3x5 font.
+const GLYPHS = new Set(Object.entries(PIXEL_FONT).filter(([ch]) => /^[A-Za-z0-9]$/.test(ch)).map(([, bits]) => bits))
+
+// Whether two or more 3x5 windows read as a letter or digit: by their opaque cells, or by the cells of any one colour.
+const hasText = (grid: Grid): boolean => {
+  let found = 0
+  for (let y = 0; y + 5 <= grid.length; y += 1) {
+    for (let x = 0; x + 3 <= (grid[0] ?? []).length; x += 1) {
+      const cells = grid.slice(y, y + 5).flatMap(row => row.slice(x, x + 3))
+      const masks = [cells.map(c => c !== CLEAR), ...[...new Set(cells)].filter(c => c !== CLEAR).map(colour => cells.map(c => c === colour))]
+      if (masks.some(mask => GLYPHS.has(mask.map(Number).join(''))) && (found += 1) >= 2) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+// A newcomer's sprite as the app admits it (the same rules as SpriteCheck.swift), or undefined: sides 6 to 16; one or two frames;
+// `h * frames` rows of `w` legend characters or `.`, at most 1024 bytes; every frame a fifth opaque, no stock sprite's frame and no text.
+export const storySpriteOf = (raw: unknown): StorySprite | undefined => {
+  if (!isObject(raw)) {
+    return undefined
+  }
+  const { w, h, rows } = raw
+  const frames = raw.frames === undefined ? 1 : raw.frames
+  const isSide = (side: unknown): side is number => Number.isInteger(side) && (side as number) >= SPRITE_SIDE_MIN && (side as number) <= SPRITE_SIDE_MAX
+  if (!isSide(w) || !isSide(h) || (frames !== 1 && frames !== 2) || !Array.isArray(rows) || rows.length !== h * frames) {
+    return undefined
+  }
+  const isRow = (row: unknown): row is string =>
+    typeof row === 'string' && row.length === w && [...row].every(ch => ch === ART_CLEAR || Object.hasOwn(ART_LEGEND, ch))
+  if (!rows.every(isRow) || bytesOf(rows.join('')) > SPRITE_ROWS_MAX_BYTES) {
+    return undefined
+  }
+  const colour = (ch: string) => (ch === ART_CLEAR ? CLEAR : colourOf(PIXEL_COLOUR[ART_LEGEND[ch] as string] ?? 0))
+  for (let f = 0; f < frames; f += 1) {
+    const grid = rows.slice(f * h, (f + 1) * h).map(row => [...row].map(colour))
+    const opaque = grid.flat().filter(c => c !== CLEAR).length
+    if (opaque < Math.ceil(w * h * ART_OPAQUE_MIN) || stockOf().has(trimmedOf(grid)) || hasText(grid)) {
+      return undefined
+    }
+  }
+
+  return { frames, h, rows: [...rows], w }
+}
+
 // ---- the prompt ----
 
 // Versioned sections: change the text only together with STORY_PROMPT_V.
@@ -280,7 +388,7 @@ const SHAPE = [
   'Reply with ONLY one JSON object, no preface and no code fence, with exactly these keys:',
   '{"v":1,"id":<the ask id>,"summary":<one line for the story log, up to 80 characters>,',
   '"beats":[{"cue":<where the beat happens: "road", "arrive", or any short setting, up to 32 characters>,"kind":"meet"|"farewell"|"return"|"moment"|"thread"|"setpiece"|"teaser","line":<up to 140 characters>,"short":<a bubble line, up to 48 characters>,"who":[<the cast ids or newcomer refs the beat needs>],"place":<optional cast id or newcomer ref of a place the beat is set in>,"crowd":<optional count 0..99 of unnamed onlookers, for a setpiece>}] (1 to 4 beats),',
-  '"newcomers":[{"ref":"n1".."n9","role":"figure"|"place"|"thing","kind":<a lowercase word or two, up to 16 characters>,"trait":<up to 48 characters>,"kit":<optional kit object>}],',
+  '"newcomers":[{"ref":"n1".."n9","role":"figure"|"place"|"thing","kind":<a lowercase word or two, up to 16 characters>,"trait":<up to 48 characters>,"kit":<optional kit object>,"sprite":<optional sprite object, on at most one newcomer>}],',
   '"departs":[<cast ids that leave the story>],"thread":<the open thread as up to 48 characters, or null>,',
   '"interpretations":[{"current":<a current kind from the ask>,"gist":<a short phrase of about 6 words, up to 48 characters>}],',
   '"plants":[{"due_days":1..3,"kind":<a lowercase word>,"target":<optional cast id or newcomer ref>,"payload":<optional flat JSON object, at most 256 bytes>}],',
@@ -299,6 +407,7 @@ export const storyPromptOf = (askText: string, note: string): string => {
     '- A newcomer may carry a kit, a JSON object drawn only from this vocabulary (a form, a size, a main and a trim colour, the parts that form takes, at most four features for a building or an object, "rests" as ground, air:<band> for a beast or a light, or on:<ref> to sit on another thing of the beat (a cast id or a newcomer ref of this reply; a chain such as lantern on crate on cart is fine), and "pulled_by" only on an object, holding a beast kit). A kit outside the vocabulary is dropped and the app picks one.',
     'A kit looks like {"form":"person","size":"m","main":"denim","trim":"wood","hat":"brim","held":"bundle"}: form, size, main and trim are required, and the parts of that form sit at the top level, never under a "slots" key.',
     `The kit vocabulary: ${STORY_KIT_VOCAB}`,
+    `- One newcomer per reply may also carry a "sprite", a small picture drawn instead of its kit (give the kit too): {"w":<6 to 16>,"h":<6 to 16>,"frames":<1 or 2>,"rows":[h*frames strings of exactly w characters]}. Characters: ${legendText()}. At least a fifth of each frame is opaque; draw no letters, digits or text. A sprite that breaks a rule is dropped.`,
     '- A setpiece may set a crowd count of unnamed onlookers.',
     SHAPE,
   ]
@@ -332,7 +441,7 @@ export const storyRetryNote = (why: string) => {
 // ---- the reply ----
 
 export type StoryBeat = { cue: string; crowd?: number; kind: (typeof BEAT_KINDS)[number]; line: string; place?: string; short: string; who: string[] }
-export type StoryNewcomer = { kind: string; kit?: Record<string, unknown>; ref: string; role: (typeof ROLES)[number]; trait: string }
+export type StoryNewcomer = { kind: string; kit?: Record<string, unknown>; ref: string; role: (typeof ROLES)[number]; sprite?: StorySprite; trait: string }
 export type StoryPlant = { due_days: number; kind: string; payload?: Record<string, string | number | boolean | null>; target?: string }
 export type StoryReply = {
   beats: StoryBeat[]
@@ -383,7 +492,8 @@ const fail = (why: string, field?: string, value?: unknown): StoryChecked => {
 
 // The reply as a value of the right shape, or the fixed word of the first check that failed. Strict and fail closed: exactly the
 // known keys, the ask's id, and every text held to `isText`. The reply that comes back is rebuilt field by field in sorted key
-// order, so nothing the model added is carried through. An invalid kit is dropped from its newcomer.
+// order, so nothing the model added is carried through. An invalid kit or sprite is dropped from its newcomer; only the first
+// newcomer carrying a sprite may keep one.
 export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | 'cast' | 'currents'>): StoryChecked => {
   if (!isObject(parsed) || !hasOnly(parsed, ['beats', 'departs', 'id', 'interpretations', 'newcomers', 'plants', 'summary', 'thread', 'v', 'wants'], ['beats', 'departs', 'id', 'interpretations', 'newcomers', 'plants', 'summary', 'thread', 'v', 'wants'])) {
     return fail('shape', 'reply', parsed)
@@ -406,9 +516,10 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
   }
   const newcomers: StoryNewcomer[] = []
   const refs = new Set<string>()
+  let isSpriteClaimed = false
   for (const [at, raw] of parsed.newcomers.entries()) {
     const where = `newcomers[${at}]`
-    if (!isObject(raw) || !hasOnly(raw, ['kind', 'kit', 'ref', 'role', 'trait'], ['kind', 'ref', 'role', 'trait'])) {
+    if (!isObject(raw) || !hasOnly(raw, ['kind', 'kit', 'ref', 'role', 'sprite', 'trait'], ['kind', 'ref', 'role', 'trait'])) {
       return fail('newcomers', where, raw)
     }
     if (typeof raw.ref !== 'string' || !REF_RE.test(raw.ref) || refs.has(raw.ref)) {
@@ -426,7 +537,16 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
     refs.add(raw.ref)
     const admitted = Object.hasOwn(raw, 'kit') ? kitOf(raw.kit) : undefined
     const kit = admitted === undefined ? undefined : (JSON.parse(canonicalOf(admitted)) as Record<string, unknown>)
-    newcomers.push({ kind: raw.kind, ...(kit === undefined ? {} : { kit }), ref: raw.ref, role: raw.role as StoryNewcomer['role'], trait: raw.trait })
+    const sprite = !isSpriteClaimed && Object.hasOwn(raw, 'sprite') ? storySpriteOf(raw.sprite) : undefined
+    isSpriteClaimed ||= Object.hasOwn(raw, 'sprite')
+    newcomers.push({
+      kind: raw.kind,
+      ...(kit === undefined ? {} : { kit }),
+      ref: raw.ref,
+      role: raw.role as StoryNewcomer['role'],
+      ...(sprite === undefined ? {} : { sprite }),
+      trait: raw.trait,
+    })
   }
   const isNamable = (value: unknown): value is string => typeof value === 'string' && (ask.cast.includes(value) || refs.has(value))
 

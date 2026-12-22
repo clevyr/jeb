@@ -11,7 +11,7 @@
 // the ask ids are not matched against any written ask (story-engine 3.10). JEB_BENCH_AGO=<seconds> (with JEB_NOW) builds the sim that
 // many seconds before JEB_NOW, ingests, then moves its clock to JEB_NOW before the scene is built, so a frozen fixture shows a trip
 // that started that long ago (about 11 s: on the road with its line up; about 19 s: arrived). The `stage cast` line prints what the Stage budget chose
-// of the beat's cast (drawn over named people, things and crowd, and the place's form; "-" for none).
+// of the beat's cast (drawn over named people, things and crowd, and the place's form; "-" for none; "sprites=N" for drawn sprites).
 // Shooter is the one PNG path: the bench's pictures and the app's Save Screenshot.
 
 import AppKit
@@ -111,7 +111,11 @@ func runBench(seconds: Double, art: Art, farm: Farm, live: [String: LiveRecord],
     // The story ring the model wrote, in ring order: each reply is applied (no ask ids are matched, no Slack names are known).
     let ringSource = StoreSource(); _ = ringSource.refresh()
     if let ring = ringSource.slices.story {
-        for entry in StoryReply.parse(ring) { if case .reply(let r) = entry { _ = sim.applyReply(r, slackHit: { _ in false }) } }
+        for entry in StoryReply.parse(ring) { if case .reply(let r) = entry { _ = sim.applyReply(r, sprites: art.spriteRefs, slackHit: { _ in false }) } }
+    }
+    // JEB_BENCH_HIDE_SPRITES=1: every sprite the replies drew is hidden before a cast is built.
+    if env["JEB_BENCH_HIDE_SPRITES"] == "1" {
+        for e in sim.inspect(spoilers: false).entities { sim.setSpriteHidden(entity: e.id, true) }
     }
     sim.ingest(.areas(areas))
     sim.ingest(.farm(farm))

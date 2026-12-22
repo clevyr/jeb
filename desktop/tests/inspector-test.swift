@@ -42,6 +42,14 @@ check("D4 an input with no plants and spoilers on says none", !StoryInspectorMod
       canon: CanonInspection(entities: [], interpretations: [], plants: []), currents: "", asks: [], outageDays: 0, outageFlag: false,
       dbBytes: 0, walBytes: 0, todaySlots: [], nextSlot: nil), spoilers: true).lines(calendar: cal).filter { $0 == "plants: none" }.isEmpty)
 
+// SP4: the sprites are listed with whether each is hidden
+var drawn = input
+drawn.sprites = [InspectorSprite(id: entity.id, name: "Hollis", w: 8, h: 12, frames: 2, hidden: false),
+                 InspectorSprite(id: "e00000000000e", name: "Ada", w: 6, h: 6, frames: 1, hidden: true)]
+let listed = StoryInspectorModel(input: drawn).lines(calendar: cal)
+check("SP4 the inspector lists each sprite, its size and whether it is hidden",
+      listed.contains("sprites (2)") && listed.contains("  e00000000000a Hollis 8x12, 2 frame(s), shown") && listed.contains("  e00000000000e Ada 6x6, 1 frame(s), hidden"))
+
 // W-T4: the database soft warning, off at exactly 50 MB and on one byte over
 func sized(_ bytes: Int64, wal: Int64 = 0) -> InspectorInput {
     InspectorInput(now: t0, skew: 0, canon: CanonInspection(entities: [], interpretations: [], plants: []), currents: "", asks: [],

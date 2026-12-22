@@ -71,6 +71,9 @@ final class Art {
         sprites = all
     }
 
+    /// What a story sprite is checked against (JebSim/Story/SpriteCheck.swift): the font, the palette and the stock sprites, as data.
+    lazy var spriteRefs = SpriteCheck.References(font: font, palette: palette, colours: colours, stock: sprites.values.map { ($0.w, $0.h, $0.frames) })
+
     /// The active holidays, main days first, for the badges and the tab colour (JEB_HOLIDAY forces them).
     var holidays: [String] {
         if abs(CFAbsoluteTimeGetCurrent() - holidayChecked) >= 60 { refreshHoliday() }
@@ -133,14 +136,25 @@ final class Art {
     func useArt(_ a: DropArt) -> String {
         let name = "art:\(a.id)"
         if customSig[name] == a.rows { return name }
+        let sprite = outlined(w: a.w, h: a.h, frames: a.frames, rows: a.rows)
+        let drops = custom.keys.filter { $0.hasPrefix("art:") }.sorted() // the story's sprites (`kit:`, `sprite:`, `cast:`) have their own limits
+        if drops.count >= 16, custom[name] == nil, let drop = drops.first { custom[drop] = nil; customSig[drop] = nil }
+        custom[name] = sprite
+        customSig[name] = a.rows
+        for key in cache.keys where key.hasPrefix(name + "#") { cache[key] = nil }
+        return name
+    }
+
+    /// Legend rows as a sprite one pixel bigger on every side, with the ink outline round every opaque pixel.
+    private func outlined(w aw: Int, h ah: Int, frames count: Int, rows: [String]) -> Sprite {
         let ink = UInt8(clamping: colours["ink"] ?? 0)
-        let w = a.w + 2, h = a.h + 2
+        let w = aw + 2, h = ah + 2
         var frames: [[UInt8]] = []
-        for f in 0..<a.frames {
+        for f in 0..<count {
+            let grid = rows[f * ah..<(f + 1) * ah].map { Array($0) }
             func at(_ x: Int, _ y: Int) -> UInt8 {
-                guard x >= 0, y >= 0, x < a.w, y < a.h else { return 0 }
-                let row = Array(a.rows[f * a.h + y])
-                guard let name = DropArt.legend[row[x]], let i = colours[name] else { return 0 }
+                guard x >= 0, y >= 0, x < aw, y < ah else { return 0 }
+                guard let name = DropArt.legend[grid[y][x]], let i = colours[name] else { return 0 }
                 return UInt8(clamping: i)
             }
             var out = [UInt8](repeating: 0, count: w * h)
@@ -151,12 +165,7 @@ final class Art {
             } }
             frames.append(out)
         }
-        let drops = custom.keys.filter { $0.hasPrefix("art:") }.sorted() // the story's kit sprites (`kit:`) have their own limit
-        if drops.count >= 16, custom[name] == nil, let drop = drops.first { custom[drop] = nil; customSig[drop] = nil }
-        custom[name] = Sprite(w: w, h: h, frames: frames)
-        customSig[name] = a.rows
-        for key in cache.keys where key.hasPrefix(name + "#") { cache[key] = nil }
-        return name
+        return Sprite(w: w, h: h, frames: frames)
     }
 
     /// A story kit as a sprite, painted by KitPaint (JebSim/Data/KitParts.swift is its data) and kept by `kit:<hash of the look>`, at most 24, the
@@ -169,19 +178,50 @@ final class Art {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         for b in kit.json.utf8 { h = (h ^ UInt64(b)) &* 0x100_0000_01b3 }
         let name = "kit:" + String(h, radix: 16)
-        if let at = kitOrder.firstIndex(of: name) {
-            kitOrder.remove(at: at)
-        } else {
+        keep(name, in: &kitOrder, max: Art.kitCacheMax) {
             let painted = KitPaint.paint(kit, colours: colours)
-            custom[name] = Sprite(w: painted.w, h: painted.h, frames: painted.frames)
-            if kitOrder.count >= Art.kitCacheMax, let old = kitOrder.first {
-                kitOrder.removeFirst()
+            return Sprite(w: painted.w, h: painted.h, frames: painted.frames)
+        }
+        return name
+    }
+
+    /// A drawn story sprite, outlined as a drop's picture is and kept by `sprite:<hash of its rows>`, at most 24, the longest unused
+    /// going first.
+    static let storySpriteCacheMax = 24
+    private var storyOrder: [String] = []
+    func useStorySprite(_ s: EntitySprite) -> String {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in "\(s.w)x\(s.h)x\(s.frames):\(s.rows.joined())".utf8 { h = (h ^ UInt64(b)) &* 0x100_0000_01b3 }
+        let name = "sprite:" + String(h, radix: 16)
+        keep(name, in: &storyOrder, max: Art.storySpriteCacheMax) { outlined(w: s.w, h: s.h, frames: s.frames, rows: s.rows) }
+        return name
+    }
+
+    /// A stage's cast composed into one picture (CastPaint), kept by `cast:<hash of its cells>`, at most 4 (a layer holds its own images, so
+    /// one dropped here stays on stage).
+    static let castCacheMax = 4
+    private var castOrder: [String] = []
+    func useCast(_ picture: KitSprite) -> String {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for f in picture.frames { for b in f { h = (h ^ UInt64(b)) &* 0x100_0000_01b3 } }
+        let name = "cast:\(picture.w)x\(picture.h)x\(picture.frames.count):" + String(h, radix: 16)
+        keep(name, in: &castOrder, max: Art.castCacheMax) { Sprite(w: picture.w, h: picture.h, frames: picture.frames) }
+        return name
+    }
+
+    /// Marks `name` as just used, building it (and dropping the longest unused of its `order`) when it is not held.
+    private func keep(_ name: String, in order: inout [String], max: Int, _ build: () -> Sprite) {
+        if let at = order.firstIndex(of: name) {
+            order.remove(at: at)
+        } else {
+            custom[name] = build()
+            if order.count >= max, let old = order.first {
+                order.removeFirst()
                 custom[old] = nil
                 for key in cache.keys where key.hasPrefix(old + "#") { cache[key] = nil }
             }
         }
-        kitOrder.append(name)
-        return name
+        order.append(name)
     }
 
     func cgColor(_ name: String) -> CGColor {

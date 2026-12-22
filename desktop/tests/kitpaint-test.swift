@@ -1,5 +1,5 @@
 // KitPaint checks (story-engine 3.10b): P1 the paint golden (a spread of kits: bounding box, outline and palette names, with the picture itself),
-// P2 crowd members differ from one another and are stable per seed, and the table covers the bible's vocabulary. Compiled with
+// P2 crowd members differ from one another and are stable per seed, and the table covers the bible's vocabulary, P3 a stage's cast composed into one picture. Compiled with
 // desktop/src/KitPaint.swift and PixelArt.swift against the JebSim library by run-kitpaint-test.sh, which diffs the printed golden section.
 import Foundation
 import JebSim
@@ -145,6 +145,21 @@ for i in 0..<400 {
     allOK = allOK && outlined(s) && paletteOK(s) && s.frames.count == (KitPaint.moves(k) ? 2 : 1) && s.w > 2 && s.h > 2
 }
 check("P1 400 derived kits all paint with a whole outline and art colours", allOK)
+
+// P3: a stage's cast as one picture shows what its figures drawn one over another show.
+let hook = KitSprite(w: 3, h: 2, frames: [[1, 2, 0, 3, 0, 0], [1, 0, 2, 0, 0, 3]])
+let post = KitSprite(w: 1, h: 3, frames: [[7, 8, 9]])
+func composed(_ p: [CastPiece]) -> (x: Int, y: Int, w: Int, h: Int, frames: [[UInt8]])? { CastPaint.compose(p).map { ($0.x, $0.y, $0.picture.w, $0.picture.h, $0.picture.frames) } }
+if let c = composed([CastPiece(sprite: hook, x: -1, y: 5, walks: true), CastPiece(sprite: post, x: 0, y: 4, walks: true)]) {
+    check("P3 the picture is cropped to its figures and placed at their corner", c.x == -1 && c.y == 4 && c.w == 3 && c.h == 3)
+    check("P3 a later figure covers an earlier one, clear cells do not, and a one-frame figure stands in both frames",
+          c.frames == [[0, 7, 0, 1, 8, 0, 3, 9, 0], [0, 7, 0, 1, 8, 2, 0, 9, 3]])
+} else { check("P3 two overlapping figures compose", false) }
+check("P3 a turned figure is mirrored, in both frames", composed([CastPiece(sprite: hook, x: 0, y: 0, flip: true, walks: true)])?.frames == [[0, 2, 1, 0, 0, 3], [2, 0, 1, 3, 0, 0]])
+check("P3 a figure that does not walk keeps its first frame beside one that does",
+      composed([CastPiece(sprite: hook, x: 0, y: 0), CastPiece(sprite: hook, x: 3, y: 0, walks: true)])?.frames == [[1, 2, 0, 1, 2, 0, 3, 0, 0, 3, 0, 0], [1, 2, 0, 1, 0, 2, 3, 0, 0, 0, 0, 3]])
+check("P3 a cast with nobody walking has one frame", composed([CastPiece(sprite: hook, x: 0, y: 0), CastPiece(sprite: post, x: 4, y: 0, walks: true)])?.frames.count == 1)
+check("P3 no figures make no picture", CastPaint.compose([]) == nil)
 
 print(failures == 0 ? "kitpaint: all checks passed" : "kitpaint: \(failures) failed")
 exit(failures == 0 ? 0 : 1)
