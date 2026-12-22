@@ -41,7 +41,7 @@ final class WorldCanon: CanonStore {
     func loadEntities() -> [CanonEntity] {
         story.allEntities().compactMap { r in
             guard let role = EntityRole(rawValue: r.role), let state = EntityState(rawValue: r.state), let origin = EntityOrigin(rawValue: r.origin) else { return nil }
-            return CanonEntity(id: r.id, role: role, name: r.name, kind: r.kind, trait: r.trait, look: Self.lookSource(r.look), origin: origin, state: state, anchor: r.anchor,
+            return CanonEntity(id: r.id, role: role, name: r.name, kind: r.kind, trait: r.trait, look: Self.lookSource(r.look), origin: origin, plugin: r.plugin, state: state, anchor: r.anchor,
                                daysSeen: r.daysSeen, madeAt: Self.date(r.madeAt), seenAt: Self.date(r.seenAt), goneAt: r.goneAt.map(Self.date))
         }
     }
@@ -49,7 +49,7 @@ final class WorldCanon: CanonStore {
     func saveEntity(_ e: CanonEntity) -> Bool {
         do {
             if story.entity(e.id) == nil {
-                _ = try story.insertEntity(origin: e.origin.rawValue, role: e.role.rawValue, name: e.name, kind: e.kind, trait: e.trait, look: Self.lookJSON(e.look), anchor: e.anchor, id: e.id, now: e.madeAt)
+                _ = try story.insertEntity(origin: e.origin.rawValue, plugin: e.plugin, role: e.role.rawValue, name: e.name, kind: e.kind, trait: e.trait, look: Self.lookJSON(e.look), anchor: e.anchor, id: e.id, now: e.madeAt)
             }
             try story.updateEntity(e.id, state: e.state.rawValue, anchor: e.anchor, daysSeen: e.daysSeen, seenAt: e.seenAt, goneAt: e.goneAt)
             return true

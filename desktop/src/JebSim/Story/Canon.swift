@@ -1,7 +1,8 @@
 // Canon: what the director keeps (docs/design/story-engine.md 2.8): entities, interpretations and plants, plus the saved
 // currents. `CanonStore` is the seam: the app's world implements it over world.db (desktop/src/World/WorldCanon.swift), and
 // `InMemoryCanonStore` stands in for it in the sim's own tests. `Canon` holds the rules (anchors, the two-step departure,
-// the 14-day gists, when a plant sprouts) and keeps no state of its own: it loads from the store and saves back.
+// the 14-day gists, when a plant sprouts) and loads from the store and saves
+// back: its only state of its own is which add-ons are switched off.
 //
 // Names are never proposed. An entity is made from a role, a kind, a trait and a look, and `Naming` gives it its name; when no
 // name is found the entity is not made (fail closed). A name is checked against the store only through `nameTaken`, a yes or
@@ -26,15 +27,16 @@ public struct CanonEntity: Equatable {
     public let trait: String
     public let look: String
     public let origin: EntityOrigin
+    public let plugin: String             // the add-on that owns it, "core" for the story's own
     public var state: EntityState
     public var anchor: Bool
     public var daysSeen: Int
     public let madeAt: Date
     public var seenAt: Date               // the last time it was seen (a sweep never moves it)
     public var goneAt: Date?
-    public init(id: String, role: EntityRole, name: String, kind: String, trait: String, look: String, origin: EntityOrigin = .director,
+    public init(id: String, role: EntityRole, name: String, kind: String, trait: String, look: String, origin: EntityOrigin = .director, plugin: String = "core",
                 state: EntityState = .new, anchor: Bool = false, daysSeen: Int = 0, madeAt: Date, seenAt: Date, goneAt: Date? = nil) {
-        self.id = id; self.role = role; self.name = name; self.kind = kind; self.trait = trait; self.look = look; self.origin = origin
+        self.id = id; self.role = role; self.name = name; self.kind = kind; self.trait = trait; self.look = look; self.origin = origin; self.plugin = plugin
         self.state = state; self.anchor = anchor; self.daysSeen = daysSeen; self.madeAt = madeAt; self.seenAt = seenAt; self.goneAt = goneAt
     }
 }
@@ -188,6 +190,8 @@ public final class Canon {
     public static let maxPayloadBytes = 256
 
     private let store: CanonStore
+    /// The switched-off add-ons' ids: their entities are asleep and the story does not use them. Held in memory only.
+    public private(set) var off: Set<String> = []
     let seed: UInt64
     let theme: NameTheme
     let calendar: Calendar
@@ -200,6 +204,33 @@ public final class Canon {
 
     public func entities() -> [CanonEntity] { store.loadEntities() }
     public func entity(_ id: String) -> CanonEntity? { store.loadEntities().first { $0.id == id } }
+
+    // MARK: Add-ons
+
+    /// Whether the entity's add-on is switched off.
+    public func isOff(_ e: CanonEntity) -> Bool { off.contains(e.plugin) }
+    /// The entities the story may use: those of a switched-off add-on are left out.
+    public func usableEntities() -> [CanonEntity] { entities().filter { !isOff($0) } }
+
+    /// Switches an add-on off: its new, here and leaving entities go dormant (so no farewell is given). Gone stays gone. "core" cannot sleep.
+    public func sleep(plugin: String) {
+        guard plugin != "core" else { return }
+        off.insert(plugin)
+        for var e in store.loadEntities() where e.plugin == plugin && (e.state == .new || e.state == .here || e.state == .leaving) {
+            e.state = .dormant
+            store.saveEntity(e)
+        }
+    }
+
+    /// Switches it on again: its dormant entities are here and seen at `now`. Days seen and anchor stay, so toggling earns nothing.
+    public func wake(plugin: String, now: Date) {
+        guard off.remove(plugin) != nil else { return }
+        for var e in store.loadEntities() where e.plugin == plugin && e.state == .dormant {
+            e.state = .here
+            e.seenAt = now
+            store.saveEntity(e)
+        }
+    }
 
     private static func isKind(_ s: String) -> Bool {
         let u = Array(s.utf8)
@@ -218,12 +249,12 @@ public final class Canon {
 
     /// Makes an entity from a kit a director proposed, or from none: the kit is admitted by the gate's rule 4a (else a kit is derived from
     /// the new id, the kind and the trait) and kept as look grammar 2. Nil (nothing saved) as for `create(role:kind:trait:look:...)`.
-    public func create(role: EntityRole, kind: String, trait: String, kit: Kit?, origin: EntityOrigin = .director, now: Date) -> CanonEntity? {
+    public func create(role: EntityRole, kind: String, trait: String, kit: Kit?, origin: EntityOrigin = .director, plugin: String = "core", now: Date) -> CanonEntity? {
         guard Self.isKind(kind), (1...48).contains(trait.count) else { return nil }
         let id = store.mintID(prefix: "e")
         guard let name = Naming.name(seed: seed, theme: theme, role: role, id: id, taken: { [store] in store.nameTaken($0) }) else { return nil }
         let admitted = StoryGate.admitKit(kit).kit ?? KitDerive.derive(id: id, kind: kind, role: role, trait: trait)
-        let e = CanonEntity(id: id, role: role, name: name, kind: kind, trait: trait, look: KitLook.encode(admitted), origin: origin, state: .new, madeAt: now, seenAt: now)
+        let e = CanonEntity(id: id, role: role, name: name, kind: kind, trait: trait, look: KitLook.encode(admitted), origin: origin, plugin: plugin, state: .new, madeAt: now, seenAt: now)
         return store.saveEntity(e) ? e : nil
     }
 
@@ -234,7 +265,7 @@ public final class Canon {
         var kit = self.kit(of: e)
         guard case .on(let r) = kit.rests, r == ref else { return }
         kit.rests = .on(target)
-        store.saveEntity(CanonEntity(id: e.id, role: e.role, name: e.name, kind: e.kind, trait: e.trait, look: KitLook.encode(kit), origin: e.origin, state: e.state,
+        store.saveEntity(CanonEntity(id: e.id, role: e.role, name: e.name, kind: e.kind, trait: e.trait, look: KitLook.encode(kit), origin: e.origin, plugin: e.plugin, state: e.state,
                                      anchor: e.anchor, daysSeen: e.daysSeen, madeAt: e.madeAt, seenAt: e.seenAt, goneAt: e.goneAt))
     }
 
@@ -245,7 +276,7 @@ public final class Canon {
     /// per distinct local day. Two days make an anchor. A gone entity stays gone. Returns the entity as saved.
     @discardableResult
     public func see(_ id: String, now: Date) -> CanonEntity? {
-        guard var e = entity(id), e.state != .gone else { return nil }
+        guard var e = entity(id), e.state != .gone, !isOff(e) else { return nil }
         let firstSight = e.state == .new
         if firstSight || !calendar.isDate(now, inSameDayAs: e.seenAt) { e.daysSeen += 1 }
         if e.daysSeen >= Self.anchorDays { e.anchor = true }
@@ -259,7 +290,7 @@ public final class Canon {
     /// in between. An entity already leaving or gone is left alone. Returns the entity as saved, nil when nothing changed.
     @discardableResult
     public func depart(_ id: String, now: Date) -> CanonEntity? {
-        guard var e = entity(id), e.state == .new || e.state == .here || e.state == .dormant else { return nil }
+        guard var e = entity(id), !isOff(e), e.state == .new || e.state == .here || e.state == .dormant else { return nil }
         e.state = .leaving
         return store.saveEntity(e) ? e : nil
     }

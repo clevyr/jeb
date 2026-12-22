@@ -107,7 +107,7 @@ public enum StoryLocal {
         let booked = canon.beats(day: day).filter { $0.state == .planned }
 
         let swept = canon.sweep(now: now)
-        var entities = canon.entities()
+        var entities = canon.usableEntities()
         func entity(_ id: String?) -> CanonEntity? { id.flatMap { id in entities.first { $0.id == id } } }
 
         var drafts: [Draft] = []
@@ -190,7 +190,7 @@ public enum StoryLocal {
                 let row = rows[draw.below(rows.count)]
                 if let e = canon.create(role: row.role, kind: row.kind, trait: row.trait, kit: nil, origin: .local, now: now) {
                     newcomers += 1
-                    entities = canon.entities()
+                    entities = canon.usableEntities()
                     currents.link(entity: e.id, current: c.id, weightMilli: 600)
                     figure = e
                     touched.insert(e.id)

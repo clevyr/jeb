@@ -10,6 +10,7 @@
 //     Only what the gate admits is saved, and an entity in an admitted beat is seen;
 //   - a gist about a current (named by its kind) is kept for 14 days; a plant is due `due_days` days out, a day wide;
 //   - a depart marks the entity leaving (`Canon.depart`), and `Canon.sweep` finishes it.
+// An add-on's proposals (StoryPlugin.swift) take the same newcomer and beat path, under its own `ProposalSource`.
 // Any text part that the `slackHit` predicate flags (a stored Slack name in it) is dropped: a beat, newcomer or gist whole, a
 // summary or a thread by itself. The module never sees a Slack name, only that answer.
 //
@@ -108,6 +109,18 @@ public enum DirectorAction: Equatable {
     case wait(Date)
 }
 
+/// Whose proposals are being taken in: what its entities, gate proposals and saved beats are marked with.
+struct ProposalSource {
+    let origin: EntityOrigin
+    let plugin: String
+    let proposal: ProposalOrigin
+    let author: CanonAuthor
+    static let haiku = ProposalSource(origin: .director, plugin: "core", proposal: .haiku, author: .haiku)
+    static func addon(_ id: String) -> ProposalSource { ProposalSource(origin: .addon, plugin: id, proposal: .addon, author: .local) }
+    /// The director may use any entity; an add-on only its own.
+    func mayUse(_ e: CanonEntity) -> Bool { origin != .addon || e.plugin == plugin }
+}
+
 public enum Director {
     /// What the app does now. Nothing due gives an empty list.
     public static func step(_ input: CadenceInput) -> [DirectorAction] {
@@ -137,59 +150,13 @@ public enum Director {
 
         for w in reply.wants where fits(w, max: 48, slackHit: slackHit) && !out.wants.contains(w) { out.wants.append(w) }
 
-        // Newcomers: a name from the generator, or no entity at all.
-        var refs: [String: String] = [:]
-        for n in reply.newcomers where refs[n.ref] == nil {
-            guard fits(n.kind, max: 16, slackHit: slackHit), fits(n.trait, max: 48, slackHit: slackHit) else { continue }
-            if let e = canon.create(role: n.role, kind: n.kind, trait: n.trait, kit: n.kit, origin: .director, now: now) {
-                refs[n.ref] = e.id
-                out.created.append(e.id)
-            }
-        }
-        func resolve(_ id: String) -> String? {
-            if let mapped = refs[id] { return mapped }
-            guard let e = canon.entity(id), e.state != .gone else { return nil }
-            return e.id
-        }
-        // `on:<ref>` in a newcomer's kit may name any cast id or any newcomer ref of this reply (earlier or later): it becomes that entity's
-        // id (else it is grounded when drawn).
-        for n in reply.newcomers {
-            guard let mine = refs[n.ref], let k = n.kit, case .on(let r) = k.rests, let target = resolve(r) else { continue }
-            canon.relink(mine, from: r, to: target)
-        }
+        let resolve = enter(reply.newcomers, from: .haiku, canon: canon, slackHit: slackHit, now: now, into: &out)
 
         for id in reply.departs {
             if let e = canon.depart(id, now: now) { out.departed.append(e.id) }
         }
 
-        // Beats become proposals.
-        let day = dateKey(of: now, calendar: canon.calendar)
-        var proposals: [BeatProposal] = []
-        for b in reply.beats {
-            let ids = b.who.compactMap(resolve)
-            guard ids.count == b.who.count, fits(b.line, max: 140, slackHit: slackHit), fits(b.short, max: 48, slackHit: slackHit) else { out.droppedBeats += 1; continue }
-            // A place ref must be a live place entity; else the beat keeps no place (its text and cast stand).
-            let place = b.place.flatMap(resolve).flatMap { canon.entity($0) }.flatMap { $0.role == .place ? $0.id : nil }
-            let cast = ids + (place.map { [$0] } ?? []).filter { !ids.contains($0) }
-            let crowd = max(0, b.crowd ?? (b.kind == .setpiece ? StyleBible.setpieceCrowd : 0))
-            let kits = cast.compactMap { id in canon.entity(id).map { ProposalKit(entity: id, kit: canon.kit(of: $0)) } }
-            proposals.append(BeatProposal(id: canon.newBeatID(), kind: b.kind, who: ids, cue: b.cue, at: now.addingTimeInterval(Double(proposals.count) * StoryLocal.beatSpacing),
-                                          duration: StoryLocal.beatSeconds, line: b.line, short: b.short, crowd: crowd, origin: .haiku, place: place, kits: kits))
-        }
-        let entities = canon.entities()
-        let booked = canon.beats(day: day).filter { $0.state == .planned }
-        let ctx = GateContext(now: now, live: Dictionary(uniqueKeysWithValues: entities.filter { $0.state != .gone }.map { ($0.id, $0.name) }),
-                              leaving: Set(entities.filter { $0.state == .leaving }.map(\.id)), fit: fit,
-                              booked: booked.map { (cue: $0.cue, at: $0.at, duration: $0.duration) })
-        let result = StoryGate.admit(proposals, ctx)
-        out.rejected = result.rejected
-        let admitted = Set(result.admitted)
-        for p in proposals where admitted.contains(p.id) {
-            let beat = StoryBeat(id: p.id, day: day, at: p.at, duration: p.duration, kind: p.kind, who: p.who, cue: p.cue, line: p.line, short: p.short, author: .haiku, crowd: p.crowd, place: p.place)
-            guard canon.saveBeat(beat) else { continue }
-            out.admitted.append(p.id)
-            for id in p.who where ctx.leaving.contains(id) == false { canon.see(id, now: now) }
-        }
+        admit(reply.beats, resolve: resolve, from: .haiku, canon: canon, fit: fit, slackHit: slackHit, now: now, into: &out)
 
         // Gists, by the current's kind.
         let live = currents.live(now: now)
@@ -210,6 +177,62 @@ public enum Director {
             if canon.plant(author: .haiku, kind: p.kind, target: target, payload: p.payload, dueFrom: from, dueTo: from.addingTimeInterval(86_400), now: now) != nil { out.plants += 1 }
         }
         return out
+    }
+
+    /// Makes the newcomers, each named by the generator or not made at all, and returns how a proposal's id or ref resolves: to a
+    /// newcomer just made, or to an entity `source` may use that is not gone and whose add-on is on. Nil for anything else.
+    static func enter(_ newcomers: [DirectorNewcomer], from source: ProposalSource, canon: Canon, slackHit: (String) -> Bool, now: Date, into out: inout ApplyResult) -> (String) -> String? {
+        var refs: [String: String] = [:]
+        for n in newcomers where refs[n.ref] == nil {
+            guard fits(n.kind, max: 16, slackHit: slackHit), fits(n.trait, max: 48, slackHit: slackHit) else { continue }
+            if let e = canon.create(role: n.role, kind: n.kind, trait: n.trait, kit: n.kit, origin: source.origin, plugin: source.plugin, now: now) {
+                refs[n.ref] = e.id
+                out.created.append(e.id)
+            }
+        }
+        let resolve: (String) -> String? = { [refs] id in
+            if let mapped = refs[id] { return mapped }
+            guard let e = canon.entity(id), e.state != .gone, !canon.isOff(e), source.mayUse(e) else { return nil }
+            return e.id
+        }
+        // `on:<ref>` in a newcomer's kit may name any cast id or any newcomer ref of this reply (earlier or later): it becomes that entity's
+        // id (else it is grounded when drawn).
+        for n in newcomers {
+            guard let mine = refs[n.ref], let k = n.kit, case .on(let r) = k.rests, let target = resolve(r) else { continue }
+            canon.relink(mine, from: r, to: target)
+        }
+        return resolve
+    }
+
+    /// Turns beats into proposals, puts them through the gate at `now` and saves what it admits; an entity in a saved beat is seen.
+    static func admit(_ beats: [DirectorBeat], resolve: (String) -> String?, from source: ProposalSource, canon: Canon, fit: TextFit, slackHit: (String) -> Bool, now: Date, into out: inout ApplyResult) {
+        let day = dateKey(of: now, calendar: canon.calendar)
+        var proposals: [BeatProposal] = []
+        for b in beats {
+            let ids = b.who.compactMap(resolve)
+            guard ids.count == b.who.count, fits(b.line, max: 140, slackHit: slackHit), fits(b.short, max: 48, slackHit: slackHit) else { out.droppedBeats += 1; continue }
+            // A place ref must be a live place entity; else the beat keeps no place (its text and cast stand).
+            let place = b.place.flatMap(resolve).flatMap { canon.entity($0) }.flatMap { $0.role == .place ? $0.id : nil }
+            let cast = ids + (place.map { [$0] } ?? []).filter { !ids.contains($0) }
+            let crowd = max(0, b.crowd ?? (b.kind == .setpiece ? StyleBible.setpieceCrowd : 0))
+            let kits = cast.compactMap { id in canon.entity(id).map { ProposalKit(entity: id, kit: canon.kit(of: $0)) } }
+            proposals.append(BeatProposal(id: canon.newBeatID(), kind: b.kind, who: ids, cue: b.cue, at: now.addingTimeInterval(Double(proposals.count) * StoryLocal.beatSpacing),
+                                          duration: StoryLocal.beatSeconds, line: b.line, short: b.short, crowd: crowd, origin: source.proposal, place: place, kits: kits))
+        }
+        let entities = canon.entities()
+        let booked = canon.beats(day: day).filter { $0.state == .planned }
+        let ctx = GateContext(now: now, live: Dictionary(uniqueKeysWithValues: entities.filter { $0.state != .gone }.map { ($0.id, $0.name) }),
+                              leaving: Set(entities.filter { $0.state == .leaving }.map(\.id)), fit: fit,
+                              booked: booked.map { (cue: $0.cue, at: $0.at, duration: $0.duration) })
+        let result = StoryGate.admit(proposals, ctx)
+        out.rejected = result.rejected
+        let admitted = Set(result.admitted)
+        for p in proposals where admitted.contains(p.id) {
+            let beat = StoryBeat(id: p.id, day: day, at: p.at, duration: p.duration, kind: p.kind, who: p.who, cue: p.cue, line: p.line, short: p.short, author: source.author, crowd: p.crowd, place: p.place)
+            guard canon.saveBeat(beat) else { continue }
+            out.admitted.append(p.id)
+            for id in p.who where ctx.leaving.contains(id) == false { canon.see(id, now: now) }
+        }
     }
 }
 

@@ -1777,6 +1777,13 @@ do {
     check("CA7 a non-anchor goes leaving then gone, gone_at written", rowsText(w.store, "SELECT state, gone_at FROM entity WHERE id = '\(b.id)'"), "gone|\(Int(t.timeIntervalSince1970) + 4 * 86_400)")
     check("CA7 loadEntities reads both back with their lifecycle", canon.loadEntities().filter { $0.id == ent.id || $0.id == b.id }.map { "\($0.role.rawValue):\($0.state.rawValue):\($0.daysSeen):\($0.goneAt != nil)" }.sorted().joined(separator: ","), "figure:dormant:2:false,place:gone:1:true")
 
+    // W-P1 an add-on's plugin and origin are kept; the default is core
+    let addon = engine.create(role: .figure, kind: "tinker", trait: "mends pots", kit: nil, origin: .addon, plugin: "fixture", now: t)
+    let plain = engine.create(role: .figure, kind: "miller", trait: "slow", kit: nil, now: t)
+    func owner(_ id: String?) -> String { canon.loadEntities().first { $0.id == id }.map { "\($0.origin.rawValue)|\($0.plugin)" } ?? "none" }
+    check("W-P1 an add-on entity loads back with its plugin and origin", owner(addon?.id), "addon|fixture")
+    check("W-P1 an entity saved with the defaults loads as core", owner(plain?.id), "director|core")
+
     // currents, shares, read_milli and as_of
     let cur = Currents(seed: 3)
     cur.feed(Signal(kind: .connector, source: .slack, count: 2, at: t))

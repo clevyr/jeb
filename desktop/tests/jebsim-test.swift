@@ -294,5 +294,6 @@ runKitTests(check)
 runStageTests(check)
 runSkipTests(check)
 runCatchUpTests(check)
+runPluginTests(check)
 
 exit(failed ? 1 : 0)

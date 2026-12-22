@@ -1,6 +1,6 @@
 # Story engine and simulation split: design (draft)
 
-Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.12 and 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.13 is next.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.17 is next.
 
 Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
@@ -169,7 +169,7 @@ Terms marked (planned) arrive with the story engine. The long-form glossary live
 | Catch-up chapter | The past-only beats the local director produces headless after a gap. Not the same as a builder chapter. |
 | World | `world.db`, its API and its backups. |
 | Inspector (planned) | A dev-only window: currents, asks, outage flag, db size, plants behind spoilers. |
-| Add-on (StoryPlugin, planned) | A proposal source that is not core; never calls Haiku. Disabling it makes its entities dormant. |
+| Add-on (StoryPlugin) | A proposal source that is not core; never calls Haiku. Disabling it makes its entities dormant. |
 
 ## 4. Decisions
 
@@ -486,6 +486,19 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 - Tests: W-T1 to W-T3 and W-T5 (`run-world-test.sh`), W-T4 (`run-inspector-test.sh`).
 
 **3.13 StoryPlugin add-ons.** Files: `JebSim/Story/StoryPlugin.swift` (the protocol) and a test fixture plugin only. Add-ons never call Haiku; disabling one makes only its entities dormant; core cannot be disabled. Tests: P1 (proposals go through the gate); P2 (disable makes its entities dormant and leaves the rest untouched); P3 (no ask access, by construction: there is no API); P4 (re-enable returns dormant to here).
+
+**3.13 as landed.**
+- `JebSim/Story/StoryPlugin.swift` holds the `StoryPlugin` protocol (an id and a function from a `StoryPluginContext` to newcomers and beats) and `StoryPluginHost` (register, disable, enable, run). Nothing in the app calls the host yet, there is no real add-on, and which add-ons are off is not saved.
+- The context holds the time, each live current's kind and strength, and the add-on's own entities that are not gone. It has no ask, Slack name, canon or store.
+- The host refuses the id "core", an empty id, one over 64 characters and a duplicate. Disabling "core" or an unknown id returns false and changes nothing.
+- `Director.enter` and `Director.admit` are shared by the reply and by add-ons, so both get the same naming, Slack-name check, gate and save. An add-on's entities have origin addon and its plugin id; its beats go to the gate with origin addon and are saved as local. At most `Limits.newcomersPerRun` newcomers per add-on per run.
+- An add-on's `who` and place may name only its own entities or its newcomers' refs. Any other id in `who` drops the beat; any other place leaves the beat with no place.
+- `CanonEntity.plugin` (default "core") is kept in the existing `entity.plugin` column. There is no migration.
+- `Canon` holds the switched-off ids. Disabling makes that add-on's new, here and leaving entities dormant (so no farewell is given); enabling makes its dormant ones here and seen at that time, without raising days seen or setting anchor.
+- While an add-on is off, `see` and `depart` refuse its entities, a reply cannot use them, Spotlight leaves them out of the cast and the local director does not return, use or name them (a sprout about one takes its no-target form).
+- Also changed: `Canon.swift`, `Director.swift`, `StoryLocal.swift`, `Spotlight.swift`, `World/WorldCanon.swift` and `World/StoryAsk.swift` (passes each entity's plugin).
+- Open for the chunk that wires the host into the app: `Sim` builds a new `Canon` for each use and the ask writer is given no switched-off ids, so the off state has to be held and passed by the app. Beats already saved before a disable are not dropped.
+- Tests: P1 to P4 (`run-jebsim-test.sh`, `jebsim-plugin-test.swift`), W-P1 (`run-world-test.sh`).
 
 **3.14 Dev tools.** Files: `desktop/src/StoryInspector.swift` (new; dev-only window: currents, asks, outage, database size, plants; spoilers default off); time skip (sim-lane fast-forward, dev only); `desktop/src/DevRecord.swift` (new; entirely under `#if JEB_DEV_BUILD`, active only with `JEB_DEV=1` and `JEB_RECORD=1`; JSONL of player events and replies in a dev home; replay drives the manual clock); `desktop/src/build.sh` and `dev/run` (pass `-D JEB_DEV_BUILD` for dev builds only); `desktop/simtool/` (new, not shipped: `jebsim day <script>` and `jebsim play --days N --seed S` with a synthetic player and the local director). Tests: D1 (the universal release binary contains no recorder symbol or marker; a `nm`/strings check added to `dev/release/Steps.swift` or `check.sh`); D2 (a replay reproduces identical snapshot lines); D3 (`jebsim play --days 7 --seed 1` matches a golden); D4 (the inspector model defaults to spoilers off and hides plants); D5 (a source scan finds no network API in `DevRecord`).
 

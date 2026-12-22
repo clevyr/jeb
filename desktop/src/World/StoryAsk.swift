@@ -21,7 +21,7 @@ extension World {
         }
         let id = StoryStore.newID("a")
         let input = SpotlightInput(
-            entities: read.entities.map { SpotlightEntity(id: $0.id, kind: $0.kind, name: $0.name, role: $0.role, state: $0.state, anchor: $0.anchor, seenAt: Date(timeIntervalSince1970: Double($0.seenAt))) },
+            entities: read.entities.map { SpotlightEntity(id: $0.id, kind: $0.kind, name: $0.name, role: $0.role, state: $0.state, anchor: $0.anchor, seenAt: Date(timeIntervalSince1970: Double($0.seenAt)), plugin: $0.plugin) },
             currents: read.currents.compactMap { c in CurrentKind(rawValue: c.kind).map { SpotlightCurrent(kind: $0, milli: c.milli, asOf: Date(timeIntervalSince1970: Double(c.asOf))) } },
             gists: read.gists, recent: read.recent, thread: read.thread, theme: read.theme, slot: slot, day: dateKey(of: now, calendar: Calendar.current), at: now, id: id, stamp: stamp)
         let bytes = Spotlight.build(input).bytes

@@ -128,7 +128,7 @@ Status: written in chunk 2.0 of the simulation split. Terms marked **(planned)**
 
 **Spotlight (planned, PR 3).** The relevance-chosen part of the world sent in an ask: about 12 cast, 8 currents, recent canon and do-not-repeat gists, trimmed to the byte budget.
 
-**Add-on (StoryPlugin, planned, PR 3).** A proposal source that is not core. Never calls Haiku. Disabling it makes its entities dormant.
+**Add-on (StoryPlugin, PR 3).** A proposal source that is not core. Never calls Haiku. Disabling it makes its entities dormant.
 
 **StoryText (planned, PR 3).** The Swift text rules for story lines: charset (printable ASCII without `@`, `#`, backtick, `<`, `>`, `{`, `}`, `"` and `\`), no URLs and the banned-word list, which is byte-equal to the TypeScript list through the contract fixture.
 
