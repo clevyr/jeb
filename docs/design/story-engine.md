@@ -1,6 +1,6 @@
 # Story engine and simulation split: design (draft)
 
-Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.15 and 3.17 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.16 is next.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.17 are built. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`.
 
 Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
@@ -536,7 +536,15 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
   Tests: P1 to P6 (`run-pipeline-test.sh`, `run-devtrace-test.sh`, `dev-run.sh`, `story.test.tsx` TR1 to TR6).
 
-**3.16 Random visitor easter egg.** A rare, unannounced cameo: a loud, larger-than-life wrestling-legend visitor (the Macho Man tribute the owner asked for) walks onto the stage, says one catchphrase-style line in a bubble and leaves. Nothing triggers it and nothing announces it: a once-per-sim-day draw from the seeded RNG (seeded per day, so goldens and replay stay deterministic; see the determinism decision in section 4) with a low probability, at most one visit a day and a cooldown of several days between visits. The visit never writes canon, never becomes an entity and is not shown in the inspector unless spoilers are on. Files: `JebSim/Story/EasterEggs.swift` (new; a small table of eggs, each with its odds, cooldown, kit (or a sprite in the legend grammar) and line pool, so later eggs are one data row); `JebSim/Story/StorySystem.swift` (the daily draw). The visitor is drawn through KitPaint like any story figure; no per-egg code or allowlist row. Lines pass StoryGate. Tests (JT): E1 (with a fixed seed the visit lands on the golden day and nowhere else in a 60-day run); E2 (no two visits fall inside the cooldown); E3 (over 10,000 seeded days the visit rate is within the set odds); E4 (every line in the pool passes the gate); E5 (a visit leaves canon, entities and the user-facing snapshot fields unchanged). Open: whether the visitor carries the real wrestler's name or only the catchphrase-style nod (the repo is public; section 10).
+**3.16 Random visitor easter egg.** A rare, unannounced cameo: a loud, larger-than-life wrestling-legend visitor (the Macho Man tribute the owner asked for) walks onto the stage, says one catchphrase-style line in a bubble and leaves. Nothing triggers it and nothing announces it: a once-per-sim-day draw from the seeded RNG (seeded per day, so goldens and replay stay deterministic; see the determinism decision in section 4) with a low probability, at most one visit a day and a cooldown of several days between visits. The visit never writes canon, never becomes an entity and is not shown in the inspector unless spoilers are on. Files: `JebSim/Story/EasterEggs.swift` (new; a small table of eggs, each with its odds, cooldown, kit (or a sprite in the legend grammar) and line pool, so later eggs are one data row); `JebSim/Story/StorySystem.swift` (the daily draw). The visitor is drawn through KitPaint like any story figure; no per-egg code or allowlist row. Lines pass StoryGate. Tests (JT): E1 (with a fixed seed the visit lands on the golden day and nowhere else in a 60-day run); E2 (no two visits fall inside the cooldown); E3 (over 10,000 seeded days the visit rate is within the set odds); E4 (every line in the pool passes the gate); E5 (a visit leaves canon, entities and the user-facing snapshot fields unchanged). The visitor is called Macho Man Randy Cabbage, an invented name (owner ruling 2026-12-22: a made-up name that is a nod). The real wrestler's name, likeness and exact catchphrases are not used in the product: the lines are original, in the same loud style.
+
+**3.16 as landed.**
+- `JebSim/Story/EasterEggs.swift` holds the table (`EasterEggs.all`) and the draw. Nothing is saved: a visit is a pure function of the world's seed, the egg's id and the local date, so a restart in the middle of one picks it up again.
+- A day comes up at 1 in 12. It is a visit only when none of the 5 days before it came up, so two visits are at least 6 days apart and about 1 day in 19 has one. With several eggs due on one day, the earlier row's comes.
+- The draw also picks a start between 09:00 and 17:00 local. The visit lasts 120 seconds and shows only while Jeb stays at home or at a camp. Trips, arrivals and planned beats win, and a visit that falls while the Mac sleeps is missed, not made up.
+- The figure stands in place like any stay cast; it does not walk on or off. The bubble is Jeb's, so each line is Jeb telling what the visitor hollered.
+- With spoilers on, the inspector has one `next visitor` line (name, start, end); with spoilers off it says nothing.
+- Tests: E1 to E8 in `desktop/tests/jebsim-egg-test.swift`, E9 in `inspector-test.swift`.
 
 **3.17 Drawn story sprites.** Goal: the Haiku director may draw a newcomer's picture, raster only, with the kit as the fallback.
 
@@ -588,6 +596,6 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 ## 10. Open
 
-- **Easter-egg visitor name (3.16).** Whether the random wrestling-legend visitor uses the real person's name or likeness, or only a catchphrase-style nod with no name or image. The repo is public, so the nod is the default until the owner decides.
+- **Easter-egg visitor name (3.16).** Settled 2026-12-22: "Macho Man Randy Cabbage", the owner's choice: it keeps the real ring name "Macho Man" and invents the surname. No likeness or exact catchphrase.
 - **Picture safety beyond 3.17.** The 3.17 rules (palette, size, opacity, glyph check, hide control) are the PR 3 bar. Whether drawn sprites also need a model-side review pass, or a user report path, is decided after real sprites have been seen.
 - **Economy authority.** The economy stays computed by the mod for now. Moving authority from the mod to the app is a separate, later decision and pull request, to be made once JebSim's system registry has proven itself.

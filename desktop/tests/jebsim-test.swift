@@ -296,5 +296,6 @@ runSkipTests(check)
 runCatchUpTests(check)
 runPluginTests(check)
 runSpriteTests(check)
+runEggTests(check)
 
 exit(failed ? 1 : 0)

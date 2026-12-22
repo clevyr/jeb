@@ -50,6 +50,15 @@ let listed = StoryInspectorModel(input: drawn).lines(calendar: cal)
 check("SP4 the inspector lists each sprite, its size and whether it is hidden",
       listed.contains("sprites (2)") && listed.contains("  e00000000000a Hollis 8x12, 2 frame(s), shown") && listed.contains("  e00000000000e Ada 6x6, 1 frame(s), hidden"))
 
+// E9: the next easter egg visit is a spoiler
+var egged = input
+egged.visit = EasterEggs.next(after: t0, seed: 7, calendar: cal)
+let hush = StoryInspectorModel(input: egged).lines(calendar: cal), told = StoryInspectorModel(input: egged, spoilers: true).lines(calendar: cal)
+let visitLines = told.filter { $0.hasPrefix("next visitor ") }
+check("E9 spoilers off: nothing about a visitor, even when the input holds one", egged.visit != nil && hush == model.lines(calendar: cal))
+check("E9 spoilers on: one line names the visitor and when it comes", visitLines.count == 1 && visitLines[0].contains("Macho Man Randy Cabbage 20"))
+check("E9 spoilers on with no visit in reach says none", on.lines(calendar: cal).contains("next visitor none"))
+
 // W-T4: the database soft warning, off at exactly 50 MB and on one byte over
 func sized(_ bytes: Int64, wal: Int64 = 0) -> InspectorInput {
     InspectorInput(now: t0, skew: 0, canon: CanonInspection(entities: [], interpretations: [], plants: []), currents: "", asks: [],

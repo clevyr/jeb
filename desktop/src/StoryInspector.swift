@@ -39,6 +39,8 @@ struct InspectorInput {
     let todaySlots: [(slot: String, at: Date)]
     let nextSlot: Date?
     var sprites: [InspectorSprite] = []
+    /// The next easter egg visit (chunk 3.16); shown only with spoilers on.
+    var visit: EggVisit?
     /// world.db is over the soft limit (the wal is not counted).
     var overLimit: Bool { dbBytes > Int64(Limits.softWarnBytes) }
 }
@@ -84,6 +86,7 @@ struct StoryInspectorModel {
                 "  \(p.id) \(p.kind) \(p.state.rawValue) target \(p.targetEntity ?? "-") due \(stamp(p.dueFrom)) to \(stamp(p.dueTo)) by \(p.author.rawValue) \(p.payload)"
             }
         }
+        if spoilers { out.append("next visitor " + (i.visit.map { "\($0.name) \(stamp($0.start)) to \(clock($0.end))" } ?? "none")) }
         out.append("currents")
         out += i.currents.split(separator: "\n").map { "  " + $0 }
         return out

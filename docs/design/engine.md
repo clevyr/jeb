@@ -314,7 +314,7 @@ world store (anonymous kinds and counts)  +  player events
 - **Add-ons.** A `StoryPlugin` is a proposal source that is not core. It has no API to the ask and never calls Haiku. Disabling one makes only its entities dormant, and enabling it brings them back. The host is in JebSim; nothing in the app calls it yet.
 - **Determinism.** The rules in section 3 still hold: the new JebSim files take clock, seed and config by injection, and the F2 lint covers them.
 
-Planned file map additions (all **new, PR 3**): `JebSim/Story/Signals.swift`, `Currents.swift`, `Canon.swift`, `Plants.swift`, `Novelty.swift`, `StoryText.swift`, `StoryGate.swift`, `StoryLocal.swift`, `Spotlight.swift`, `Cadence.swift`, `CatchUp.swift`, `Director.swift`, `StoryPlugin.swift`; `JebSim/Config/Limits.swift`; `JebSim/Data/StyleBible.swift`; and in the app `desktop/src/World/StoryStore.swift`, `StoryAsk.swift`, `StoryReply.swift`, `StorySignals.swift`.
+Planned file map additions (all **new, PR 3**): `JebSim/Story/Signals.swift`, `Currents.swift`, `Canon.swift`, `Plants.swift`, `Novelty.swift`, `StoryText.swift`, `StoryGate.swift`, `StoryLocal.swift`, `Spotlight.swift`, `Cadence.swift`, `CatchUp.swift`, `Director.swift`, `StoryPlugin.swift`, `EasterEggs.swift`; `JebSim/Config/Limits.swift`; `JebSim/Data/StyleBible.swift`; and in the app `desktop/src/World/StoryStore.swift`, `StoryAsk.swift`, `StoryReply.swift`, `StorySignals.swift`.
 
 ## 14. Outlook
 

@@ -148,6 +148,9 @@ public final class StorySystem {
     private var lastTrip: Trip?
     private var stay: (cast: StageCast, short: String, until: Date, key: String)?   // the cast of a camp or home beat, while he stays
     private var stayLookAt = Date.distantPast
+    /// The world's seed for the easter egg draw; nil draws none. Taken up at the next look.
+    var eggSeed: UInt64?
+    private var visit: EggVisit?                   // the easter egg visit on today's date, whatever the time
     private var tripCount = 0
     private var tripStarts: [Date] = []            // when each outbound trip started (the hourly limit)
     private var callSeq = 0
@@ -257,6 +260,7 @@ public final class StorySystem {
         if let t = lastTrip, now < t.end.addingTimeInterval(config.arriveSeconds) { v.phase = .arrive; v.line = t.arrive; v.trip = nil }
         if let t = lastTrip, let c = t.arriveCast, now < t.end.addingTimeInterval(t.castSeconds) { v.cast = c }
         else if let s = stay, now < s.until, s.key == stayKey { v.cast = s.cast; v.line = s.short }
+        else if v.phase == .stay, let e = visit, now >= e.start, now < e.end { v.cast = e.cast; v.line = e.line }
         return v
     }
 
@@ -276,6 +280,7 @@ public final class StorySystem {
         errandCall(now)
         if trip == nil, let (to, reason, call) = decide(now) { begin(to, reason, call, now) }
         if trip == nil { refreshStay(now) } else { stay = nil }
+        visit = eggSeed.flatMap { EasterEggs.visit(on: now, seed: $0, calendar: clock.calendar) }
         let keep = Set(shown.keys).union([place, trip?.from, trip?.to].compactMap { p -> String? in if case .camp(let t)? = p { return t } else { return nil } })
         for t in Array(last.keys) where !keep.contains(t) { last[t] = nil }
     }
@@ -476,6 +481,7 @@ public final class StorySystem {
             c += [t.leaveEnd, t.lineFrom, t.lineTo, t.end]
         } else {
             if let t = lastTrip { c.append(t.end.addingTimeInterval(config.arriveSeconds)) }
+            if let e = visit { c += [e.start, e.end] }
             switch place {
             case .home:
                 for k in calls { c += [expiry(k), arrivedAt.addingTimeInterval(spell(k.kind.priority))] }

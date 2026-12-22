@@ -60,6 +60,7 @@ public final class Sim {
         if let saved = canonStore.loadCurrents() { currents.restore(saved) }
         self.registry = registry
         story = StorySystem(clock: clock, config: config, stateStore: stateStore, textFit: textFit)
+        story.eggSeed = currentsSeed
         story.onChange = { [weak self] in self?.emit(.storyChanged) }
         let source = LocalBeatSource { [weak self] cue, at in self?.takeBeat(cue: cue, at: at) }
         beatSource = source
@@ -114,6 +115,7 @@ public final class Sim {
     public func attachCanon(_ store: CanonStore, seed: UInt64) {
         canonStore = store
         currentsSeed = seed
+        story.eggSeed = seed
         currents = Currents(seed: seed)
         if let saved = store.loadCurrents() { currents.restore(saved) }
     }
@@ -193,6 +195,9 @@ public final class Sim {
 
     /// The canon for the dev inspector; plants only with `spoilers` on.
     public func inspect(spoilers: Bool) -> CanonInspection { canon.inspect(spoilers: spoilers) }
+
+    /// The easter egg visit in progress or the next one (a spoiler: only the dev inspector asks). Nil when none falls within a year.
+    public func nextVisit() -> EggVisit? { EasterEggs.next(after: clock.now, seed: currentsSeed, calendar: clock.calendar) }
 
     /// Decide again now (the scenes ran while the story stood still, or a deadline is due); `storyChanged` fires if what it shows changed.
     public func tick() { story.tick() }

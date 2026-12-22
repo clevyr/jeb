@@ -244,7 +244,7 @@ final class StoryDirector {
                               outageDays: state.days, outageFlag: state.flag, dbBytes: size(home + "/world.db"), walBytes: size(home + "/world.db-wal"),
                               todaySlots: Cadence.slots(on: now, calendar: calendar, hours: hours, first: first, last: last),
                               nextSlot: TimeSkip.target(.nextSlot, now: now, calendar: calendar, hours: hours, first: first, last: last),
-                              sprites: sprites)
+                              sprites: sprites, visit: spoilers ? sim.nextVisit() : nil)
     }
     /// The inspector's hide switch.
     func setSpriteHidden(entity: String, _ hidden: Bool) { sim.setSpriteHidden(entity: entity, hidden) }
