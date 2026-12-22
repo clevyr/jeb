@@ -111,7 +111,7 @@ The sim emits progress, phase and meaning (who is on stage, what they are doing,
 A Stage renders snapshots. Several can run at once.
 
 - **RoadStage** is today's Core Animation scene above the Dock, and the permanent fallback. In PR 2 it is the existing `FarmScene` code, fed from the snapshot.
-- **ValleyStage** is a later pixel 2D Stage (PR 6, World Studio). It must be able to replace RoadStage without touching JebSim.
+- **WorldStage** is a later pixel 2D Stage (PR 6, World Studio). It must be able to replace RoadStage without touching JebSim.
 
 A Stage owns its frame clock (its `stage:<id>` lane), its frame-rate strategy and its text-fit policy. It never decides story outcomes.
 
@@ -298,4 +298,4 @@ Planned file map additions (all **new, PR 3**): `JebSim/Story/Signals.swift`, `C
 ## 14. Outlook
 
 - **PR 3, story engine.** Described in section 13. Adds signals, currents, canon, the admission gate (StoryGate), the local and Haiku directors, cadence, the privacy boundary for the ask, catch-up chapters and dev tools (record, replay, inspector). All of it lands inside JebSim as new systems and data, plus migration 5 in `world.db`. See `docs/design/story-engine.md` section 7.
-- **PR 6, World Studio.** A new ValleyStage with regions as runtime data, a style bible version 2 with a checker, per-region motion budgets and seeded render goldens. It has its own design document first. RoadStage stays as the fallback.
+- **PR 6, World Studio.** A new WorldStage with places as run-time data, a style bible version 3 with a checker, per-place motion budgets and seeded render goldens. See `docs/design/world-studio.md`. RoadStage stays as the fallback.

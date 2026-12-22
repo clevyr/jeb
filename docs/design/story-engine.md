@@ -1,6 +1,6 @@
 # Story engine and simulation split: design (draft)
 
-Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.10b and 3.14 are built; the rest is a proposal until it lands. The World Studio design document (PR 6) comes next, ahead of 3.11.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.10b and 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.11 is next.
 
 Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
@@ -56,7 +56,7 @@ One injected time source and deadline scheduler replaces Story's timer, the scen
 ### 2.5 Stages
 
 - A Stage renders snapshots. The sim emits progress, phase and meaning; the Stage owns pixels, frame strategy and text-fit policy. The sim asks the active Stage's `TextFit` whether a line fits and never measures pixels itself.
-- `RoadStage` is today's Core Animation scene and the permanent fallback. A later `ValleyStage` is a new pixel 2D Stage (PR 6). Several Stages can run at once.
+- `RoadStage` is today's Core Animation scene and the permanent fallback. A later `WorldStage` is a new pixel 2D Stage (PR 6, `docs/design/world-studio.md`). Several Stages can run at once.
 - Broadcast, stats and Probe read the same snapshot. Gate print lines stay byte-identical.
 
 ### 2.6 Player event stream
@@ -75,7 +75,7 @@ Canon is everything the director keeps: entities, beats, log, thread, interpreta
 
 - **Interpretation:** what a director decided a current meant (a gist of 48 characters or fewer). Kept 14 days. The ask lists them as "do not repeat"; the local director applies a novelty penalty; a current may be reinterpreted, which adds a new gist and keeps the old one until it expires.
 - **Plant:** a hidden, delayed (one to three days), indirect consequence: a changed entity, weather or mood. A plant sprouts into beats. It is visible only in the dev inspector with spoilers on.
-- **Anchor:** an entity that stays. It earns this by being present on two or more days. An anchor unseen for 3 days goes dormant and returns to here when it is seen again. Non-anchors fade after three days through a two-step departure (leaving, then gone).
+- **Anchor:** an entity that stays. It earns this by being present on two or more days. An anchor unseen for 3 days goes dormant and returns to here when it is seen again. Non-anchors fade after three days through a two-step departure (leaving, then gone). From PR 6, finished structures and places are exempt and stay (`docs/design/world-studio.md` section 6.3).
 
 ### 2.9 Three limit layers
 
@@ -161,9 +161,9 @@ Terms marked (planned) arrive with the story engine. The long-form glossary live
 | SimClock / Lane | The injected time source and its lanes: `sim` (never paused) and `stage:<id>` (pausable). |
 | System | One JebSim rule set; economy rules are registered systems. |
 | Snapshot / SimEvent | An immutable view that Stages pull, and a change notice. |
-| Stage | A renderer of snapshots. RoadStage is today's scene and the fallback; ValleyStage is PR 6. |
+| Stage | A renderer of snapshots. RoadStage is today's scene and the fallback; WorldStage is PR 6. |
 | TextFit | The Stage's policy for whether a line fits. |
-| Region (PR 6) | A runtime-data space built from code building blocks; no fixed zones. |
+| Place, block, path (PR 6) | A place is a run-time space made of blocks and linked to others by paths; no fixed zones. Earlier called a region. See `docs/design/world-studio.md` section 4. |
 | Style bible | Data, enforced by code, changed only by the builder: on-stage density, palette, kit vocabulary and part table, picture-safety limits. It constrains style, never which things may exist. |
 | Builder | The daily sandboxed Claude described in `creative/brief.md`; one daily build is a builder chapter. |
 | Catch-up chapter (planned) | The past-only beats the local director produces headless after a gap. Not the same as a builder chapter. |
@@ -261,7 +261,7 @@ Settled decisions, each with its reason.
 | 3 | `feat/connectors-wiring` | Migration 5, currents, canon, gate, local and Haiku directors, cadence, privacy, catch-up, dev tools, the story kit and drawn sprites. Same branch as PRs 1 and 2 (owner ruling). |
 | 4 | Slack write-path removal | Retire the unused Slack write topics. |
 | 5 | Onboarding | First-run flow and settings. |
-| 6 | World Studio | The scenery overhaul. Design document first (written next, during PR 3), then the new Stage, after 3.17. |
+| 6 | World Studio | The scenery overhaul. Designed in `docs/design/world-studio.md`; the new Stage is built after 3.17. |
 | 7 | Later | Avatars, drops merge, cost optimization, native engine, larger generated art, world export. |
 
 ## 6. PR 2: the sim-split (no behaviour change)
@@ -528,12 +528,12 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 **PR 5: Onboarding.** A first-run flow, then the same choices in settings: sound on or off (the banner sound stays off until then), real-material sprites opt-in (off by default), working hours (replacing PR 3's defaults-only key), the uninstall world choice explained, and a user-facing control to hide a drawn story sprite (3.17). No story logic.
 
-**PR 6: World Studio (design document first).** The scenery overhaul. The design document is the next piece of work, ahead of chunk 3.11; it settles the canvas size (section 10). The Stage is built after chunk 3.17, because it paints the drawn sprites too.
+**PR 6: World Studio.** The scenery overhaul, designed in `docs/design/world-studio.md`. Where the list below and that document differ, that document holds. The Stage is built after chunk 3.17, because it paints the drawn sprites too.
 
-- ValleyStage, a new pixel 2D Stage, with RoadStage kept as fallback.
+- WorldStage, a new pixel 2D Stage, with RoadStage kept as fallback.
 - Regions as runtime data built from code blocks, with no fixed zones; depth layers plus place cuts; seeded kits; a calm camera.
 - Canvas: every screen, one presence control; a bigger stage without fixed size presets.
-- The 3.10 kit grows into the full prop grammar for every entity except Jeb and Blue, with old sprites as authored parts; ValleyStage paints kits and 3.17 sprites through the same data.
+- The 3.10 kit grows into the full prop grammar for every entity except Jeb and Blue, with old sprites as authored parts; WorldStage paints kits and 3.17 sprites through the same data.
 - A place graph: places linked by paths the director can extend (owner Q3); camera per screen (owner Q66).
 - Style bible version 3 and a checker over the part table and drawn sprites: no text in parts, shape and palette caps, a symbol deny-list (extending the 3.17 glyph check).
 - Per-region motion budgets and set-piece bursts.
@@ -560,7 +560,6 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 
 ## 10. Open
 
-- **Stage size.** How large the ValleyStage canvas should be, and what "room to grow" means for it, stays open until the World Studio design document (PR 6).
 - **Easter-egg visitor name (3.16).** Whether the random wrestling-legend visitor uses the real person's name or likeness, or only a catchphrase-style nod with no name or image. The repo is public, so the nod is the default until the owner decides.
 - **Picture safety beyond 3.17.** The 3.17 rules (palette, size, opacity, glyph check, hide control) are the PR 3 bar. Whether drawn sprites also need a model-side review pass, or a user report path, is decided after real sprites have been seen.
 - **Economy authority.** The economy stays computed by the mod for now. Moving authority from the mod to the app is a separate, later decision and pull request, to be made once JebSim's system registry has proven itself.

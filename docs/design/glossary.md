@@ -50,13 +50,23 @@ Status: written in chunk 2.0 of the simulation split. Terms marked **(planned)**
 
 **RoadStage.** Today's Core Animation scene above the Dock. The first Stage and the permanent fallback.
 
-**ValleyStage (planned, PR 6).** A new pixel 2D Stage from the World Studio.
+**WorldStage (planned, PR 6).** A new pixel 2D Stage from the World Studio. Earlier called ValleyStage. See [world-studio.md](world-studio.md).
 
 **TextFit.** A Stage's answer to "does this line fit?". The sim asks; it never measures pixels.
 
 **Act.** What a figure is doing, as an id. In PR 2 an act id equals today's sprite name, and RoadStage maps it 1:1.
 
-**Region (planned, PR 6).** A space built at run time from code building blocks; no fixed zones.
+**Place (planned, PR 6).** Somewhere Jeb can be, held as run-time data and made of blocks; no fixed zones. Earlier called a region.
+
+**Block (planned, PR 6).** A stretch of a place: its ground, its cover and what stands on it. A place grows by gaining blocks.
+
+**Bay (planned, PR 6).** The stage-neutral unit of width in a place. The sim counts bays, never pixels.
+
+**Path (planned, PR 6).** A link between two places. Places and paths form the place graph.
+
+**Setting (planned, PR 6).** A place's appearance record in canonical JSON. It describes shape, never identity, so any kind of place can be drawn.
+
+**Growth pressure (planned, PR 6).** The number that use and story events raise. At a threshold, the director is offered growth.
 
 **Style bible.** Data, enforced by code and changed only by the builder: density cap, palette and shape caps.
 
