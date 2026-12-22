@@ -1,6 +1,6 @@
 # Story engine and simulation split: design (draft)
 
-Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.14 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.17 is next.
+Status: PR 2 is built. PR 3 is in progress on `feat/connectors-wiring`: chunks 3.0 to 3.15 and 3.17 are built; the rest is a proposal until it lands. The World Studio design (PR 6) is settled in `docs/design/world-studio.md`; 3.16 is next.
 
 Date: 2026-12-08. Revised 2026-12-18 for the owner's draw-anything ruling (section 2.14).
 
@@ -361,7 +361,7 @@ Daily backups are deliberately not in this PR. They change `world.db` on-disk be
 
 ## 7. PR 3: story engine (on `feat/connectors-wiring`)
 
-Harnesses: JT extended; world-test (`desktop/tests/world-test.swift`, golden `world-golden.txt`); a new mod test `mod/tests/story.test.tsx` (not locked); a new contract fixture `mod/tests/fixtures/story-contract.ts` holding canonical ask bytes, reply bytes and the banned-word list, read by JT, world-test and story.test.tsx (the same pattern as `mod/tests/fixtures/world-view-contract.ts`); a new golden `desktop/tests/story-golden.txt`; a new golden scenario directory `desktop/tests/golden/runtime/story-beats/`.
+Harnesses: JT extended; world-test (`desktop/tests/world-test.swift`, golden `world-golden.txt`); a new mod test `mod/tests/story.test.tsx` (pinned and locked since 3.15); a new contract fixture `mod/tests/fixtures/story-contract.ts` holding canonical ask bytes, reply bytes and the banned-word list, read by JT, world-test and story.test.tsx (the same pattern as `mod/tests/fixtures/world-view-contract.ts`); a new golden `desktop/tests/story-golden.txt`; a new golden scenario directory `desktop/tests/golden/runtime/story-beats/`.
 
 Chunk order: 3.0, 3.1, 3.2, then 3.3 and 3.5 in parallel, 3.4, 3.6, 3.7, then 3.8 and 3.9 in parallel, 3.10a, 3.10b, then 3.14 (the dev inspector and time skip, moved up so the manual test stop after 3.10b does not wait through real working hours; owner ruling 2026-12-15), then the World Studio design document (section 8, PR 6; moved up by owner ruling 2026-12-21, document only), then 3.11 to 3.13, 3.17, 3.15, then 3.16 last. 3.10a and 3.17 change `story.ts`, so both land before 3.15 pins it.
 
@@ -548,7 +548,7 @@ The gate applies to every origin. Tests (JT; observe `GateResult(admitted:[id], 
 - Files: `mod/hooks/story.ts` and the contract (the sprite field and vectors); `World/StoryReply.swift`, `World/WorldSchema.swift` (migration 8), `World/StoryStore.swift`; `JebSim/Story/SpriteCheck.swift` (new; the picture-safety rules); `Art.swift` (a story sprite through the `useArt` path); `StoryInspector.swift` (show and hide).
 - Tests: SP1 (contract vectors: valid sprites kept, each safety rule rejects its vector, on both sides); SP2 (a rejected sprite keeps the newcomer with its kit); SP3 (W-M8: migration 8 table, backup first, write-once); SP4 (a hidden sprite draws the kit: bench step line); SP5 (no ask holds sprite rows); SP6 (the reply token cap); render golden for a fixture with a sprite.
 
-**3.15 Creative pins and locks.** Files: `creative/src/Config.swift` (pin `hooks/story.ts`, the contract fixture and `story.test.tsx`; lock `story.test.tsx`); `creative/brief.md` (the pinned list). Tests: `creative/tests/run.sh`, with a new hostile case where editing `story.ts` is rejected.
+**3.15 Creative pins and locks.** Built. Files: `creative/src/Config.swift` (pin `hooks/story.ts`, the contract fixture and `story.test.tsx`; lock `story.test.tsx`); `creative/brief.md` (the pinned list). Tests: `creative/tests/run.sh`, with new hostile cases where editing `story.ts` (N20), emptying a test of `story.test.tsx` (N21) or removing that file (N22) is rejected.
 
 ## 8. Later pull requests (scope only)
 

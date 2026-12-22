@@ -429,11 +429,11 @@ and the same pinned line. Only `art/src/build.py` leaves. Whether `hooks/pixel-a
 
 Locked tests (`runner:149`) are unchanged: `guard.test.tsx`, `perf.test.tsx`, `lore.test.tsx`, `drops.test.tsx`.
 
-**Planned additions in PR 3 (story engine). Not built.** Chunk 3.0 only records them; the edits happen in the chunks named. Source: `docs/design/story-engine.md` section 7.
+**Additions in PR 3 (story engine). Built.** Source: `docs/design/story-engine.md` section 7.
 
-- **New pinned files (chunk 3.15).** `hooks/story.ts` (the story prompt and parser), `tests/fixtures/story-contract.ts` (the canonical ask and reply bytes and the banned-word list; a skeleton exists from chunk 3.0) and `tests/story.test.tsx` join `PINNED_FILES` in `creative/src/Config.swift`. `tests/story.test.tsx` also joins the locked tests, so the builder cannot edit the test that checks the privacy boundary. Without this a builder could change what the story prompt sends to Haiku.
+- **New pinned files (chunk 3.15).** `hooks/story.ts` (the story prompt and parser), `tests/fixtures/story-contract.ts` (the canonical ask and reply bytes and the banned-word list; from chunk 3.0) and `tests/story.test.tsx` are in `pinnedFiles` in `creative/src/Config.swift`. `tests/story.test.tsx` is also in `lockedTests`, so the builder cannot edit the test that checks the privacy boundary. Without this a builder could change what the story prompt sends to Haiku.
 - **`hooks/signals.ts` (already pinned).** It gains `askModel`, the one generic model call (any model and effort; Haiku is the default), and `askHaiku` and `askHaikuArea` become thin wrappers over it. This is a maintainer edit, not a builder edit, made at the start of PR 3 (risk R5). The locked `tests/drops.test.tsx` (the signals exports) and `tests/guard.test.tsx` (the guard export list) were updated in the same change. Chunk 3.8 sends the story ask through `askModel`. A user setting for model and effort is a later step.
-- **Brief and tests.** `creative/brief.md` lists the new pinned files (chunk 3.15). `creative/tests/run.sh` gets a hostile case in which editing `story.ts` is rejected.
+- **Brief and tests.** `creative/brief.md` lists the new pinned files (chunk 3.15). `creative/tests/run.sh` has hostile cases in which editing `story.ts` (N20), or emptying or removing its test (N21, N22), is rejected.
 
 ### 4.3 Brief edits (`brief.md`)
 

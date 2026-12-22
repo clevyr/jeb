@@ -77,9 +77,11 @@ enum C {
         "tests/fixtures/slackdir-vector.ts", "hooks/slack-harvest.ts", "tests/fixtures/slack-harvest-samples.ts", "hooks/slack-fetch.ts",
         // The mod's one file read and one MCP call: a build cannot point them at another file or tool (see pinned-io.test.tsx).
         "hooks/app-file.ts", "hooks/slack-call.ts",
+        // The story prompt and parser, and the test that holds what the ask sends.
+        "hooks/story.ts", "tests/story.test.tsx",
     ]
     /// Tests that hold the guarantees; they stay word for word.
-    static let lockedTests = ["guard.test.tsx", "perf.test.tsx", "lore.test.tsx", "drops.test.tsx", "slack-read.test.tsx", "slack-dir.test.tsx", "slack-harvest.test.tsx", "slack-fetch.test.tsx", "pinned-io.test.tsx"]
+    static let lockedTests = ["guard.test.tsx", "perf.test.tsx", "lore.test.tsx", "drops.test.tsx", "slack-read.test.tsx", "slack-dir.test.tsx", "slack-harvest.test.tsx", "slack-fetch.test.tsx", "pinned-io.test.tsx", "story.test.tsx"]
     static let pinnedLines = [("hooks/drops.ts", #"\bMODEL_DAILY_CAP\s*[:=]"#), ("hooks/story.ts", #"\bSTORY_DAILY_CAP\s*[:=]"#)]
     /// The engine regenerates it, so the builder's copy is never used or synced.
     static let typesDir = [".claude-plugin", "types"]
