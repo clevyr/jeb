@@ -146,7 +146,7 @@ public final class StorySystem {
     private var tripCall: Call?                    // the call the trip in flight answers
     private var visitCall: Call?                   // the call this visit answers (none: a seeded place, a goodbye)
     private var lastTrip: Trip?
-    private var stay: (cast: StageCast, short: String, until: Date, key: String)?   // the cast of a camp or home beat, while he stays
+    private var stay: (cast: StageCast?, short: String, until: Date, key: String)?   // a camp or home beat's line and cast, while he stays
     private var stayLookAt = Date.distantPast
     /// The world's seed for the easter egg draw; nil draws none. Taken up at the next look.
     var eggSeed: UInt64?
@@ -287,16 +287,23 @@ public final class StorySystem {
 
     private var stayKey: String { if case .camp(let t) = place { return "camp:" + t } else { return "home" } }
 
-    /// While he stays at a camp or at home, a due beat cued there (camp or home) gives the view its cast for the beat's duration, at least
-    /// 90 seconds. Looked for at most every 30 seconds; nothing changes when no such beat is due.
+    /// While he stays at a camp or at home, a due beat cued there (camp or home) gives the view its line, and its cast when it has one, for
+    /// the beat's duration, at least 90 seconds. None is taken until the arrival is over, which would hide it. Looked for at most every
+    /// 30 seconds; nothing changes when no such beat is due.
     private func refreshStay(_ now: Date) {
         if let s = stay, s.key == stayKey, now < s.until { return }
         stay = nil
+        if let t = lastTrip, now < arrivalEnds(t).max()! { return }
         guard now >= stayLookAt else { return }
         stayLookAt = now.addingTimeInterval(30)
         let cue: Cue = { if case .camp = place { return .camp } else { return .home } }()
-        guard let b = beatSource?.takeBeat(cue: cue, at: now), let cast = b.cast else { return }
-        stay = (cast, b.short, now.addingTimeInterval(max(b.duration, 90)), stayKey)
+        guard let b = beatSource?.takeBeat(cue: cue, at: now) else { return }
+        stay = (b.cast, b.short, now.addingTimeInterval(max(b.duration, 90)), stayKey)
+    }
+
+    /// When a trip's arrival line comes down and, when it has one, its arrival cast goes.
+    private func arrivalEnds(_ t: Trip) -> [Date] {
+        [config.arriveSeconds, t.arriveCast == nil ? nil : t.castSeconds].compactMap { $0.map { t.end.addingTimeInterval($0) } }
     }
 
     private func visiting(_ t: String) -> Bool {
@@ -480,7 +487,8 @@ public final class StorySystem {
         if let t = trip {
             c += [t.leaveEnd, t.lineFrom, t.lineTo, t.end]
         } else {
-            if let t = lastTrip { c.append(t.end.addingTimeInterval(config.arriveSeconds)) }
+            if let t = lastTrip { c += arrivalEnds(t) }
+            if let s = stay { c.append(s.until) }
             if let e = visit { c += [e.start, e.end] }
             switch place {
             case .home:

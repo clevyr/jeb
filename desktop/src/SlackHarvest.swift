@@ -108,6 +108,8 @@ final class SlackStoreNames: SlackNameSource {
     }
 
     func turnOff() {
+        // By hand: whatever signal is there goes, whoever wrote it.
+        updateAppFlagsRaw(home: home, create: false) { AppFlags.clearSlackLoad(&$0) }
         stop()
         setSlackNamesFlag(home: home, false)
     }
@@ -120,9 +122,14 @@ final class SlackStoreNames: SlackNameSource {
         publish()
     }
 
-    /// `slackLoad` goes first, then the private key, so a record left in the store can no longer be opened.
+    /// `slackLoad` goes first, then the private key, so a record left in the store can no longer be opened. Only this run's signal goes:
+    /// on a hand-over the new instance has published its own before this one stops.
     func stop() {
-        updateAppFlagsRaw(home: home, create: false) { AppFlags.clearSlackLoad(&$0) }
+        let mine = kid
+        updateAppFlagsRaw(home: home, create: false) { raw in
+            guard (raw["slackLoad"] as? [String: Any])?["kid"] as? String == mine else { return false }
+            return AppFlags.clearSlackLoad(&raw)
+        }
         key = nil
         kid = ""
         until = 0

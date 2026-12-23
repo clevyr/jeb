@@ -53,6 +53,28 @@ func runGateTests(_ check: (String, Bool) -> Void) {
         check("G-T2 the contract fixture is readable (JEBSIM_REPO)", false)
     }
 
+    // G-T3: the Swift future and time words equal the contract fixture's lists. G-T4: StoryText agrees with each web address vector.
+    if let repo = ProcessInfo.processInfo.environment["JEBSIM_REPO"],
+       let ts = try? String(contentsOfFile: repo + "/mod/tests/fixtures/story-contract.ts", encoding: .utf8) {
+        // the lines between the array's opening line and its closing "]"
+        func body(_ name: String) -> [Substring] {
+            let lines = ts.split(separator: "\n", omittingEmptySubsequences: false)
+            guard let start = lines.firstIndex(where: { $0.hasPrefix("export const \(name)") }) else { return [] }
+            return Array(lines[(start + 1)...].prefix { $0 != "]" })
+        }
+        // the single-quoted literals: every other piece between the quotes
+        func quoted(_ s: Substring) -> [String] { s.split(separator: "'", omittingEmptySubsequences: false).enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) } }
+        check("G-T3 the Swift future words equal STORY_FUTURE_WORDS in the contract fixture, in order", body("STORY_FUTURE_WORDS").flatMap(quoted) == StoryText.futureWords)
+        check("G-T3 the Swift time words equal STORY_TIME_WORDS in the contract fixture, in order", body("STORY_TIME_WORDS").flatMap(quoted) == StoryText.timeWords)
+        let vectors = body("STORY_URL_VECTORS").compactMap { line in quoted(line).first.map { (text: $0, isURL: line.hasSuffix(", true],")) } }
+        check("G-T4 the web address vectors are read", vectors.contains { $0.isURL } && vectors.contains { !$0.isURL })
+        for v in vectors {
+            check("G-T4 web address \(v.isURL ? "yes" : "no"): \(v.text)", StoryText.check(v.text, max: 140) == (v.isURL ? .url : nil))
+        }
+    } else {
+        check("G-T3 the contract fixture is readable (JEBSIM_REPO)", false)
+    }
+
     // The gate's seams
     let t0 = Date(timeIntervalSince1970: 1_780_000_000)
     let fit = Fit30()

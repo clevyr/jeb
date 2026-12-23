@@ -33,6 +33,7 @@ public struct CanonEntity: Equatable {
     public var daysSeen: Int
     public let madeAt: Date
     public var seenAt: Date               // the last time it was seen (a sweep never moves it)
+    /// When it went, once gone. While leaving, when it started to leave.
     public var goneAt: Date?
     public init(id: String, role: EntityRole, name: String, kind: String, trait: String, look: String, origin: EntityOrigin = .director, plugin: String = "core",
                 state: EntityState = .new, anchor: Bool = false, daysSeen: Int = 0, madeAt: Date, seenAt: Date, goneAt: Date? = nil) {
@@ -201,6 +202,8 @@ public final class Canon {
     public static let leaveAfterDays = 3
     /// A leaving entity unseen this many more days is gone.
     public static let goneAfterLeavingDays = 1
+    /// A leaver nobody has said farewell to is given up on after leaving this many days.
+    public static let maxLeavingDays = 14
     /// How long a gist is kept.
     public static let interpretationLife: TimeInterval = 14 * 86_400
     public static let maxGist = 48
@@ -238,6 +241,7 @@ public final class Canon {
         off.insert(plugin)
         for var e in store.loadEntities() where e.plugin == plugin && (e.state == .new || e.state == .here || e.state == .leaving) {
             e.state = .dormant
+            e.goneAt = nil
             store.saveEntity(e)
         }
     }
@@ -303,6 +307,7 @@ public final class Canon {
         if firstSight || !calendar.isDate(now, inSameDayAs: e.seenAt) { e.daysSeen += 1 }
         if e.daysSeen >= Self.anchorDays { e.anchor = true }
         e.state = .here
+        e.goneAt = nil
         e.seenAt = max(e.seenAt, now)
         return store.saveEntity(e) ? e : nil
     }
@@ -314,12 +319,25 @@ public final class Canon {
     public func depart(_ id: String, now: Date) -> CanonEntity? {
         guard var e = entity(id), !isOff(e), e.state == .new || e.state == .here || e.state == .dormant else { return nil }
         e.state = .leaving
+        e.goneAt = now
         return store.saveEntity(e) ? e : nil
     }
 
     // MARK: Sweep
 
-    /// The daily upkeep at `now`: entities step along their lifecycle (one step each), hidden plants sprout when their time has come
+    /// Whether a farewell has been planned for a leaver since it started leaving, shown or not. Beats are filed by day, and a catch-up
+    /// files them on the day it shows them, after the day it plans at: those days are read too.
+    public func farewelled(_ e: CanonEntity, now: Date) -> Bool {
+        guard e.state == .leaving, let since = e.goneAt else { return false }
+        let ahead = Int(Limits.catchUpSummaryOver / 86_400)
+        return (-ahead...Self.maxLeavingDays).contains { k in
+            beats(day: dateKey(of: calendar.date(byAdding: .day, value: -k, to: now) ?? now, calendar: calendar))
+                .contains { $0.kind == .farewell && $0.who.contains(e.id) && $0.at >= since }
+        }
+    }
+
+    /// The daily upkeep at `now`: entities step along their lifecycle (one step each; a leaver goes only once its farewell is planned, or
+    /// after `maxLeavingDays`), hidden plants sprout when their time has come
     /// (late ones too) or drop when their target is gone. Returns what changed.
     @discardableResult
     public func sweep(now: Date) -> CanonSweep {
@@ -328,15 +346,20 @@ public final class Canon {
         let all = store.loadEntities()
         for var e in all where e.state != .gone {
             let unseen = now.timeIntervalSince(e.seenAt)
-            let before = e.state
+            let before = e.state, since = e.goneAt
             switch e.state {
             case .new, .here:
-                if unseen >= Double(Self.leaveAfterDays) * day { e.state = e.anchor ? .dormant : .leaving }
+                if unseen >= Double(Self.leaveAfterDays) * day {
+                    e.state = e.anchor ? .dormant : .leaving
+                    if e.state == .leaving { e.goneAt = now }
+                }
             case .leaving:
-                if unseen >= Double(Self.leaveAfterDays + Self.goneAfterLeavingDays) * day { e.state = .gone; e.goneAt = now }
+                if e.goneAt == nil { e.goneAt = now }   // a leaver kept from before the start was noted counts from here
+                let waited = now.timeIntervalSince(e.goneAt ?? now) >= Double(Self.maxLeavingDays) * day
+                if waited || (unseen >= Double(Self.leaveAfterDays + Self.goneAfterLeavingDays) * day && farewelled(e, now: now)) { e.state = .gone; e.goneAt = now }
             case .dormant, .gone: break
             }
-            if e.state != before, store.saveEntity(e) { out.entities.append(e.id) }
+            if e.state != before || e.goneAt != since, store.saveEntity(e), e.state != before { out.entities.append(e.id) }
         }
         let goneIDs = Set(store.loadEntities().filter { $0.state == .gone }.map(\.id))
         for var p in store.loadPlants() where p.state == .hidden {

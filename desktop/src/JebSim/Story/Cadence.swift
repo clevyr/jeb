@@ -8,7 +8,7 @@
 // return, people together, a project shift) waits for 10 quiet minutes after the last trigger; at most 2 sent a day (an event taken
 // locally costs neither the cap nor a try). Every ask counts
 // against ASKS_PER_DAY, retries included, and a slot ask wins over an event ask for the budget. A written ask with no reply after
-// 15 minutes goes to the local director.
+// 15 minutes goes to the local director. There is one ask file, so while a written ask is inside those 15 minutes no other is made.
 //
 // Foundation only.
 
@@ -89,9 +89,12 @@ public enum Cadence {
         for a in waiting where a.at.addingTimeInterval(Limits.replyDeadline) <= i.now { return .local(a.slot) }
         let deadlines = waiting.map { $0.at.addingTimeInterval(Limits.replyDeadline) }
 
+        // A new ask would overwrite one still waiting for its reply: wait for that one's deadline first.
+        func ask(_ slot: String) -> CadenceDecision { deadlines.first.map { .wait($0) } ?? .ask(slot) }
+
         // A slot that is due: asked when it can be, local otherwise. Slot asks win over event asks.
         if let due = toCome.first(where: { $0.at <= i.now }) {
-            return canAsk && used < Limits.asksPerDay ? .ask(due.slot) : .local(due.slot)
+            return canAsk && used < Limits.asksPerDay ? ask(due.slot) : .local(due.slot)
         }
 
         // An event: local at once when no ask is possible; otherwise after the quiet time, within the caps.
@@ -101,7 +104,7 @@ public enum Cadence {
             let settled = last.addingTimeInterval(Limits.eventDebounce)
             if i.now < settled { return .wait(min(settled, wake.min() ?? settled)) }
             let events = i.asks.filter { $0.slot == "event" && $0.tries > 0 }.count   // event asks sent; a local event row (tries 0) is not one
-            return events < Limits.eventAsksMax && used + toCome.count < Limits.asksPerDay ? .ask("event") : .local("event")
+            return events < Limits.eventAsksMax && used + toCome.count < Limits.asksPerDay ? ask("event") : .local("event")
         }
         wake = wake.filter { $0 > i.now }
         return wake.min().map { .wait($0) } ?? .none

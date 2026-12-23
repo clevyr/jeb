@@ -28,6 +28,9 @@ final class SlackWhitelistController {
     private let live: () -> Set<String>
     private var names = SlackNames()
     private var scope = SlackScope(isOn: false, channels: [], people: [])
+    /// `scope` holds the owner's picks: read from scope.json, or written there by an edit. Until then it is only the empty default, and
+    /// no name is saved from it.
+    private var picksRead = false
     private var tab: SlackTab = .channels
     private var filter = ""
     private var peopleQuery = ""
@@ -72,6 +75,7 @@ final class SlackWhitelistController {
     /// Launch with the setting already on: loading starts and asks for the list (the clean-up of an earlier run's signal already ran).
     func start() {
         guard AppFlagsFile.load().slackNames == true, !isOn else { return }
+        if !picksRead { readPicks() }   // before the first load: a finished list saves names against them
         let now = Date()
         source.start(now: now)
         knownLive = live()
@@ -99,6 +103,7 @@ final class SlackWhitelistController {
     private func setLoading(_ on: Bool) {
         if on {
             guard !isOn else { return }
+            if !picksRead { readPicks() }
             source.turnOn(now: Date())
             knownLive = live()
             log("slack names: loading on")
@@ -160,16 +165,14 @@ final class SlackWhitelistController {
 
     private func openWindow() {
         if let window { window.show(); return }
-        let read = readScope(home: home)
-        scope = read ?? SlackScope(isOn: false, channels: [], people: [])
+        readPicks()
         let onDisk = FileManager.default.contents(atPath: scopePath(home: home))
         if scopeBytes == nil { scopeBytes = onDisk }
         else if onDisk != scopeBytes && !scopeChangedOutside {
             scopeChangedOutside = true
             log("slack whitelist: scope.json changed outside Jeb; saved names are not rewritten until an edit")
         }
-        // An unreadable scope.json is not "nothing picked": it must never mark every saved name as left.
-        if read != nil { saveNames() } else { refreshSaved() }
+        saveNames()
         tab = .channels
         filter = ""
         peopleQuery = ""
@@ -326,11 +329,18 @@ final class SlackWhitelistController {
 
     // MARK: Saved names
 
+    /// Takes the picks from scope.json. A missing or unreadable file leaves them empty and not read.
+    private func readPicks() {
+        let read = readScope(home: home)
+        scope = read ?? SlackScope(isOn: false, channels: [], people: [])
+        picksRead = read != nil
+    }
+
     /// Saves the names of the picked IDs that are held now (World marks the unpicked rows as left), then reads back what is saved.
+    /// With the picks not read, or changed outside Jeb, it only reads back.
     private func saveNames() {
         guard let w = world() else { return }
-        if scopeChangedOutside { refreshSaved(); return }
-        let plan = SlackPickerModel.namesToSave(scope: scope, names: names)
+        guard !scopeChangedOutside, let plan = SlackPickerModel.namesToSave(scope: picksRead ? scope : nil, names: names) else { refreshSaved(); return }
         w.syncSlackNames(picks: plan.picks, names: plan.names, now: Date())
         saved = w.slackNames()
         known = w.slackNames(includeLeft: true)
@@ -381,6 +391,7 @@ final class SlackWhitelistController {
                 return false
             }
             scope = next
+            picksRead = true
             scopeBytes = data
             scopeChangedOutside = false
             saveNames()

@@ -9,9 +9,9 @@
   "slack-harvest.test.tsx": 11,
   "slack-fetch.test.tsx": 59,
   "pinned-io.test.tsx": 4,
-  "story.test.tsx": 65
+  "story.test.tsx": 71
  },
- "test_count": 577,
- "hooks_bytes": 706011,
+ "test_count": 583,
+ "hooks_bytes": 708214,
  "tree_size": 2377297
 }

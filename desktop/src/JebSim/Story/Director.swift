@@ -140,6 +140,12 @@ public enum Director {
         }
     }
 
+    /// What a taken reply still owes its ask's slot. With no beat admitted the slot would stay empty, so the local director plans it;
+    /// no row is marked (the ask stays answered) and nothing is asked again.
+    public static func step(after result: ApplyResult, slot: String) -> [DirectorAction] {
+        result.admitted.isEmpty ? [.planLocal(slot: slot, markAskID: nil)] : []
+    }
+
     private static func fits(_ s: String, max: Int, slackHit: (String) -> Bool) -> Bool { StoryText.check(s, max: max) == nil && !slackHit(s) }
 
     /// Takes a reply in at `now`. Saves entities, departures, gists, plants and the beats the gate admits; returns what happened.

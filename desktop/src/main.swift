@@ -441,15 +441,19 @@ final class App {
 
     /// The store changed (or may have): what the scenes draw from it, re-read and applied.
     private func storeChanged(by how: String) {
-        // Paused because nothing can be seen (covered, asleep, locked, or by hand): the store
-        // is not even read; the scenes catch up the moment they run again.
-        if let reason = pauseReason, reason != "idle" { storePending = true; return }
+        // During a migration the store is not read at all. Paused because nothing can be seen (covered, asleep, locked, or by
+        // hand), it is read for the story and Slack, and the scene changes are held until the scenes run again (StoreDelivery.swift).
+        let access = storeAccess(pauseReason: pauseReason)
+        guard access != .skip else { storePending = true; return }
         storePending = false
         let t0 = Date()
-        let changed = source.refresh()
-        if changed.live { onActivity?(source.live) }
+        let read = source.refresh()
+        let delivery = storeHold.take(StoreChange(farm: read.farm, live: read.live, areas: read.areas), access: access)
+        if delivery.sessions { onActivity?(source.live) }
         if source.storyChanged, let ring = source.slices.story { onStory?(ring) }
-        guard changed.farm || changed.live || changed.areas else { return }
+        if delivery.sessions { slackController?.sessionsChanged() }   // a Claude Code session came or went: "Load Slack names" may ask for a load
+        let changed = delivery.scene
+        guard changed.any else { return }
         if changed.areas {
             #if JEB_DEV_BUILD
             DevRecord.shared?.areas(source.slices.areas)
@@ -457,7 +461,6 @@ final class App {
             sim.ingest(.areas(source.areas))
         }
         if changed.farm { sim.ingest(.farm(source.farm)) }
-        if changed.live { slackController?.sessionsChanged() }   // a Claude Code session came or went: "Load Slack names" may ask for a load
         #if JEB_DEV_BUILD
         DevRecord.shared?.live(source.slices.live, shift: source.liveShift)
         #endif
@@ -493,7 +496,8 @@ final class App {
     }
 
     private var catchUpPending = false
-    private var storePending = false
+    private var storePending = false        // a read was skipped
+    private var storeHold = StoreHold()     // scene changes read while paused, not applied yet
     private func catchUp() {
         catchUpPending = false
         for w in windows where w.stale { w.scene.apply(farm: source.farm, live: source.live); w.stale = false }
@@ -609,13 +613,17 @@ final class App {
         let covered = !noPause && !windows.contains(where: \.isShown) && broadcast?.isShown != true
         let forced = env["JEB_FORCE_PAUSE"] == "1" // measuring only: paused from the start
         let run = !manualPause && !forced && !asleep && !locked && !idle && !covered && !migrating
+        let before = pauseReason
         pauseReason = run ? nil : forced ? "forced" : migrating ? "upgrading data" : manualPause ? "by you" : asleep ? "asleep" : locked ? "locked" : idle ? "idle" : "covered"
+        // Also when the reason only becomes idle, with no resume. Later, not from here: the read calls updatePause.
+        if resumeRead(from: before, to: pauseReason, pending: storePending || storeHold.held.any) {
+            DispatchQueue.main.async { [weak self] in self?.storeChanged(by: "resume") }
+        }
         guard run != isRunning else { return }
         if run { sim.tick() } // it moved on while the scenes stood still: they resume from where it is now
         isRunning = run
         windows.forEach { $0.setRunning(run) }
         broadcast?.setRunning(run)
-        if run && storePending { DispatchQueue.main.async { [weak self] in self?.storeChanged(by: "resume") } }
         if run, let since = pausedSince { pausedSeconds += Date().timeIntervalSince(since); pausedSince = nil }
         if !run { pausedSince = Date() }
         log(run ? "resumed" : "paused (\(pauseReason ?? ""))")    }
@@ -906,6 +914,15 @@ func startConnectors(facts: RawFactSink? = nil) {
 
 /// The world store (World/World.swift) and the job queue. Both are touched from the main thread only, after the open.
 var world: World?
+/// The sim onto the world's canon store (World.attachCanon), logged in a dev build: at launch and after the menu's New world.
+@discardableResult
+func attachWorldCanon(_ world: World) -> Bool {
+    #if JEB_DEV_BUILD
+    return world.attachCanon(to: desktop.sim, wrap: { DevCanonLog(inner: $0, log: { log($0) }) })
+    #else
+    return world.attachCanon(to: desktop.sim)
+    #endif
+}
 var storyDirector: StoryDirector?
 /// The world from creation, before its open returns, so a shutdown can see a migration that is still running. Main thread.
 var pendingWorld: World?
@@ -953,12 +970,7 @@ func startWorld() {
             queue.start()
             log("world: job queue started\(host == nil ? " (no plugins; backup only)" : "")")
             // the story driver: asks, replies, the local director's slots, the hourly signals and the outage count
-            if let seed = opened.withStory({ $0.meta("world_seed") }).flatMap({ UInt64($0) }) {
-                #if JEB_DEV_BUILD
-                desktop.sim.attachCanon(DevCanonLog(inner: opened.canonStore, log: { log($0) }), seed: seed)
-                #else
-                desktop.sim.attachCanon(opened.canonStore, seed: seed)
-                #endif
+            if attachWorldCanon(opened) {
                 #if JEB_DEV_BUILD
                 DevTrace.shared = DevTrace(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 only, never the installed home
                 DevRecord.shared = DevRecord(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 and JEB_RECORD=1 only, never the installed home

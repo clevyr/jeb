@@ -6,12 +6,15 @@
 //                         and the malformed variants built from it; chunk 3.9 test R1 has the app accept it.
 //   STORY_BANNED          the banned-word list, copied from BANNED in mod/hooks/surprise.ts so that both sides share one list.
 //                         Test G-T2 (chunk 3.5) asserts the Swift StoryText list equals it; test CP5 (chunk 3.8) asserts the TypeScript list does.
+//   STORY_FUTURE_WORDS, STORY_TIME_WORDS  the words a beat (future) and a teaser (time) may not use: StoryText.futureWords and
+//                         StoryText.timeWords, and FUTURE_WORDS and TIME_WORDS in mod/hooks/story.ts. Tests G-T3 and SH8 hold both sides to them.
+//   STORY_URL_VECTORS     [text, whether it holds a web address]: the app's rule, which the mod keeps too (tests G-T4 and SH9).
 // Keep each contract string literal on one line: the Swift tests extract it the way world-test.swift extracts WORLD_VIEW_CONTRACT.
 //   STORY_REPLY_NEWCOMER, STORY_DECLINED_CONTRACT, STORY_RING_CONTRACT  chunk 3.8 and 3.9 shapes (newcomer refs, the decline, the ring).
 // Change a value only together with the writer, the reader and the spec. The ask id in the ask and reply samples must stay the same.
 export const STORY_CONTRACT_AT = 1_780_000_000
 export const STORY_ASK_CONTRACT =
-  '{"at":1780000000,"cast":[{"id":"e0123456789ab","kind":"peddler","name":"Orrin","role":"figure"}],"currents":[{"kind":"busy","strength":700},{"kind":"quiet","strength":200}],"day":"2026-12-15","do_not_repeat":["a stranger asked about the weather"],"id":"a0123456789ab","recent":["Orrin sold a jar of honey on the road"],"slot":"am","theme":"appalachian","thread":"the honey run","ttl":1800,"v":1}\n'
+  '{"at":1780000000,"cast":[{"id":"e0123456789ab","kind":"peddler","name":"Orrin","role":"figure"}],"currents":[{"kind":"busy","strength":700},{"kind":"quiet","strength":200}],"day":"2026-12-15","do_not_repeat":["a stranger asked about the weather"],"id":"a0123456789ab","recent":["Orrin sold a jar of honey on the road"],"slot":"am","theme":"appalachian","thread":"the honey run","ttl":720,"v":1}\n'
 export const STORY_REPLY_CONTRACT =
   '{"beats":[{"cue":"road","kind":"meet","line":"Orrin waves Jeb down to talk about the honey run.","short":"Honey run, Jeb?","who":["e0123456789ab"]}],"departs":[],"id":"a0123456789ab","interpretations":[{"current":"busy","gist":"a busy stretch, so honey for the road"}],"newcomers":[],"plants":[],"summary":"Orrin asks about the honey run.","thread":"the honey run","v":1,"wants":[]}'
 
@@ -42,6 +45,36 @@ export const STORY_BANNED = [
   'hillbilly', 'redneck', 'inbred', 'hick', 'yokel', 'nigger', 'faggot', 'retard', 'tranny', 'chink', 'spic',
   'sex', 'sexy', 'naked', 'nude', 'porn',
   'beer', 'wine', 'vodka', 'drunk', 'tipsy', 'wasted', 'hangover', 'booze', 'liquor', 'bourbon',
+]
+
+// Byte for byte and in order, StoryText.futureWords and StoryText.timeWords in the app and FUTURE_WORDS and TIME_WORDS in the mod.
+export const STORY_FUTURE_WORDS = [
+  'will', 'gonna', 'shall', 'going to', 'about to', 'tomorrow', 'tonight', 'soon', 'later', 'next', 'someday',
+]
+export const STORY_TIME_WORDS = [
+  'today', 'tonight', 'tomorrow', 'yesterday', 'soon', 'later', 'next', 'someday', 'morning', 'afternoon', 'evening', 'night',
+  'week', 'weekend', 'month', 'year', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+]
+
+// What counts as a web address: "://", "www.", or a letter, digit or hyphen, a period and two letters, any case. One vector a line,
+// single-quoted text with no quote or backslash in it (the Swift test reads each line as it stands).
+export const STORY_URL_VECTORS: [string, boolean][] = [
+  ['see https://example', true],
+  ['a ftp://old link', true],
+  ['go to WWW.jeb now', true],
+  ['the sign read foo.com', true],
+  ['my-shop.org sells jars', true],
+  ['he typed Hello.World', true],
+  ['past the creek.Then he rested', true],
+  ['the sign said 3.am', true],
+  ['the jar marked a.bc', true],
+  ['e.g. the jar', false],
+  ['He sold it. Then he left.', false],
+  ['well... maybe so', false],
+  ['v1.5 of the still', false],
+  ['a file.x on the porch', false],
+  ['the end .com of it', false],
+  ['the odd_.com mark', false],
 ]
 
 // The drawn-sprite contract for chunk 3.17 (docs/design/story-engine.md). Read by mod/tests/story.test.tsx (SP1) and by

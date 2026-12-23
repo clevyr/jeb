@@ -318,6 +318,23 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
               figure != nil && back.beats.contains { $0.kind == .return && $0.who == [figure!.id] } && c2.entity(figure!.id)?.state == .here)
     }
 
+    // L11: six leavers after five days away, a run that plans only two beats: each goes only once its farewell is planned
+    do {
+        let canon = Canon(store: InMemoryCanonStore(seed: 41), seed: 41, theme: .appalachian, calendar: cal)
+        let t0 = cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 11))!
+        let six = (0..<6).map { _ in canon.create(role: .figure, kind: "drover", trait: "walks the long road home", kit: nil, origin: .local, now: t0)!.id }
+        for id in six { canon.see(id, now: t0) }
+        var said: [String] = [], early: [String] = []
+        let back = t0.addingTimeInterval(5 * 86_400)
+        for run in 0..<5 {
+            let plan = StoryLocal.plan(slot: "catchup\(run)", now: back.addingTimeInterval(Double(run) * 3 * 3600), currents: Currents(seed: 1), canon: canon, fit: Fit30(), limit: 2)
+            said += plan.beats.filter { $0.kind == .farewell }.flatMap(\.who)
+            early += six.filter { canon.entity($0)?.state == .gone && !said.contains($0) }
+        }
+        check("L11 none of six leavers is gone without a farewell planned", early.isEmpty)
+        check("L11 each of the six gets one farewell and all are gone", said.sorted() == six.sorted() && six.allSatisfy { canon.entity($0)?.state == .gone })
+    }
+
     // L10: a sprouted plant about a place or a thing never gets a line written for a person
     do {
         let t0 = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 11))!
@@ -370,6 +387,58 @@ func runLocalTests(_ check: (String, Bool) -> Void) {
         let roadSame = b.debug == plain.debug && line(b) == line(plain) && line(b) != "-"
         clockB.advance(to: t1.addingTimeInterval(320)); clockP.advance(to: t1.addingTimeInterval(320))
         check("TS1 with no due beat the road and arrival filler lines appear, byte for byte as with no source", roadSame && b.debug == plain.debug && line(b) != "-" && empty.taken.isEmpty)
+    }
+
+    // TS8: the stay beat waits for the arrival to finish, shows its line with or without a cast, and the view changes on time
+    do {
+        let t1 = Date(timeIntervalSince1970: 1_780_000_000)
+        let cast = StageCast(beat: "b0000000000a1", people: [], things: [], crowd: [], place: nil)
+        func drive(_ stub: StubBeats, liveFor seconds: Double) -> (story: StorySystem, clock: ManualSimClock) {
+            let clock = ManualSimClock(now: t1, calendar: cal)
+            let story = StorySystem(clock: clock, config: SimConfig(), stateStore: InMemoryStoryStateStore(), textFit: Fit30())
+            story.beatSource = stub
+            story.ingest(live: ["aa11": LiveRecord(["v": 1, "at": clock.now.timeIntervalSince1970 * 1000, "frame": 0, "event": ["id": "storm", "dur": 60, "t": 10, "v": 1]])!])
+            clock.advance(to: t1.addingTimeInterval(seconds))
+            return (story, clock)
+        }
+        // At home from the start: no trip yet, so the home beat is taken on the first look.
+        let stub = StubBeats()
+        stub.beats[.home] = TakenBeat(id: "b0000000000h2", short: "A quiet spell.", kind: .moment, duration: 120)
+        let clock = ManualSimClock(now: t1, calendar: cal)
+        let story = StorySystem(clock: clock, config: SimConfig(), stateStore: InMemoryStoryStateStore(), textFit: Fit30())
+        story.beatSource = stub
+        var changes: [TimeInterval] = []
+        story.onChange = { changes.append(clock.now.timeIntervalSince(t1)) }
+        story.ingest(live: [:])
+        check("TS8 a stay beat with no cast shows its line", story.view(now: clock.now).line == "A quiet spell." && story.view(now: clock.now).cast == nil)
+        clock.advance(to: t1.addingTimeInterval(200))
+        check("TS8 and the view wakes the moment the stay ends", changes == [120] && story.view(now: clock.now).line == nil)
+
+        // A trip with an arrival cast: the camp beat is left alone until the cast has had its time.
+        let camp = StubBeats()
+        camp.beats[.arrive] = TakenBeat(id: "b0000000000a1", short: "Orrin tips a hat.", kind: .moment, duration: 100, cast: cast)
+        let (a, clockA) = drive(camp, liveFor: 300)
+        let end = a.view(now: clockA.now).trip!.end
+        camp.beats[.camp] = TakenBeat(id: "b0000000000c1", short: "Camp is quiet.", kind: .moment)
+        var arrivals: [Date] = []
+        a.onChange = { arrivals.append(clockA.now) }
+        clockA.advance(to: end.addingTimeInterval(99))
+        a.tick()
+        check("TS8 no stay beat is taken while the arrival cast is up", !camp.taken.contains("b0000000000c1") && a.view(now: clockA.now).cast == cast)
+        clockA.advance(to: end.addingTimeInterval(100))
+        check("TS8 the view wakes as the arrival cast ends, and the stay beat is taken then",
+              arrivals.contains(end.addingTimeInterval(100)) && camp.taken.contains("b0000000000c1") && a.view(now: clockA.now).line == "Camp is quiet.")
+
+        // With no arrival cast, the arrival line has its time first.
+        let plain = StubBeats()
+        let (b, clockB) = drive(plain, liveFor: 300)
+        let endB = b.view(now: clockB.now).trip!.end
+        plain.beats[.camp] = TakenBeat(id: "b0000000000c2", short: "Camp is quiet.", kind: .moment)
+        clockB.advance(to: endB.addingTimeInterval(1))
+        b.tick()
+        check("TS8 no stay beat is taken while the arrival line is up", plain.taken.isEmpty && b.view(now: clockB.now).phase == .arrive)
+        clockB.advance(to: endB.addingTimeInterval(SimConfig().arriveSeconds))
+        check("TS8 and it is taken as the arrival line ends", plain.taken == ["b0000000000c2"] && b.view(now: clockB.now).line == "Camp is quiet.")
     }
 
     // TS2-TS7 (3.10a): the real Sim resolves a due beat into the trip's cast (people, things, crowd, place), each with its kit

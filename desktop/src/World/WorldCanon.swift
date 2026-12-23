@@ -194,4 +194,13 @@ final class QueuedCanon: CanonStore {
 extension World {
     /// The canon store the sim uses (see `QueuedCanon`).
     var canonStore: CanonStore { QueuedCanon(world: self) }
+
+    /// Moves `sim` onto this world's canon store, on the world's seed: at launch, and again after New world, so the old currents are
+    /// gone from memory and are not saved back. `wrap` lets the dev build log the changes. False when the world has no seed.
+    @discardableResult
+    func attachCanon(to sim: Sim, wrap: (CanonStore) -> CanonStore = { $0 }) -> Bool {
+        guard let seed = withStory({ $0.meta("world_seed") }).flatMap({ UInt64($0) }) else { return false }
+        sim.attachCanon(wrap(canonStore), seed: seed)
+        return true
+    }
 }

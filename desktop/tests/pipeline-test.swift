@@ -408,6 +408,39 @@ func catchUpPhase(from t0: Date) -> Bool {
     fixed.driver.willSleep(now: at(31))
     check("CC6 a fixed clock makes no chapter and leaves last-seen alone", fixed.launched == (0, 0) && fixed.driver.didWake(now: at(40)) == 0 && fixed.lastSeen == at(13 + 20 * minute))
     fixed.finish()
+
+    // P4: a reply that was taken but put no beat on stage hands its slot to the local director, once
+    let empty = Rig(start: at(50), catchesUp: false)
+    empty.sim.ingest(.signal(Signal(kind: .busyStretch, source: .sessions, count: 3, at: at(50))))   // so the local director has something to say
+    let askID = "a00000000e001"
+    try? empty.world.withStory { try $0.insertAsk(id: askID, day: dateKey(of: at(50), calendar: calendar), slot: "pm", madeAt: at(50)) }
+    let ring = Data("""
+        {"ring":[{"beats":[{"cue":"road","kind":"meet","line":"Nobody in the cast waves.","short":"A wave.","who":["e000000000000"]}],"departs":[],"id":"\(askID)","interpretations":[],"newcomers":[],"plants":[],"summary":"Nothing to stage.","thread":null,"v":1,"wants":[]}],"v":1}
+        """.utf8)
+    func count(_ sql: String) -> String { empty.world.withStory { (try? $0.store.scalar(sql)) ?? nil } ?? "?" }
+    let beats = empty.beatRows, asks = count("SELECT count(*) FROM story_ask")
+    let acted = empty.driver.takeReplies(ring, now: at(50 + minute))
+    let added = empty.beatRows - beats
+    check("P4 an empty reply plans its slot with the local director", acted == 1 && added >= 1 && count("SELECT count(*) FROM story_beat WHERE author = 'haiku' AND short = 'A wave.'") == "0")
+    check("P4 it asks nothing again and counts no other try: the ask stays answered",
+          count("SELECT state || ' ' || tries FROM story_ask WHERE id = '\(askID)'") == "answered 1" && count("SELECT count(*) FROM story_ask") == asks)
+    check("P4 the same reply again plans nothing", empty.driver.takeReplies(ring, now: at(50 + 2 * minute)) == 0 && empty.beatRows - beats == added)
+    empty.finish()
+
+    // P5: after New world the driver carries nothing over: an old trigger makes no event ask, and the connector counts go in at once
+    let fresh = Rig(start: at(64), catchesUp: false)   // a Thursday 10:00, in hours, before the first slot
+    let friend = LiveRecord(["v": 1, "at": at(64).timeIntervalSince1970 * 1000, "frame": 0])!
+    fresh.sim.ingest(.live(["tok": friend, "tok2": friend]))   // people together: a trigger, waiting out its quiet time
+    func freshCount(_ sql: String) -> String { fresh.world.withStory { (try? $0.store.scalar(sql)) ?? nil } ?? "?" }
+    try? fresh.world.withStory { try $0.store.execute("INSERT INTO raw_day(day, plugin, kind, e1, count, sum) VALUES (?, 'slack', 'message', '', 6, 0)", [.text(dateKey(of: at(64), calendar: calendar))]) }
+    var cleared = false
+    if case .done = fresh.world.newWorld() { cleared = fresh.world.attachCanon(to: fresh.sim) }
+    fresh.driver.newWorld()
+    fresh.clock.now = at(64 + 12 * minute)
+    fresh.driver.tick(now: at(64 + 12 * minute))
+    check("P5 a trigger from before New world makes no event ask or plan after it", cleared && freshCount("SELECT count(*) FROM story_ask") == "0")
+    check("P5 the connector counts reach the new world at the next tick, not up to an hour later", freshCount("SELECT count(*) FROM current WHERE kind = 'chatter'") == "1")
+    fresh.finish()
     return ok
 }
 

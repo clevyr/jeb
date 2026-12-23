@@ -368,8 +368,10 @@ enum SlackPickerModel {
     }
 
     /// What to hand World to save: the picks (ID and kind) and the held name of each picked ID that has one. Which rows leave or stay is
-    /// World's job; a pick with no held name keeps whatever name World already saved for it.
-    static func namesToSave(scope: SlackScope, names: SlackNames) -> (picks: [(id: String, kind: String)], names: [String: String]) {
+    /// World's job; a pick with no held name keeps whatever name World already saved for it. Nil when the picks were not read (`scope` nil:
+    /// scope.json is missing or unreadable): an empty plan would mark every saved name as left.
+    static func namesToSave(scope: SlackScope?, names: SlackNames) -> (picks: [(id: String, kind: String)], names: [String: String])? {
+        guard let scope else { return nil }
         let picks = scope.channels.map { (id: $0, kind: "channel") } + scope.people.map { (id: $0, kind: "person") }
         var out: [String: String] = [:]
         for pick in picks { if let name = names.name(for: pick.id) { out[pick.id] = name } }

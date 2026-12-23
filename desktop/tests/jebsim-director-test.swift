@@ -27,6 +27,19 @@ func runDirectorTests(_ check: (String, Bool) -> Void) {
     }
     let tinker = DirectorNewcomer(ref: "n1", role: .figure, kind: "tinker", trait: "mends anything but his own cart", kit: KitUpgrade.fromGrammar1("revenuer"))
 
+    // A reply that was taken but put no beat on stage owes its ask's slot to the local director.
+    do {
+        func after(_ beats: [DirectorBeat]) -> [DirectorAction] {
+            let w = world()
+            let r = Director.apply(reply(beats: beats), canon: w.canon, currents: w.currents, fit: Fit30(), slackHit: { _ in false }, now: now)
+            return Director.step(after: r, slot: "pm")
+        }
+        let planned = [DirectorAction.planLocal(slot: "pm", markAskID: nil)]
+        check("D0 every beat rejected by the gate: the slot is planned locally, no ask marked", after([beat(["e0123456789ab"], "Orrin will be by.")]) == planned)
+        check("D0 every beat dropped before the gate: the slot is planned locally", after([beat(["e000000000000"])]) == planned)
+        check("D0 one admitted beat beside a rejected one: nothing more is owed", after([beat(["e0123456789ab"], "Orrin will be by.", cue: .arrive), beat(["e0123456789ab"])]) == [])
+    }
+
     // The contract's reply (R1's pure half): one beat, one gist, a thread and a summary.
     do {
         let w = world()

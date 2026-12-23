@@ -10,7 +10,7 @@ import { dateKeyOf, recordOf } from './util'
 // one model call; the prompt is a function of the ask file text and a retry note only. The app does the naming (a newcomer here
 // carries a reply-local ref, never a name) and runs every accepted part through its own gate.
 
-export const STORY_PROMPT_V = 4
+export const STORY_PROMPT_V = 5
 export const STORY_TOKEN_CAP = 1400
 // The model: three calls a day, one per attempt (a failed first attempt and its retry take two), counted apart from the drops' and
 // the areas'.
@@ -23,6 +23,17 @@ export const STORY_ASK_AHEAD_S = 300
 export const STORY_REPLY_MAX_BYTES = 8192
 export const STORY_RING_MAX = 3
 export const STORY_RING_MAX_BYTES = 16_384
+
+// The words a beat may not use (they put it in the future; a contraction "'ll" counts too) and those a teaser may not use either.
+// Byte for byte and in order StoryText.futureWords and StoryText.timeWords in the app, and STORY_FUTURE_WORDS and STORY_TIME_WORDS in
+// the contract fixture: the app's gate rejects a beat that holds one, so the reply is checked here while a retry can still help.
+export const FUTURE_WORDS = [
+  'will', 'gonna', 'shall', 'going to', 'about to', 'tomorrow', 'tonight', 'soon', 'later', 'next', 'someday',
+] as const
+export const TIME_WORDS = [
+  'today', 'tonight', 'tomorrow', 'yesterday', 'soon', 'later', 'next', 'someday', 'morning', 'afternoon', 'evening', 'night',
+  'week', 'weekend', 'month', 'year', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+] as const
 
 const SLOTS = ['am', 'pm', 'event'] as const
 const BEAT_KINDS = ['meet', 'farewell', 'return', 'moment', 'thread', 'setpiece', 'teaser'] as const
@@ -403,6 +414,8 @@ export const storyPromptOf = (askText: string, note: string): string => {
     'Rules:',
     '- The theme seeds the story and does not limit it. Safe for work. Homage only, no song lyrics. Surprise me.',
     '- Past and present only. Use only the cast ids from the ask in who, departs and plant targets, plus the refs of your own newcomers.',
+    `- A beat's line and short never use these words or an "'ll" contraction, even in a harmless sense: ${FUTURE_WORDS.join(', ')}.`,
+    `- A teaser is also kept from these time words in its line and short: ${TIME_WORDS.join(', ')}.`,
     '- Names are never invented: a newcomer carries a ref and no name, and lines name it by its kind only.',
     '- A newcomer may carry a kit, a JSON object drawn only from this vocabulary (a form, a size, a main and a trim colour, the parts that form takes, at most four features for a building or an object, "rests" as ground, air:<band> for a beast or a light, or on:<ref> to sit on another thing of the beat (a cast id or a newcomer ref of this reply; a chain such as lantern on crate on cart is fine), and "pulled_by" only on an object, holding a beast kit). A kit outside the vocabulary is dropped and the app picks one.',
     'A kit looks like {"form":"person","size":"m","main":"denim","trim":"wood","hat":"brim","held":"bundle"}: form, size, main and trim are required, and the parts of that form sit at the top level, never under a "slots" key.',
@@ -428,6 +441,8 @@ const RETRY_RULES: Record<string, string> = {
   trait: `Each newcomer trait is 1 to ${SMALL_MAX} characters.`,
   gist: `Each gist is a short phrase of about 6 words, 1 to ${SMALL_MAX} characters.`,
   want: `Each want is 1 to ${SMALL_MAX} characters.`,
+  future: `A beat's line and short stay in the past or present, with none of these words and no "'ll" contraction: ${FUTURE_WORDS.join(', ')}.`,
+  teaser_time: `A teaser's line and short name no time, with none of these words: ${TIME_WORDS.join(', ')}.`,
 }
 
 // The retry's note carries only which check failed, a word the code chose, and for a text field that word's fixed rule.
@@ -466,7 +481,16 @@ export const parseStoryReply = (text: string): unknown => (bytesOf(text) > STORY
 
 const PRINTABLE_RE = /^[\x20-\x7e]*$/
 const FORBIDDEN_RE = /[@#`<>{}"\\]/
-const URL_RE = /:\/\/|www\.|\b[a-z0-9-]+\.(?:com|org|net|io|co|us|edu|gov|info|biz|dev|app)\b/i
+// The app's rule (StoryText.hasURL): "://", "www.", or a letter, digit or hyphen, a period and two letters.
+const URL_RE = /:\/\/|www\.|[a-z0-9-]\.[a-z]{2}/i
+
+// Lowercase runs of letters, digits and underscore, and whether any entry of `list` is among them as whole words in a row (as StoryText matches).
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[a-z0-9_]+/g) ?? []
+const holdsAny = (text: string, list: readonly string[]): boolean => {
+  const spaced = ` ${wordsOf(text).join(' ')} `
+
+  return list.some(entry => spaced.includes(` ${entry} `))
+}
 
 // Text the story may carry: printable ASCII without the marker characters, no web address, no banned word.
 const isText = (value: unknown, min: number, max: number): value is string =>
@@ -570,6 +594,14 @@ export const validateStoryReply = (parsed: unknown, ask: Pick<StoryAsk, 'id' | '
     }
     if (!isText(raw.short, 1, SHORT_MAX)) {
       return fail('short', `${where}.short`, raw.short)
+    }
+    // The app's gate reads line and short as one text: a teaser's time words first, then any beat's future words.
+    const said = `${raw.line} ${raw.short}`
+    if (raw.kind === 'teaser' && holdsAny(said, TIME_WORDS)) {
+      return fail('teaser_time', where, said)
+    }
+    if (holdsAny(said, FUTURE_WORDS) || said.toLowerCase().includes("'ll")) {
+      return fail('future', where, said)
     }
     if (!Array.isArray(raw.who) || !raw.who.every(isNamable) || new Set(raw.who).size !== raw.who.length) {
       return fail('who', `${where}.who`, raw.who)

@@ -401,6 +401,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         guard alert.runModal() == .alertSecondButtonReturn else { log("menu: new world cancelled"); return }
         guard let world else { log("menu: new world not started (no world store)"); return }
         let result = world.newWorld()
+        if case .done = result {   // drops what the sim and the driver still hold from the old story
+            attachWorldCanon(world)
+            storyDirector?.newWorld()
+        }
         world.writeViewNow()
         switch result {
         case .done(let epoch, let backup):

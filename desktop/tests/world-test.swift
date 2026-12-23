@@ -1770,11 +1770,15 @@ do {
     check("CA7 seen on two days: here, an anchor, 2 days, seen_at moved", rowsText(w.store, "SELECT state, anchor, days_seen, seen_at FROM entity WHERE id = '\(ent.id)'"), "here|1|2|\(Int(t.timeIntervalSince1970) + 86_400)")
     engine.sweep(now: t + day + 3 * day)
     check("CA7 an anchor unseen 3 days is dormant in the table", rowsText(w.store, "SELECT state, anchor FROM entity WHERE id = '\(ent.id)'"), "dormant|1")
+    func farewell(_ id: String, at: Date) {   // a leaver goes only once one is planned
+        engine.saveBeat(StoryBeat(id: engine.newBeatID(), day: dateKey(of: at, calendar: cal), at: at, duration: 90, kind: .farewell, who: [id], cue: .road, line: "They tip a hat and go.", short: "A hat tips.", author: .local))
+    }
     let b = engine.create(role: .place, kind: "hill", trait: "windy", look: "bare", now: t)!
     engine.see(b.id, now: t)
     engine.sweep(now: t + 3 * day)
+    farewell(b.id, at: t + 3 * day)
     engine.sweep(now: t + 4 * day)
-    check("CA7 a non-anchor goes leaving then gone, gone_at written", rowsText(w.store, "SELECT state, gone_at FROM entity WHERE id = '\(b.id)'"), "gone|\(Int(t.timeIntervalSince1970) + 4 * 86_400)")
+    check("CA7 a non-anchor with its farewell planned goes leaving then gone, gone_at written", rowsText(w.store, "SELECT state, gone_at FROM entity WHERE id = '\(b.id)'"), "gone|\(Int(t.timeIntervalSince1970) + 4 * 86_400)")
     check("CA7 loadEntities reads both back with their lifecycle", canon.loadEntities().filter { $0.id == ent.id || $0.id == b.id }.map { "\($0.role.rawValue):\($0.state.rawValue):\($0.daysSeen):\($0.goneAt != nil)" }.sorted().joined(separator: ","), "figure:dormant:2:false,place:gone:1:true")
 
     // W-P1 an add-on's plugin and origin are kept; the default is core
@@ -1822,7 +1826,7 @@ do {
     let doomed = engine.create(role: .figure, kind: "tinker", trait: "restless", look: "cap", now: t + 10 * day)!
     engine.see(doomed.id, now: t + 10 * day)
     let p2 = engine.plant(author: .haiku, kind: "mood", target: doomed.id, payload: "{}", dueFrom: t + 20 * day, dueTo: t + 21 * day, now: t + 10 * day)!
-    engine.sweep(now: t + 13 * day); engine.sweep(now: t + 14 * day)
+    engine.sweep(now: t + 13 * day); farewell(doomed.id, at: t + 13 * day); engine.sweep(now: t + 14 * day)
     check("CA7 a plant whose target went gone is dropped in the table", rowsText(w.store, "SELECT state FROM plant WHERE id = '\(p2.id)'"), "dropped")
     check("CA7 inspect without spoilers has no plants; with spoilers it reads both", "\(engine.inspect(spoilers: false).plants.count),\(engine.inspect(spoilers: true).plants.count)", "0,2")
 
@@ -1850,7 +1854,7 @@ do {
     var shown = beat
     shown.state = .shown
     check("CA8 saving a known beat updates its state, the rest of the row is untouched", "\(canon.saveBeat(shown))|" + rowsText(w.store, "SELECT state, line, count(*) FROM story_beat WHERE id = 'b0000000000a1'"), "true|shown|Jeb met the miller by the spring.|1")
-    check("CA8 another day has none, and an unknown entity or a too long line is refused", "\(canon.loadBeats(day: "2026-05-29").count)|\(canon.saveBeat(StoryBeat(id: "b0000000000a2", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: ["e0000000000zz"], cue: .road, line: "x", short: "x", author: .local)))|\(canon.saveBeat(StoryBeat(id: "b0000000000a3", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: [], cue: .road, line: String(repeating: "a", count: 141), short: "x", author: .local)))|\(count(w.store, "story_beat"))", "0|false|false|2")
+    check("CA8 another day has none, and an unknown entity or a too long line is refused", "\(canon.loadBeats(day: "2026-05-29").count)|\(canon.saveBeat(StoryBeat(id: "b0000000000a2", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: ["e0000000000zz"], cue: .road, line: "x", short: "x", author: .local)))|\(canon.saveBeat(StoryBeat(id: "b0000000000a3", day: beatDay, at: beatAt, duration: 90, kind: .meet, who: [], cue: .road, line: String(repeating: "a", count: 141), short: "x", author: .local)))|\(rowsText(w.store, "SELECT count(*) FROM story_beat WHERE kind != 'farewell'"))", "0|false|false|2")
     var five: [String] = []
     for i in 0..<5 { if let e = engine.create(role: .figure, kind: "miller", trait: "trait \(i)", look: "apron", now: t) { five.append(e.id) } }
     let wide = StoryBeat(id: "b0000000000a7", day: "2026-05-30", at: beatAt + 300, duration: 90, kind: .setpiece, who: five, cue: .road, line: "Five met on the lane.", short: "Five meet.", author: .haiku)
@@ -1934,6 +1938,22 @@ do {
     yes("W-N1 read-only world refused", { if case .notDone = w3.newWorld() { return true }; return false }())
     w3.close()
     g("W-N1 refused", "backup cannot be written=notDone, story kept, epoch 1\nread-only world=notDone")
+}
+
+// W-N2: after New world the sim is attached again, so the currents it held in memory are not saved back into the new world
+do {
+    let w = World(home: freshHome(), now: clock)
+    _ = w.open()
+    let sim = Sim(clock: ManualSimClock(now: fixedNow), config: SimConfig(), stateStore: InMemoryStoryStateStore(), textFit: WorldFit())
+    func kinds() -> String { w.flush(); return rowsText(w.store, "SELECT kind FROM current ORDER BY kind") }
+    yes("W-N2 attached", w.attachCanon(to: sim))
+    sim.ingest(.signal(Signal(kind: .quiet, source: .sessions, count: 1, at: fixedNow)))
+    check("W-N2 the old current is saved", kinds(), "quiet")
+    _ = w.newWorld()
+    w.attachCanon(to: sim)
+    sim.ingest(.signal(Signal(kind: .busyStretch, source: .sessions, count: 1, at: fixedNow)))
+    check("W-N2 only the new current after New world", kinds(), "busy")
+    w.close()
 }
 
 // W-T1 to W-T3: the story's storage bounds (chunk 3.12), all through World.thin
@@ -2073,7 +2093,7 @@ do {
     yes("A2 it does hold the story's own names, gist, thread and log row", text.contains("\"Orrin\"") && text.contains("\"Ada\"") && text.contains("a busy stretch, so honey for the road")
         && text.contains("\"thread\":\"the honey run\"") && text.contains("Orrin sold a jar of honey"))
     check("A2 the cast is ranked without the entity-current link (newest seen first)", ((json["cast"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }.joined(separator: ","), "\(newer),\(older)")
-    check("A5 the ask is the ask id, day, slot and ttl", "\(json["id"] as? String ?? "")|\(json["day"] as? String ?? "")|\(json["slot"] as? String ?? "")|\(json["ttl"] as? Int ?? 0)|\(json["v"] as? Int ?? 0)", "\(id ?? "nil")|2026-05-28|am|1800|1")
+    check("A5 the ask is the ask id, day, slot and ttl", "\(json["id"] as? String ?? "")|\(json["day"] as? String ?? "")|\(json["slot"] as? String ?? "")|\(json["ttl"] as? Int ?? 0)|\(json["v"] as? Int ?? 0)", "\(id ?? "nil")|2026-05-28|am|720|1")
     check("A5 the file mode is 0600", mode(path), "600")
     check("A5 the story_ask row is written", rowsText(w.store, "SELECT id, day, slot, made_at, state, tries FROM story_ask"), "\(id ?? "nil")|2026-05-28|am|1780000000|written|1")
     check("A5 the bytes end with a newline and stay within 6144", text.hasSuffix("\n") ? String(text.utf8.count <= 6144) : "no newline", "true")

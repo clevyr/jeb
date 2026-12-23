@@ -3,4 +3,5 @@ story applied=1 admitted=1
 2026-10-21 14:00:00 +0.000 before place=home phase=stay queue= to=- reason=- acting=- step=-1 area=- arealines=0 line=-
 2026-10-21 14:00:20 +20.000 beat place=home phase=stay queue= to=- reason=- acting=- step=-1 area=- arealines=0 cast=p2t0c0@place line=A woman watches a hawk.
 2026-10-21 14:00:40 +40.000 stay place=home phase=stay queue= to=- reason=- acting=- step=-1 area=- arealines=0 cast=p2t0c0@place line=A woman watches a hawk.
+2026-10-21 14:01:50 +110.000 wake * place=home phase=stay queue= to=- reason=- acting=- step=-1 area=- arealines=0 line=-
 2026-10-21 14:02:20 +140.000 after place=home phase=stay queue= to=- reason=- acting=- step=-1 area=- arealines=0 line=-

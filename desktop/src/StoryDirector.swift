@@ -43,6 +43,12 @@ final class StoryDirector {
         tick()
     }
 
+    /// The menu's New world: event triggers from the old story are dropped, and the connector counts go into the new one at the next tick.
+    func newWorld() {
+        triggers.removeAll()
+        lastSignals = nil
+    }
+
     // MARK: Catch-up
 
     /// At launch and on wake: the time since the app was last seen becomes a catch-up chapter. Returns the beats added.
@@ -95,14 +101,19 @@ final class StoryDirector {
         let note: ((String) -> Void)? = nil
         #endif
         trace("ring", "{\"bytes\":\(data.count)}", at: now)
+        var empty: [(askID: String, slot: String)] = []   // replies that put no beat on stage, planned once the ring is in
         let n = world.takeStoryReplies(data, now: now, calendar: calendar, note: note, apply: { reply, hit in
             #if JEB_DEV_BUILD
             DevRecord.shared?.reply(reply, at: now)
             #endif
             let r = sim.applyReply(reply, sprites: sprites, slackHit: hit)
             trace("apply", askID: reply.id, "{\"admitted\":\(r.admitted.count),\"rejected\":\(r.rejected.count),\"dropped\":\(r.droppedBeats),\"created\":\(r.created.count),\"departed\":\(r.departed.count),\"interpretations\":\(r.interpretations),\"plants\":\(r.plants)}", at: now)
+            if let slot = world.withStory({ $0.ask(reply.id)?.slot }) {
+                for case .planLocal(let owed, _) in Director.step(after: r, slot: slot) { empty.append((reply.id, owed)) }
+            }
             return r
         })
+        for e in empty { planInSim(slot: e.slot, askID: e.askID, "{\"empty\":true}", now: now) }
         trace("take", "{\"acted\":\(n)}", at: now)
         if n > 0 { tick(now: now) }
         return n
@@ -142,7 +153,8 @@ final class StoryDirector {
         schedule(next, now: now)
     }
 
-    private func planLocal(slot: String, markID: String?, now: Date) {
+    /// Has the local director plan a slot, leaving the ask rows alone.
+    private func planInSim(slot: String, askID: String?, _ json: String, now: Date) {
         #if JEB_DEV_BUILD
         DevRecord.shared?.plan(slot: slot, at: now)
         #endif
@@ -150,7 +162,11 @@ final class StoryDirector {
         #if JEB_DEV_BUILD
         log("story: slot \(slot) planned locally")
         #endif
-        trace("local", askID: markID, slot: slot, "{\"marked\":\(markID != nil)}", at: now)
+        trace("local", askID: askID, slot: slot, json, at: now)
+    }
+
+    private func planLocal(slot: String, markID: String?, now: Date) {
+        planInSim(slot: slot, askID: markID, "{\"marked\":\(markID != nil)}", now: now)
         let day = dateKey(of: now, calendar: calendar)
         // A slot taken locally with no ask is a `local` row with 0 tries, events included: the cadence counts only sent event asks.
         if let markID { try? world.withStory { try $0.setAskState(markID, "local") } }

@@ -18,6 +18,9 @@ func runCanonTests(_ check: (String, Bool) -> Void) {
     func isID(_ s: String) -> Bool { idShape.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
     let nameShape = try! NSRegularExpression(pattern: "^[A-Za-z][A-Za-z .'-]{1,23}$")
     func isName(_ s: String) -> Bool { nameShape.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+    func farewell(_ c: Canon, _ id: String, at: Date) {
+        c.saveBeat(StoryBeat(id: c.newBeatID(), day: dateKey(of: at, calendar: cal), at: at, duration: 90, kind: .farewell, who: [id], cue: .road, line: "They tip a hat and go.", short: "A hat tips.", author: .local))
+    }
     func plantIn(_ c: Canon, from: Date, days: Double = 2, target: String? = nil) -> Plant {
         c.plant(author: .local, kind: "weather", target: target, payload: "{\"a\":1}", dueFrom: from, dueTo: from.addingTimeInterval(days * day), now: t0)!
     }
@@ -47,8 +50,10 @@ func runCanonTests(_ check: (String, Bool) -> Void) {
         let s3 = c.sweep(now: t0 + 3 * day)
         check("CA2 non-anchor unseen 3 days goes leaving (seen time untouched)", s3.entities == [e.id] && c.entity(e.id)?.state == .leaving && c.entity(e.id)?.seenAt == t0)
         check("CA2 leaving unseen 3 days and 1 second is not gone yet", c.sweep(now: t0 + 4 * day - 1).isEmpty)
+        check("CA2 a leaving entity unseen 4 days with no farewell planned is still leaving", c.sweep(now: t0 + 4 * day).isEmpty && c.entity(e.id)?.state == .leaving)
+        farewell(c, e.id, at: t0 + 3 * day)
         let s4 = c.sweep(now: t0 + 4 * day)
-        check("CA2 a leaving entity unseen 4 days is gone, goneAt set", s4.entities == [e.id] && c.entity(e.id)?.state == .gone && c.entity(e.id)?.goneAt == t0 + 4 * day)
+        check("CA2 a leaving entity unseen 4 days with its farewell planned is gone, goneAt set", s4.entities == [e.id] && c.entity(e.id)?.state == .gone && c.entity(e.id)?.goneAt == t0 + 4 * day)
         check("CA2 a gone entity is not seen again", c.see(e.id, now: t0 + 5 * day) == nil && c.entity(e.id)?.state == .gone)
         let (c2, _) = makeCanon()
         let a = c2.create(role: .figure, kind: "smith", trait: "stern", look: "apron", now: t0)!
@@ -64,7 +69,51 @@ func runCanonTests(_ check: (String, Bool) -> Void) {
         c2.sweep(now: t0 + 3 * day)
         c2.see(l.id, now: t0 + 3 * day + 5)
         check("CA2 a leaving entity seen again is here", c2.entity(l.id)?.state == .here)
-        check("CA2 the constants", Canon.anchorDays == 2 && Canon.leaveAfterDays == 3 && Canon.goneAfterLeavingDays == 1 && Canon.interpretationLife == 14 * day)
+        check("CA2 the constants", Canon.anchorDays == 2 && Canon.leaveAfterDays == 3 && Canon.goneAfterLeavingDays == 1 && Canon.maxLeavingDays == 14 && Canon.interpretationLife == 14 * day)
+    }
+
+    // CA10 nobody goes without a farewell, short of 14 days leaving
+    do {
+        let (c, _) = makeCanon()
+        let e = c.create(role: .figure, kind: "baker", trait: "early riser", look: "cap", now: t0)!
+        c.see(e.id, now: t0)
+        c.sweep(now: t0 + 5 * day)
+        c.sweep(now: t0 + 19 * day - 1)
+        check("CA10 a leaver with no farewell is still leaving a second before 14 days of it", c.entity(e.id)?.state == .leaving)
+        c.sweep(now: t0 + 19 * day)
+        check("CA10 and is gone at 14 days leaving, farewell or not", c.entity(e.id)?.state == .gone && c.entity(e.id)?.goneAt == t0 + 19 * day)
+
+        let (c2, _) = makeCanon()
+        let old = c2.create(role: .figure, kind: "smith", trait: "stern", look: "apron", now: t0)!
+        c2.see(old.id, now: t0); c2.see(old.id, now: t0 + day)
+        c2.sweep(now: t0 + 30 * day)   // an anchor: dormant
+        c2.depart(old.id, now: t0 + 40 * day)
+        c2.sweep(now: t0 + 40 * day)
+        c2.sweep(now: t0 + 54 * day - 1)
+        check("CA10 one the model asked to leave, long unseen, counts its 14 days from the asking", c2.entity(old.id)?.state == .leaving)
+        farewell(c2, old.id, at: t0 + 54 * day - 1)
+        c2.sweep(now: t0 + 54 * day - 1)
+        check("CA10 and goes as soon as its farewell is planned", c2.entity(old.id)?.state == .gone)
+
+        let (c3, _) = makeCanon()
+        let asked = c3.create(role: .figure, kind: "miller", trait: "kind", look: "apron", now: t0)!
+        c3.see(asked.id, now: t0)
+        c3.depart(asked.id, now: t0 + 60)
+        farewell(c3, asked.id, at: t0 + 60)
+        c3.sweep(now: t0 + 120)
+        check("CA10 one just seen and asked to leave waits out the unseen days, farewell planned or not", c3.entity(asked.id)?.state == .leaving)
+        c3.sweep(now: t0 + 12 * day)
+        check("CA10 a farewell 12 days old still counts", c3.entity(asked.id)?.state == .gone)
+
+        let (c4, _) = makeCanon()
+        let back = c4.create(role: .figure, kind: "drover", trait: "walks", look: "cap", now: t0)!
+        c4.see(back.id, now: t0)
+        c4.depart(back.id, now: t0)
+        farewell(c4, back.id, at: t0)
+        c4.see(back.id, now: t0 + 60)
+        c4.sweep(now: t0 + 6 * day)
+        c4.sweep(now: t0 + 6 * day + 60)
+        check("CA10 a farewell from before it came back does not count for the next leaving", c4.entity(back.id)?.state == .leaving)
     }
 
     // CA3 a gist is live at +14d minus a second and gone at +14d
@@ -127,7 +176,7 @@ func runCanonTests(_ check: (String, Bool) -> Void) {
         let target = c.create(role: .figure, kind: "miller", trait: "kind", look: "apron", now: t0)!
         let p = plantIn(c, from: t0 + 10 * day, target: target.id)
         c.see(target.id, now: t0)
-        c.sweep(now: t0 + 3 * day); c.sweep(now: t0 + 4 * day)   // leaving, then gone, all before the plant is due
+        c.sweep(now: t0 + 3 * day); farewell(c, target.id, at: t0 + 3 * day); c.sweep(now: t0 + 4 * day)   // leaving, then gone, all before the plant is due
         let state = c.inspect(spoilers: true).plants.first(where: { $0.id == p.id })?.state
         check("CA5 a hidden plant whose target is gone is dropped (never sprouts)", c.entity(target.id)?.state == .gone && state == .dropped)
         check("CA5 a plant window under 1 day or over 3 days, or a 257-byte payload, is refused",

@@ -73,4 +73,15 @@ func runCadenceTests(_ check: (String, Bool) -> Void) {
     check("K8 then the am slot is asked", Cadence.decide(input(t(15, 11, 5), asks: used2, triggers: [t(15, 10, 0)])) == .ask("am"))
     check("K8 with room an event is asked", Cadence.decide(input(t(15, 10, 30), asks: [], triggers: [t(15, 10, 0)])) == .ask("event"))
     check("K8 a slot is due before an event is considered", Cadence.decide(input(t(15, 11, 5), triggers: [t(15, 10, 0)])) == .ask("am"))
+
+    // K9: one ask file, so no new ask while a written one is still inside its deadline.
+    func am(_ state: AskState) -> AskRecord { AskRecord(slot: "am", at: t(15, 13, 55), tries: 1, state: state) }
+    check("K9 both slots due and the am ask unanswered: pm waits for its deadline", Cadence.decide(input(t(15, 14), asks: [am(.written)])) == .wait(t(15, 14, 10)))
+    check("K9 once the am ask is answered, pm is asked", Cadence.decide(input(t(15, 14), asks: [am(.answered)])) == .ask("pm"))
+    check("K9 past the deadline the unanswered ask is local", Cadence.decide(input(t(15, 14, 10), asks: [am(.written)])) == .local("am"))
+    check("K9 a slot that cannot be asked stays local while an ask is out", Cadence.decide(input(t(15, 14), asks: [am(.written)], creative: false)) == .local("pm"))
+    let out = [AskRecord(slot: "am", at: t(15, 10, 35), tries: 1, state: .written)]
+    check("K9 an event waits for the unanswered ask's deadline", Cadence.decide(input(t(15, 10, 47), asks: out, triggers: [t(15, 10, 36)])) == .wait(t(15, 10, 50)))
+    check("K9 once that ask is answered, the event is asked", Cadence.decide(input(t(15, 10, 47), asks: [AskRecord(slot: "am", at: t(15, 10, 35), tries: 1, state: .answered)], triggers: [t(15, 10, 36)])) == .ask("event"))
+    check("K9 an ask lives 12 minutes, inside the 15-minute reply deadline", Limits.askTTL == 720 && TimeInterval(Limits.askTTL) < Limits.replyDeadline)
 }

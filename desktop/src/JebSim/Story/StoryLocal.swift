@@ -36,7 +36,7 @@ public enum StoryLocal {
     public static let repeatedFrom = 500
     public static let beatSpacing: TimeInterval = 20 * 60
     public static let beatSeconds: TimeInterval = 90
-    /// How many earlier local days are looked at (for unshown beats and for farewells already given).
+    /// How many earlier local days are looked at for unshown beats.
     public static let lookbackDays = 7
     /// The two planning slots of a working day: its name and the local hour.
     public static let slots: [(slot: String, hour: Int)] = [("am", 11), ("pm", 14)]
@@ -94,7 +94,7 @@ public enum StoryLocal {
         var out = LocalPlan()
         var draw = Draw(state: Currents.mix(Plants.fnv1a("\(canon.seed)|\(canon.theme.rawValue)|\(slot)|\(day)")))
 
-        // f. Earlier days' unshown beats are dropped; the days looked at also say which leavers have had their farewell.
+        // f. Earlier days' unshown beats are dropped.
         var history: [StoryBeat] = []
         for k in 0...lookbackDays {
             history += canon.beats(day: dateKey(of: cal.date(byAdding: .day, value: -k, to: filed) ?? filed, calendar: cal))
@@ -103,7 +103,6 @@ public enum StoryLocal {
             b.state = .dropped
             if canon.saveBeat(b) { out.dropped += 1 }
         }
-        let farewelled = Set(history.filter { $0.kind == .farewell }.flatMap(\.who))
         let booked = canon.beats(day: day).filter { $0.state == .planned }
 
         let swept = canon.sweep(now: now)
@@ -129,7 +128,7 @@ public enum StoryLocal {
         }
 
         // a. What the sweep brought: farewells, returns, sprouts.
-        for e in entities where e.state == .leaving && !farewelled.contains(e.id) {
+        for e in entities where e.state == .leaving && !canon.farewelled(e, now: now) {
             if let l = line(StoryLocalPool.lines(.farewell, role: e.role), e) { propose(.farewell, who: [e.id], l, see: []) }
         }
         let live = currents.live(now: now)

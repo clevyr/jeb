@@ -163,6 +163,27 @@ do {
     second.stop()
 }
 
+// HV4b a hand-over: the new instance publishes before the old one stops
+do {
+    let home = freshHome("hv4b")
+    let newKid = "ffeeddccbbaa99887766554433221100"
+    let old = source(home) { [:] }
+    old.turnOn(now: t0)
+    let new = SlackStoreNames(home: home, slices: { [:] }, makeKey: { P256.KeyAgreement.PrivateKey() }, makeKid: { newKid })
+    new.start(now: at(10))
+    check("HV4b the new run's signal is out", load(home)?["kid"] as? String == newKid)
+    old.stop()
+    check("HV4b the old run's stop leaves the new run's signal", load(home)?["kid"] as? String == newKid, "\(load(home) ?? [:])")
+    new.stop()
+    check("HV4b a run's stop clears its own signal", load(home) == nil && flagsDoc(home)?["slackNames"] as? Bool == true)
+    // turned off by hand, the signal goes whoever wrote it
+    old.start(now: at(20))
+    new.start(now: at(30))
+    old.turnOff()
+    check("HV4b turning it off clears the signal", load(home) == nil && flagsDoc(home)?["slackNames"] as? Bool == false, "\(load(home) ?? [:])")
+    new.stop()
+}
+
 // HV5 token-shaped names, DMs and other bad entries
 do {
     let home = freshHome("hv5")

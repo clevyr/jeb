@@ -6,6 +6,7 @@ import { isClean } from '../hooks/surprise'
 import {
   askOf,
   askReasonOf,
+  FUTURE_WORDS,
   parseStoryReply,
   ringWith,
   STORY_ASK_AHEAD_S,
@@ -19,6 +20,7 @@ import {
   storyPromptOf,
   storyRetryNote,
   storySystemPrompt,
+  TIME_WORDS,
   traceWith,
   validateStoryReply,
 } from '../hooks/story'
@@ -27,6 +29,7 @@ import {
   STORY_BANNED,
   STORY_CONTRACT_AT,
   STORY_DECLINED_CONTRACT,
+  STORY_FUTURE_WORDS,
   STORY_KIT_VECTORS,
   STORY_KIT_VOCAB as CONTRACT_KIT_VOCAB,
   STORY_REPLY_CONTRACT,
@@ -34,6 +37,8 @@ import {
   STORY_RING_CONTRACT,
   STORY_RING_MAX_BYTES,
   STORY_SPRITE_VECTORS,
+  STORY_TIME_WORDS,
+  STORY_URL_VECTORS,
 } from './fixtures/story-contract'
 
 // The mod's side of the story engine (chunk 3.8): the ask file in, one model call through askModel, the strict reply check,
@@ -55,8 +60,8 @@ const why = (value: unknown) => {
 test('ST0 askOf reads the contract ask, and only a fresh, well-formed one', () => {
   expect(ASK.id).toBe(ASK_ID)
   expect(ASK.slot).toBe('am')
-  expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 1799)).toBeDefined()
-  expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 1800)).toBeUndefined()
+  expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 719)).toBeDefined()
+  expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 720)).toBeUndefined()
   expect(askOf(undefined, STORY_CONTRACT_AT)).toBeUndefined()
   expect(askOf(42, STORY_CONTRACT_AT)).toBeUndefined()
   expect(askOf('not json', STORY_CONTRACT_AT)).toBeUndefined()
@@ -73,6 +78,12 @@ test('ST0b an ask stamped ahead of now is taken only within the clock allowance'
   expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - STORY_ASK_AHEAD_S)).toBeDefined()
   expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - STORY_ASK_AHEAD_S - 1)).toBeUndefined()
   expect(askOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - 3 * 86_400)).toBeUndefined()
+})
+
+test('ST0c an ask that lives 12 minutes is taken just before at+720 and refused at it', () => {
+  const short = JSON.stringify({ ...JSON.parse(STORY_ASK_CONTRACT), ttl: 720 })
+  expect(askOf(short, STORY_CONTRACT_AT + 719)).toBeDefined()
+  expect(askOf(short, STORY_CONTRACT_AT + 720)).toBeUndefined()
 })
 
 // ---- the reply ----
@@ -207,7 +218,10 @@ const HAIKU_REPLIES = [
 ]
 
 test('ST6b both real Haiku replies of a declined ask now validate, without their gist and their kit', () => {
-  for (const [at, text] of HAIKU_REPLIES.entries()) {
+  // The second reply's last bubble says "he'll be back", which the app's gate drops as future tense; here it is put in the past.
+  expect(validateStoryReply(parseStoryReply(HAIKU_REPLIES[1]!), HAIKU_ASK)).toMatchObject({ ok: false, why: 'future', field: 'beats[1]' })
+  const past = [HAIKU_REPLIES[0]!, HAIKU_REPLIES[1]!.replace("he'll be back", 'he came back')]
+  for (const [at, text] of past.entries()) {
     const checked = validateStoryReply(parseStoryReply(text), HAIKU_ASK)
     expect(checked.ok, `reply ${at + 1}`).toBe(true)
     expect(checked.ok && checked.reply.interpretations, `reply ${at + 1}`).toEqual([])
@@ -304,6 +318,77 @@ test('CP5 the banned words of surprise.ts match the contract list', () => {
   expect(isClean('moonshine and cider')).toBe(true)
 })
 
+test('SH8 the future and time words match the contract lists', () => {
+  expect([...FUTURE_WORDS]).toEqual(STORY_FUTURE_WORDS)
+  expect([...TIME_WORDS]).toEqual(STORY_TIME_WORDS)
+})
+
+test('SH9 the web address rule is the app\'s: each contract vector', () => {
+  for (const [text, isUrl] of STORY_URL_VECTORS) {
+    const r = reply()
+    r.summary = text
+    expect(why(r), text).toBe(isUrl ? 'summary' : 'ok')
+  }
+})
+
+test('SH10 a beat with a future word fails as future, and a teaser with a time word as teaser_time', () => {
+  const said = (line: string, short = 'Honey run, Jeb?', kind = 'meet') => {
+    const r = reply()
+    Object.assign(r.beats[0], { kind, line, short })
+
+    return why(r)
+  }
+  for (const word of STORY_FUTURE_WORDS) {
+    expect(said(`Orrin says ${word.toUpperCase()} to Jeb.`), word).toBe('future')
+    expect(said('Orrin waves.', `Jeb, ${word}.`), word).toBe('future')
+  }
+  expect(said("I'll be back, says Orrin.")).toBe('future')
+  // A phrase is its words in a row, whatever parts them, the line's end and the short's start included.
+  expect(said('Orrin was going, to town.')).toBe('future')
+  expect(said('Orrin was going', 'To town.')).toBe('future')
+  // Whole words only, an underscore part of a word.
+  expect(said('Willa sat nextdoor by the goodwill_next jar, going home.')).toBe('ok')
+  for (const word of STORY_TIME_WORDS) {
+    expect(said(`A lamp burned, ${word}.`, 'Who is it?', 'teaser'), word).toBe('teaser_time')
+    expect(said('A lamp burned.', `Since ${word}.`, 'teaser'), word).toBe('teaser_time')
+  }
+  // Any other kind may name a time that is not the future.
+  expect(said('Orrin came by this morning.')).toBe('ok')
+  // A teaser is checked for time words first, as the app's gate does.
+  expect(said('Something will stir tomorrow.', 'Listen.', 'teaser')).toBe('teaser_time')
+  expect(said('Something will stir.', 'Listen.', 'teaser')).toBe('future')
+  const r = reply()
+  r.beats = [r.beats[0], { ...r.beats[0], line: 'Orrin will be by.' }]
+  const checked = check(r)
+  expect(checked.ok ? '' : checked.field).toBe('beats[1]')
+})
+
+test('SH11 the retry note for those words names them and repeats no rejected text', () => {
+  const r = reply()
+  r.beats[0].line = 'Zebulon will be by.'
+  const checked = check(r)
+  const future = storyRetryNote(checked.ok ? '' : checked.why)
+  const teaser = storyRetryNote('teaser_time')
+  expect(future).toContain('"future"')
+  expect(teaser).toContain('"teaser_time"')
+  expect(future).not.toContain('Zebulon')
+  for (const word of STORY_FUTURE_WORDS) {
+    expect(future, word).toContain(word)
+  }
+  expect(future).toContain("'ll")
+  for (const word of STORY_TIME_WORDS) {
+    expect(teaser, word).toContain(word)
+  }
+  expect(teaser.toLowerCase()).toContain('teaser')
+})
+
+test('SH12 the prompt names both word lists and keeps time words out of teasers', () => {
+  const prompt = storyPromptOf(STORY_ASK_CONTRACT, '')
+  expect(prompt).toContain(STORY_FUTURE_WORDS.join(', '))
+  expect(prompt).toContain(STORY_TIME_WORDS.join(', '))
+  expect(prompt).toMatch(/teaser[^\n]*time words/)
+})
+
 // ---- prompts ----
 
 test('SH2 the retry prompt is the first prompt plus a note that carries only the reason word', () => {
@@ -323,7 +408,7 @@ test('SH6 the prompt is a function of the ask file only', () => {
   expect(/\$\.|Date|random|process\./.test(source)).toBe(false)
   expect(storySystemPrompt()).toContain('Showrunner')
   expect(storySystemPrompt()).toContain('Continuity')
-  expect(STORY_PROMPT_V).toBe(4)
+  expect(STORY_PROMPT_V).toBe(5)
   expect(STORY_TOKEN_CAP).toBe(1400)
   const prompt = storyPromptOf(STORY_ASK_CONTRACT, '')
   for (const rule of ['seeds', 'work', 'homage', 'lyrics', 'surprise', 'past', 'kind']) {
@@ -699,7 +784,7 @@ test('SH8 no ask file means no call', { timeoutMs: 120_000 }, async ($, on) => {
 })
 
 test('SH8 an ask past its ttl means no call and no claim', { timeoutMs: 120_000 }, async ($, on) => {
-  rig(on, {}, STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 1800)
+  rig(on, {}, STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 720)
   await start($)
   await settle()
   expect(modelCalls.length).toBe(0)
@@ -850,7 +935,7 @@ test('TR1 a skip repeating the newest event for the same ask, or in-ring right a
 test('TR2 askReasonOf tells no ask, expired, ahead and bad apart, and is undefined for a usable ask', () => {
   expect(askReasonOf(undefined, STORY_CONTRACT_AT)).toBe('no-ask')
   expect(askReasonOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 10)).toBeUndefined()
-  expect(askReasonOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 1800)).toBe('expired')
+  expect(askReasonOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 720)).toBe('expired')
   expect(askReasonOf(STORY_ASK_CONTRACT, STORY_CONTRACT_AT - 3 * 86_400)).toBe('ahead')
   expect(askReasonOf('not json', STORY_CONTRACT_AT)).toBe('bad')
   expect(askReasonOf(JSON.stringify({ ...JSON.parse(STORY_ASK_CONTRACT), slot: 'noon' }), STORY_CONTRACT_AT)).toBe('bad')
@@ -915,13 +1000,14 @@ test('TR5 an ask in the ring traces one skip however many checks see it', { time
   rig(on, { __dev: true, story: { v: 1, ring: [JSON.parse(STORY_DECLINED_CONTRACT.replace('a00000000000c', ASK_ID))] } }, STORY_ASK_CONTRACT)
   await start($)
   await settle()
-  await settle()
+  // Ten minutes of checks in all: still inside the ask's twelve.
+  await clk.advance(4 * MINUTE)
   expect(traceNow()).toHaveLength(1)
   expect(traceNow()![0]).toMatchObject({ ev: 'skip', ask: ASK_ID, why: 'in-ring' })
 })
 
 test('TR5 an expired ask traces its reason once', { timeoutMs: 120_000 }, async ($, on) => {
-  rig(on, { __dev: true }, STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 1800)
+  rig(on, { __dev: true }, STORY_ASK_CONTRACT, STORY_CONTRACT_AT + 720)
   await start($)
   await settle()
   expect(traceNow()?.map(e => e.why)).toEqual(['expired'])

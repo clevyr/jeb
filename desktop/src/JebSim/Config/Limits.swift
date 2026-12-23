@@ -15,8 +15,9 @@ public enum Limits {
 
     // MARK: Spotlight (the ask file)
     public static let askMaxBytes = 6144
-    /// Seconds the mod may use an ask after it was made.
-    public static let askTTL = 1800
+    /// Seconds the mod may use an ask after it was made. Under `replyDeadline` by 3 minutes: an ask used at the last moment still has
+    /// time for the mod's model call (20 s) and its one retry before the app takes the slot locally.
+    public static let askTTL = 720
     public static let castMax = 12
     public static let currentsMax = 8
     public static let recentMax = 6

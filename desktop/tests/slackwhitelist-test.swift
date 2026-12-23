@@ -414,20 +414,23 @@ do {
 do {
     let s = SlackScope(isOn: false, channels: ["C0EXAMPLE01", "C0EXAMPLE77"], people: ["U0EXAMPLE02"])
     var n = loadedNames()
-    let plan = SlackPickerModel.namesToSave(scope: s, names: n)
+    let plan = SlackPickerModel.namesToSave(scope: s, names: n)!
     check("W5 picks with kinds", plan.picks.map { "\($0.id):\($0.kind)" }, ["C0EXAMPLE01:channel", "C0EXAMPLE77:channel", "U0EXAMPLE02:person"])
     check("W5 names only for held picks", plan.names, ["C0EXAMPLE01": "general-example"])
     n.requested(now: at(10))
     _ = n.apply(listUpdate(.done, entries([("C0EXAMPLE01", "renamed-example")])), now: at(11))
-    check("W5 after a load that renamed it, the new name is saved", SlackPickerModel.namesToSave(scope: s, names: n).names, ["C0EXAMPLE01": "renamed-example"])
+    check("W5 after a load that renamed it, the new name is saved", SlackPickerModel.namesToSave(scope: s, names: n)!.names, ["C0EXAMPLE01": "renamed-example"])
     n.beginSearch(kind: .users, q: "sam", seq: 1, now: at(12))
     _ = n.apply(searchUpdate(.users, seq: 1, .done, entries([("U0EXAMPLE02", "Sam Lee")])), now: at(13))
-    check("W5 a picked person found by search is saved", SlackPickerModel.namesToSave(scope: s, names: n).names["U0EXAMPLE02"], "Sam Lee")
-    check("W5 held but unpicked is not saved", SlackPickerModel.namesToSave(scope: s, names: loadedNames()).names["C0EXAMPLE02"], nil)
-    let empty = SlackPickerModel.namesToSave(scope: none, names: n)
+    check("W5 a picked person found by search is saved", SlackPickerModel.namesToSave(scope: s, names: n)!.names["U0EXAMPLE02"], "Sam Lee")
+    check("W5 held but unpicked is not saved", SlackPickerModel.namesToSave(scope: s, names: loadedNames())!.names["C0EXAMPLE02"], nil)
+    let empty = SlackPickerModel.namesToSave(scope: none, names: n)!
     check("W5 nothing picked", [empty.picks.count, empty.names.count], [0, 0])
-    let nothing = SlackPickerModel.namesToSave(scope: s, names: SlackNames())
+    let nothing = SlackPickerModel.namesToSave(scope: s, names: SlackNames())!
     check("W5 nothing held: picks kept, no names", [nothing.picks.count, nothing.names.count], [3, 0])
+    // readScope gives nil for a missing and for an unreadable scope.json: that is not "nothing picked", so there is nothing to save
+    check("W5 picks not read: no plan", SlackPickerModel.namesToSave(scope: nil, names: n) == nil, true)
+    check("W5 an unreadable scope.json: no plan", SlackPickerModel.namesToSave(scope: SlackScope.decode(Data("not a scope".utf8)), names: n) == nil, true)
 }
 
 // W6 toggle + cap
@@ -548,9 +551,9 @@ do {
     n.beginSearch(kind: .users, q: "sam", seq: 6, now: at(3))
     _ = n.apply(searchUpdate(.users, seq: 6, .done, entries([("U0EXAMPLE02", "Sam Lee")])), now: at(4))
     check("W14 the search is reused", n.reuseSearch(kind: .users, q: "gabe", now: at(300)), true)
-    check("W14 no picks: nothing to save", SlackPickerModel.namesToSave(scope: none, names: n).names, [:])
+    check("W14 no picks: nothing to save", SlackPickerModel.namesToSave(scope: none, names: n)!.names, [:])
     let one = SlackScope(isOn: false, channels: [], people: ["U0EXAMPLE01"])
-    check("W14 one pick: exactly that ID", SlackPickerModel.namesToSave(scope: one, names: n).names, ["U0EXAMPLE01": "Gabe Example"])
+    check("W14 one pick: exactly that ID", SlackPickerModel.namesToSave(scope: one, names: n)!.names, ["U0EXAMPLE01": "Gabe Example"])
 }
 
 exit(failures == 0 ? 0 : 1)
