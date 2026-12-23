@@ -1,4 +1,4 @@
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, ModelEffort } from 'claude-code'
 
 import type { Farm } from '../types'
 import type { Area, AreaInput } from './areas'
@@ -12,9 +12,9 @@ import { parseReply, promptOf, retryNote, systemPrompt, tokenCap, validateDrop }
 // completion, built from Jeb's own farm and his past summaries. Nothing from the
 // user's setup (servers, tools, commands) is read. The call is wrapped (try/catch,
 // a timeout, a result check) and a failure sends the drop to the offline generator.
-// `askHaiku` is the only function that touches `$` for the drops, and `askHaikuArea`
-// (below) the only one for the areas, so the two are the whole surface the
-// guardrails apply to.
+// `askModel` (below) is the only function that touches `$.model`; `askHaiku`
+// (the drops) and `askHaikuArea` (the areas) call it, so it is the whole surface
+// the guardrails apply to.
 
 export const MODEL_TIMEOUT_MS = 20_000
 
@@ -50,17 +50,40 @@ export const promptInputOf = (
   }
 }
 
-// Asks Haiku for a surprise: one call, and one retry if the reply is not valid
-// (the retry says so but never repeats the rejected text). `reserve` takes a call
-// from the day's budget and says whether there was one; a refusal, an error, a
-// denial or no budget ends it with nothing, and the caller falls back to the
-// offline generator.
-export async function askHaiku(
+// ---- the one model call ----
+
+// The model every call uses unless told otherwise. A user setting may choose
+// another model and effort later; until then this is the only default.
+export const DEFAULT_MODEL = 'haiku'
+
+// One model request, of any model and effort, with its own checks. `model` is an
+// alias (`haiku`) or a full model id, resolved and allowlist-checked by the host;
+// `effort` left out means the model's own default. `prompt` gets the retry note
+// ('' on the first attempt); `check` turns the reply text into a value or names
+// the failed check with a fixed word, and `retryNote` turns that word into the
+// note for the retry.
+export type ModelAsk<T> = {
+  model: string
+  effort?: ModelEffort
+  system: string
+  prompt: (note: string) => string
+  maxTokens: number
+  timeoutMs?: number
+  check: (text: string) => { ok: true; value: T } | { ok: false; why: string }
+  retryNote: (why: string) => string
+}
+
+// Asks a model: one call, and one retry if the reply fails its check (the retry
+// says which check, a fixed word, and never repeats the rejected text). `reserve`
+// takes a call from the caller's own budget and says whether there was one; a
+// refusal, an error, a denial or no budget ends it with nothing, and the caller
+// falls back to its offline writer. This is the only function in the mod that
+// calls the model.
+export async function askModel<T>(
   $: EngineInterface,
-  input: PromptInput,
-  ctx: DropCtx,
+  ask: ModelAsk<T>,
   reserve: () => Promise<boolean>,
-): Promise<Drop | undefined> {
+): Promise<T | undefined> {
   let note = ''
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let isReserved = false
@@ -74,21 +97,21 @@ export async function askHaiku(
     }
     try {
       const reply = await $.model.complete({
-        model: 'haiku',
-        system: systemPrompt(input.level),
-        prompt: promptOf(input, note),
-        maxTokens: tokenCap(input.level),
-        timeoutMs: MODEL_TIMEOUT_MS,
+        model: ask.model,
+        ...(ask.effort ? { effort: ask.effort } : {}),
+        system: ask.system,
+        prompt: ask.prompt(note),
+        maxTokens: ask.maxTokens,
+        timeoutMs: ask.timeoutMs ?? MODEL_TIMEOUT_MS,
       })
       if (!reply || reply.isAnswered !== true) {
         return undefined
       }
-      const checked = validateDrop(parseReply(String(reply.text ?? '')), ctx)
+      const checked = ask.check(String(reply.text ?? ''))
       if (checked.ok) {
-        return checked.drop
+        return checked.value
       }
-      // The failed check's name (a fixed word, never the reply) goes to the retry.
-      note = retryNote(checked.why)
+      note = ask.retryNote(checked.why)
     } catch {
       return undefined
     }
@@ -97,48 +120,53 @@ export async function askHaiku(
   return undefined
 }
 
-// Asks Haiku to write an area (its lore and beats) around the choices the code
-// made, and nothing else: the prompt is the choices, the profile's enums and the
-// bible (see `areaPromptOf`). The same shape as `askHaiku`: one retry when the
-// reply is not valid (it says which check failed, a fixed word, never the reply),
-// each attempt reserved from the areas' own budget, and a refusal, an error, a
-// denial or no budget ends it with nothing, so the caller writes the offline area.
+// Asks the default model for a surprise, through `askModel`.
+export async function askHaiku(
+  $: EngineInterface,
+  input: PromptInput,
+  ctx: DropCtx,
+  reserve: () => Promise<boolean>,
+): Promise<Drop | undefined> {
+  return askModel<Drop>(
+    $,
+    {
+      model: DEFAULT_MODEL,
+      system: systemPrompt(input.level),
+      prompt: note => promptOf(input, note),
+      maxTokens: tokenCap(input.level),
+      check: text => {
+        const checked = validateDrop(parseReply(text), ctx)
+        return checked.ok ? { ok: true, value: checked.drop } : { ok: false, why: checked.why }
+      },
+      retryNote,
+    },
+    reserve,
+  )
+}
+
+// Asks the default model to write an area (its lore and beats) around the
+// choices the code made, and nothing else: the prompt is the choices, the
+// profile's enums and the bible (see `areaPromptOf`). Through `askModel`, with
+// each attempt reserved from the areas' own budget, so a failure means the
+// caller writes the offline area.
 export async function askHaikuArea(
   $: EngineInterface,
   input: AreaInput,
   reserve: () => Promise<boolean>,
 ): Promise<Area | undefined> {
-  let note = ''
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    let isReserved = false
-    try {
-      isReserved = await reserve()
-    } catch {
-      isReserved = false
-    }
-    if (!isReserved) {
-      return undefined
-    }
-    try {
-      const reply = await $.model.complete({
-        model: 'haiku',
-        system: areaSystemPrompt(),
-        prompt: areaPromptOf(input, note),
-        maxTokens: AREA_TOKEN_CAP,
-        timeoutMs: MODEL_TIMEOUT_MS,
-      })
-      if (!reply || reply.isAnswered !== true) {
-        return undefined
-      }
-      const checked = validateAreaReply(parseAreaReply(String(reply.text ?? '')), input)
-      if (checked.ok) {
-        return checked.area
-      }
-      note = areaRetryNote(checked.why)
-    } catch {
-      return undefined
-    }
-  }
-
-  return undefined
+  return askModel<Area>(
+    $,
+    {
+      model: DEFAULT_MODEL,
+      system: areaSystemPrompt(),
+      prompt: note => areaPromptOf(input, note),
+      maxTokens: AREA_TOKEN_CAP,
+      check: text => {
+        const checked = validateAreaReply(parseAreaReply(text), input)
+        return checked.ok ? { ok: true, value: checked.area } : { ok: false, why: checked.why }
+      },
+      retryNote: areaRetryNote,
+    },
+    reserve,
+  )
 }

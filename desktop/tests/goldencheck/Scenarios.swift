@@ -107,6 +107,21 @@ func status() {
                   ("layout", "bundle"), ("installed", [obj(("tag", "v1.4.0"), ("stamp", nil), ("at", 1))])))
     write("runtime/doctor/bundle-paused-failed.txt", sb.snapshot(sb.jc(["doctor"]), plists: false))
     write("runtime/doctor/bundle-paused-failed-fix-dry-run.txt", sb.snapshot(sb.jc(["doctor", "--fix", "--dry-run"]), plists: false))
+    // World: doctor reads world-status.json (written by the desktop app) and prints a World group only when it exists
+    let worldRest = "\"check\":\"ok\",\"import\":\"done\",\"importedAt\":\"2026-05-28T20:26:40Z\",\"schema\":1,\"skipped\":[],\"v\":1"
+    let worldStatuses: [(String, String)] = [
+        ("ready", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":null,\"lastBackup\":\"2026-05-21\",\"recovery\":\"none\",\"restoredFrom\":null,\"state\":\"ready\"}"),
+        ("too-new", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":9,\"lastBackup\":null,\"recovery\":\"none\",\"restoredFrom\":null,\"state\":\"tooNew\"}"),
+        ("restored", "{\"at\":\"2026-05-28T20:26:40Z\"," + worldRest + ",\"found\":null,\"lastBackup\":\"2026-05-21\",\"recovery\":\"restored\",\"restoredFrom\":\"2026-05-21\",\"state\":\"ready\"}"),
+        ("unreadable", "{\"v\":1,\"state\":"),
+        // no world-migrating marker (or none that names a live JebDesktop): the upgrade stopped part-way
+        ("migrating-stale", "{\"at\":\"2026-05-28T20:26:40Z\",\"check\":\"none\",\"import\":\"notStarted\",\"importedAt\":null,\"schema\":2,\"skipped\":[],\"v\":1,\"found\":1,\"lastBackup\":null,\"recovery\":\"none\",\"restoredFrom\":null,\"state\":\"migrating\"}"),
+    ]
+    for (name, body) in worldStatuses {
+        sb = bundleSB("doctor-world-" + name)
+        writeText(sb.state + "/world-status.json", body)
+        write("runtime/doctor/world-" + name + ".txt", sb.snapshot(sb.jc(["doctor"]), plists: false))
+    }
     for m in ["dev", "release"] { retiredClone("runtime/doctor/clone-" + m) }
 }
 
@@ -236,6 +251,17 @@ func installs() {
     v = sb.jeb + "/versions/v1.4.0"
     write("runtime/uninstall/jebctl-bundle-dry-run-verbose.txt", sb.snapshot(sb.script(v + "/uninstall", ["--dry-run", "--verbose"], tool: .uninstall), plists: false))
     write("runtime/uninstall/jebctl-bundle-dry-run-purge-verbose.txt", sb.snapshot(sb.script(v + "/uninstall", ["--purge", "--dry-run", "--verbose"], tool: .uninstall), plists: false))
+    // Jeb's world in JEB_HOME: kept by default, listed by --delete-world, left to the purge lines when --purge is also given.
+    // Each run gets its own sandbox seeded with the world files (dummy bytes).
+    for (flags, name) in [(["--dry-run", "--verbose"], "world-keep-dry-run-verbose"), (["--delete-world", "--dry-run", "--verbose"], "world-delete-dry-run-verbose"),
+                          (["--delete-world", "--purge", "--dry-run", "--verbose"], "world-delete-purge-dry-run-verbose")] {
+        sb = bundleSB("un-" + name)
+        v = sb.jeb + "/versions/v1.4.0"
+        for f in ["world.db", "world.db-wal", "world-status.json", "story-ask.json"] { writeText(sb.state + "/" + f, "x") }
+        mkdirs(sb.state + "/backups")
+        writeText(sb.state + "/backups/world-20260101.db.lzma", "x")
+        write("runtime/uninstall/\(name).txt", sb.snapshot(sb.script(v + "/uninstall", flags, tool: .uninstall), plists: false))
+    }
     // git-clone layout: gone
     for g in ["install/clone-dev-dry-run", "install/clone-dev-dry-run-verbose", "install/clone-release-dry-run-verbose", "install/clone-release-dry-run",
               "install/clone-release-dry-run-pinned-no-tags", "uninstall/clone-dry-run-verbose", "uninstall/clone-dry-run-remove-clone", "install/clone-release-dirty"] {

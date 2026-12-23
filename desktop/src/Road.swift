@@ -7,6 +7,15 @@
 
 import AppKit
 import QuartzCore
+import JebSim
+
+/// The sprite the road draws for an act id met on the way: today every act id is its sprite's name.
+func actSprite(_ act: String) -> String { act }
+
+/// How the story's lines fit the bubble: wrapped to 30 characters, at most two lines.
+struct BubbleTextFit: TextFit {
+    func lines(_ s: String) -> [String] { bubbleLines(s, chars: 30) }
+}
 
 final class Road {
     let strip: Strip
@@ -34,9 +43,9 @@ final class Road {
     }
 
     /// Draws the road for `trip` as of `now`; its parts are built once a trip and again only when the line changes.
-    func update(trip: Trip, line: String?, now: Date, jebX: Int) {
+    func update(trip: Trip, line: String?, cast: StageCast? = nil, now: Date, jebX: Int) {
         let night = scene.isNight
-        let rem = max(0, trip.end.timeIntervalSince(now)), p0 = max(0, min(1, 1 - rem / roadSeconds))
+        let rem = max(0, trip.end.timeIntervalSince(now)), p0 = max(0, min(1, 1 - rem / appSimConfig.roadSeconds))
         strip.part("fence", key: "\(night)") { [self] in
             var c = Pix(w: width, h: bandHeight)
             var fx = 14
@@ -46,20 +55,22 @@ final class Road {
         let mid = Int(x(at: 0.5, to: jebX))
         strip.part("walk", key: "\(trip.id)") { [self] in
             let jeb = strip.standing("jeb-idle", x: Int(x(at: p0, to: jebX)), bottom: FOOT, z: 10)
-            strip.pass(jeb, seconds: rem) { s in self.x(at: p0 + s / roadSeconds, to: jebX).rounded() }
+            strip.pass(jeb, seconds: rem) { s in self.x(at: p0 + s / appSimConfig.roadSeconds, to: jebX).rounded() }
             let clock = FrameClock(frame0: 0, at: scene.worldNow, period: 0.2, frozen: false)
             var out = [jeb]
             if let dog = strip.flipbook(clock: clock, count: 2, z: 10, { f in ("blue-run", f, 0, BOTTOM - 13) }) {
-                strip.pass(dog, seconds: rem) { s in self.x(at: p0 + s / roadSeconds, to: jebX).rounded() - 22 }
+                strip.pass(dog, seconds: rem) { s in self.x(at: p0 + s / appSimConfig.roadSeconds, to: jebX).rounded() - 22 }
                 dog.position.x = CGFloat(x(at: p0, to: jebX).rounded() - 22)
                 out.append(dog)
             }
             return out
         }
         strip.part("wayside", key: "\(trip.id)|\(trip.wayside ?? "")") { [self] in
-            guard let name = trip.wayside else { return [] }
-            return [strip.standing(name, x: mid + 34, bottom: FOOT, z: 9.5)]
+            guard let act = trip.wayside else { return [] }
+            return [strip.standing(actSprite(act), x: mid + 34, bottom: FOOT, z: 9.5)]
         }
+        // The story beat's cast, to the right of where he pauses, facing him, walking.
+        strip.storyCast(cast, region: StageRegion(slot: .road, x0: mid + 36, x1: width - 10, faceLeft: true, walking: true), bottom: FOOT)
         strip.part("bubble", key: "\(line ?? "")|\(trip.id)") { [self] in
             line.map { strip.bubble($0, jebX: mid, dim: false) } ?? []
         }

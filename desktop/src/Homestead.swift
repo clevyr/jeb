@@ -11,6 +11,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 /// pixel-scene.ts layoutOf for a farm `width` pixels wide.
 struct BandLayout: Equatable {
@@ -63,93 +64,31 @@ struct BandLayout: Equatable {
     var anchors: Anchors { Anchors(width: width, houseX: houseX, orchardX: orchardX, cornX: cornX, blueX: blueX, jebX: jebX) }
 }
 
-/// The day's calendar flags (almanac.ts dayFlags).
-struct DayFlags: Equatable {
-    let isPumpkin, isThanksgiving, isChristmas, isGroundhog: Bool
-    init(_ now: Date) {
-        let c = Calendar.current.dateComponents([.year, .month, .day, .weekday], from: now)
-        let m = c.month ?? 1, d = c.day ?? 1
-        isPumpkin = m == 10 && d >= 25
-        isChristmas = m == 12 && d >= 20 && d <= 26
-        isGroundhog = m == 2 && d == 2
-        // The fourth Thursday of November.
-        var thanks = false
-        if m == 11 {
-            let first = Calendar.current.date(from: DateComponents(year: c.year, month: 11, day: 1))!
-            let wd = Calendar.current.component(.weekday, from: first) // 1 = Sunday
-            let firstThursday = 1 + (5 - wd + 7) % 7
-            thanks = d == firstThursday + 21
-        }
-        isThanksgiving = thanks
-    }
-}
-
-/// A look on show (unlocks.ts looksOf): id and its variant.
-struct Look: Equatable { let id: String; let n: Int }
-
-/// unlocks.ts looksOf: every look on show at `now`, in draw order.
-func looksOf(_ farm: Farm, now: Date, rainbow: Bool, wet: Bool, star: Int) -> [Look] {
-    let has = { (id: String) in farm.unlocks.contains(id) }
-    let c = Calendar.current.dateComponents([.hour, .minute, .month, .weekday], from: now)
-    let hour = c.hour ?? 12, minutes = hour * 60 + (c.minute ?? 0), month = (c.month ?? 1) - 1, weekday = (c.weekday ?? 1) - 1
-    let night = isNightHour(hour)
-    var out: [Look] = []
-    func add(_ id: String, _ n: Int = 0) { out.append(Look(id: id, n: n)) }
-    if has("creek") {
-        add("creek")
-        if weekday == 6 && hour >= 13 && hour < 18 { add("fisher") }
-    }
-    if has("washday") && weekday == 1 && hour >= 8 && hour < 17 { add("washday") }
-    if has("deer") && hour >= 17 && hour < 21 { add("deer", min(7, (minutes - 17 * 60) / 30)) }
-    if has("woodpile") { add("woodpile", farm.pile) }
-    if has("garden") { add("garden", month >= 6 && month <= 8 ? 3 : month == 5 || month == 9 ? 2 : month == 4 || month == 3 ? 1 : 0) }
-    if has("birdhouse") {
-        add("birdhouse")
-        if month >= 2 && month <= 8 && hour >= 6 && hour < 11 { add("bluebird") }
-    }
-    if has("cardinal") && !night { add("cardinal") }
-    if has("owl") && (hour >= 21 || hour < 5) { add("owl") }
-    if has("butterflies") && month >= 4 && month <= 8 && hour >= 12 && hour < 18 { add("butterflies") }
-    if has("drift") && !night {
-        if month >= 8 && month <= 10 { add("leaves") } else if month == 11 || month <= 1 { add("snow") }
-    }
-    if has("afterrain") {
-        if wet { add("puddles") }
-        if rainbow { add("rainbow") }
-    }
-    if has("shootingstar") && night && star > 0 { add("star", star) }
-    if has("mug") && hour >= 5 && hour < 10 { add("mug") }
-    if has("midnightcoffee") && hour >= 0 && hour < 5 && farm.coffee == dateKeyOf(now) { add("coffee") }
-    if has("lunch") && minutes >= 11 * 60 + 30 && minutes < 13 * 60 + 30 { add("lunch") }
-    if has("napchair") && farm.upgrades.contains("chair") && hour >= 13 && hour < 15 { add("nap") }
-    if has("porchlight") && hour >= 17 && hour < 23 { add("porchlight") }
-    if has("sundayhat") && weekday == 0 && hour >= 6 && hour < 21 { add("sundayhat") }
-    if has("postcard") && weekday >= 1 && weekday <= 5 && hour >= 10 && hour < 18 { add("postcard") }
-    if has("anniversary") && hour >= 6 && hour < 22 && isDateKey(farm.since) && farm.since.dropFirst(5) == dateKeyOf(now).dropFirst(5)
-        && (Int(farm.since.prefix(4)) ?? 9999) < (Calendar.current.component(.year, from: now)) { add("cake") }
-    return out
-}
-
 let STACK_ICONS = ["lumber": "icon-lumber", "stone": "icon-stone", "straw": "icon-straw", "iron": "icon-iron", "sugar": "icon-sugar",
                    "copper": "icon-copper", "appleButter": "icon-apple_butter", "twists": "icon-twist", "whiskey": "icon-whiskey"]
 let TRUCK_SPRITES = ["box": "truck-crate", "jar": "truck-jars", "bale": "truck-bales", "apple": "truck-apples", "corn": "truck-corn",
                      "butter": "truck-crate", "twist": "truck-crate", "whiskey": "truck-crate"]
 let TRUCK_ICONS = ["butter": "icon-apple_butter", "twist": "icon-twist", "whiskey": "icon-whiskey"]
 
-/// What the sessions bring to the farm, merged.
+/// What the sessions bring to the farm, merged: the meaning half is a FarmSnapshot (JebSim/Farm/FarmSnapshot.swift); this
+/// adds the frame clocks the scene takes from the sessions.
 struct FarmMoment {
-    var lanterns = 0                  // sessions other than the one he acts out here
-    var liveSquares: [String] = []
+    var snapshot: FarmSnapshot
+    init(_ snapshot: FarmSnapshot = FarmSnapshot()) { self.snapshot = snapshot }
+    var lanterns: Int { snapshot.lanterns }                 // sessions other than the one he acts out here
+    var liveSquares: [String] { snapshot.liveSquares }
+    var rainbow: Bool { snapshot.rainbow }
+    var wet: Bool { snapshot.wet }
+    var star: Int { snapshot.star }
+    var chasing: Bool { snapshot.chasing }                  // his Blue is chasing the hen
+    var storyLine: String? { snapshot.storyLine }           // the story's line, over the record's own
     var stitch: FrameClock?           // a session's clock while its stitch flash is on
-    var rainbow = false, wet = false, star = 0
     var starClock: FrameClock?
     var events: [(event: LiveEvent, clock: FrameClock, wall: Double)] = [] // the acted-out record's happening
     var trucks: [(truck: LiveTruck, clock: FrameClock, wall: Double, token: String)] = []
     var puff: FrameClock?
-    var chasing = false               // his Blue is chasing the hen
     var lead: LiveRecord?             // the record the one Jeb acts out here
     var leadClock: FrameClock?
-    var storyLine: String?            // the story's line, over the record's own
 }
 
 final class Homestead {
@@ -175,15 +114,14 @@ final class Homestead {
     func tearDown() { strip.clearAll() }
 
     /// Draws the homestead for this farm and these sessions; parts whose inputs did not change stay.
-    func update(farm: Farm, moment m: FarmMoment, home: FrameClock) {
+    func update(farm: Farm, moment m: FarmMoment, home: FrameClock, cast storyCast: StageCast? = nil, slot: CueSlot = .stay) {
         let now = scene.now
         if lastFarm != farm { farmRev += 1; lastFarm = farm }
         let columns = farm.columns(now: now)
         band = BandLayout(width: width, columns: columns.count, farm: farm)
         let night = scene.isNight
-        let day = DayFlags(now)
-        let looks = looksOf(farm, now: now, rainbow: m.rainbow, wet: m.wet, star: m.star)
-        let tint = farm.festivalTint(now: now)
+        let filled = m.snapshot // the sim's registered systems (looks, almanac, festival, holiday) have run in it
+        let day = filled.day, looks = filled.looks, tint = filled.festivalTint
         let tarp = m.events.contains { $0.event.id == "revenuer" && Double($0.event.t) / Double($0.event.dur) < 0.85 }
         let placed = farm.dropLooks(now: now)
         let g = band
@@ -315,6 +253,8 @@ final class Homestead {
         } else {
             for name in ["jeb", "blue", "pup", "fire", "visit"] { strip.clear(name) }
         }
+        // The story beat's cast (and its place as a backdrop), left of Blue, over the farm's own ground.
+        strip.storyCast(storyCast, region: StageRegion(slot: slot, x0: 4, x1: g.blueX - 6), bottom: FOOT)
         // His bubble: the story's line, else the record's own while he is talking.
         let talking = m.lead?.showsBubble(now: now) ?? false
         let said = m.storyLine ?? (talking ? m.lead?.line : nil)

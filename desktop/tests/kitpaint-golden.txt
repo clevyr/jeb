@@ -1,0 +1,345 @@
+== P1 paint golden
+kit person slim cap lantern: 13x24 frames=2 box0=x0-12 y0-23 box1=x0-12 y0-23 ink=86
+  palette: green green_dark hair_dark ink skin skin_dark wood wood_dark yellow
+  ...####......
+  ..#aaaa#.....
+  .#aaaaaa#....
+  .#bbbbbbb#...
+  .#cccccc#....
+  .#c#dd#c#....
+  .#dddddd#....
+  ..#eeee#.....
+  ...#ee#......
+  .##ffff##....
+  #gaffffag##..
+  #gaaaaaag###.
+  #gaaaaaag####
+  #gaaaaaag#h##
+  #gbaaaabg#h##
+  #dffffffd####
+  .#aaaaaa####.
+  .#aaaaaa#....
+  .#aa##aa#....
+  .#aa##aa#....
+  .#aa##aa#....
+  .#aa##aa#....
+  .########....
+  ..##..##.....
+  a=wood b=wood_dark c=hair_dark d=skin e=skin_dark f=green g=green_dark h=yellow
+kit person broad brim beard tool: 16x25 frames=2 box0=x0-15 y0-24 box1=x0-15 y0-24 ink=83
+  palette: amber amber_dark denim denim_dark hair_grey ink skin_deep stone_dark wood
+  .....####.......
+  ....#aaaa#......
+  ...#aaaaaa#.....
+  ..#bbbbbbbb#....
+  ...#cccccc#.....
+  ...#c#cc#c#.....
+  ...#dddddd#.....
+  ....#dddd#......
+  ....#dddd#......
+  .###eeddee#####.
+  #feeeeeeeeeefgg#
+  #feeeeeeeeeefg#.
+  #feeeeeeeeeefh#.
+  #feeeeeeeeeefh#.
+  #feeeeeeeeeefh#.
+  #feeeeeeeeeefh#.
+  #cceeeeeeeecch#.
+  .##abbbbbba###..
+  ..#aaaaaaaa#....
+  ..#aaa##aaa#....
+  ..#aaa##aaa#....
+  ..#aaa##aaa#....
+  ..#aaa##aaa#....
+  ..##########....
+  ...###..###.....
+  a=denim b=denim_dark c=skin_deep d=hair_grey e=amber f=amber_dark g=stone_dark h=wood
+kit person tall bonnet skirt basket large: 15x33 frames=2 box0=x0-14 y0-32 box1=x0-14 y0-32 ink=101
+  palette: grey hair_dark ink purple skin_dark skin_tan white witch_robe_dark
+  ....#####......
+  ...#aaaaa#.....
+  ...#aaaaa#.....
+  ..#aaaaaaa#....
+  ..#aabbbba#....
+  ..#a#ccc#a#....
+  ..#accccca#....
+  ..#accccca#....
+  ..#deeeee#.....
+  ..#d#eee#......
+  .##dfffff##....
+  #ggfffffffg#...
+  #ggfffffffg#...
+  #ggfffffffg#...
+  #ggfffffffg#...
+  #ggfffffffg#.#.
+  #ggfffffffg##a#
+  #ggfffffffg##a#
+  #ggfffffffgaa#.
+  #ggfffffffgaaa#
+  #ccfffffffcaaa#
+  #ffffffffff###.
+  #ffffffffff#...
+  #ffffffffff#...
+  #ffgfffffgf#...
+  #ffffffffff#...
+  .##aa###aa#....
+  ..#aa#.#aa#....
+  ..#aa#.#aa#....
+  ..#aa#.#aa#....
+  ..#aa#.#aa#....
+  ..####.####....
+  ...##...##.....
+  a=white b=grey c=skin_tan d=hair_dark e=skin_dark f=purple g=witch_robe_dark
+kit person stocky hood staff small: 10x17 frames=2 box0=x0-9 y0-16 box1=x0-9 y0-16 ink=48
+  palette: grey hair_dark hair_grey ink skin_brown skin_dark stone
+  ...####...
+  ..#abbb#..
+  .#abbbba#.
+  .#abccca#.
+  ..#bddb#..
+  ...#eee#..
+  .###ee###.
+  #fbbbbbbf#
+  #fbbbbbbf#
+  #fbbbbbbf#
+  #fbbbbbbf#
+  #cbbbbbbc#
+  .#ffffff#.
+  .#ff##ff#.
+  .#ff##ff#.
+  .#ff##ff#.
+  ..##..##..
+  a=hair_dark b=grey c=skin_brown d=hair_grey e=skin_dark f=stone
+kit beast quadruped horns: 19x13 frames=2 box0=x0-18 y0-12 box1=x0-18 y0-12 ink=73
+  palette: dirt dirt_dark grey ink white
+  ..............###..
+  ....########.#aba#.
+  .###bbbbbbbb##cb#..
+  #babbbbbbbbbbbcbb#.
+  #babbbbbbbbbbb#bba#
+  .##bbbbbbbbbbbbbaa#
+  ..#bbbbbbbbbb#bba#.
+  ..#dbbbbbbbbb##aa#.
+  ...#aaaaaaaa#.###..
+  ...#bb#bb##bb#bb#..
+  ...#bb#bb##bb#bb#..
+  ...##############..
+  ....##.##..##.##...
+  a=dirt b=white c=dirt_dark d=grey
+kit beast bird: 10x10 frames=2 box0=x0-9 y0-9 box1=x0-9 y0-9 ink=27
+  palette: amber copper ink
+  .......##.
+  ......#aa#
+  ......#aa#
+  ......#aa#
+  ....###aa#
+  .###aa#aa#
+  #aaaaaaaa#
+  .##aaaaa#.
+  ...#bbb#..
+  ....###...
+  a=amber b=copper
+kit beast small: 11x8 frames=2 box0=x0-10 y0-7 box1=x0-10 y0-7 ink=27
+  palette: dirt ink wood
+  .....##..#.
+  ..###aa##a#
+  .#aaaaaaa#.
+  #aaaaaaaaa#
+  .###aaaaab#
+  ...#bbbb#b#
+  ...#aa#aa#.
+  ....##.##..
+  a=dirt b=wood
+kit beast crawler: 20x7 frames=2 box0=x0-19 y0-6 box1=x0-19 y0-6 ink=39
+  palette: green_dark ink pine yellow
+  ...............##...
+  .......###....#aa##.
+  ......#aaa####aa#ab#
+  .#####aaaaaaaaaaaa#.
+  #aaaaaaaccccaaaaa#..
+  .###a#bbbbbbbbb##...
+  ....#.#########.....
+  a=pine b=yellow c=green_dark
+kit building gabled brick with features: 18x21 frames=1 box0=x0-17 y0-20 box1=- ink=63
+  palette: ink red red_dark smoke stone_dark window wood
+  .............#....
+  ............#a#...
+  .............#a#..
+  ............#a#...
+  .......####.#bb#..
+  .....##cccc##bb#..
+  ...##ccccccccbb#..
+  .##cccccccccccc##.
+  #cccccccccccccccc#
+  .#dddddddddddddd#.
+  .#eedeeedeeedeed#.
+  .#ddffddddddffdd#.
+  .#deffdeeedeffdd#.
+  .#dddddddddddddd#.
+  .#eedeeedeeedeed#.
+  .#dddddddddddddd#.
+  .#deeedeeedeeedd#.
+  .#ddddddccdddddd#.
+  .#eedeeecceedeed#.
+  .#ddddddccdddddd#.
+  ..##############..
+  a=smoke b=stone_dark c=wood d=red_dark e=red f=window
+kit building tall pointed steeple bell: 17x35 frames=1 box0=x0-16 y0-34 box1=- ink=90
+  palette: grey ink stone white window
+  ......##.........
+  .....#aa#........
+  .....#aa#........
+  ....#aaaa#.......
+  .....#aa#........
+  ....#aaaa#.......
+  ....#aaaa#.......
+  ....#aaaa#.......
+  ....#aaaa##......
+  .....###aaa#.....
+  .....###aaa##....
+  ....#aaaaaaaa#...
+  ....#aaaaaaaa##..
+  .###aaaaaaaaaaa#.
+  #aaaaaaaaaaaaaaa#
+  .##bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccddcccbb#.
+  ..#bccccddcccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccbccccbb#.
+  ..#bccccaacccbb#.
+  ..#bccccaacccbb#.
+  ..#bccccaacccbb#.
+  ...############..
+  a=stone b=grey c=white d=window
+kit building wide thatched porch sign: 26x16 frames=1 box0=x0-25 y0-15 box1=- ink=71
+  palette: amber corn ink window wood wood_dark
+  .........###########......
+  ......###aaabbbbbaaa###...
+  ...###aaabbbaabbbbbbaaa##.
+  ..#aaabbbbbbaabbbbbbaaabb#
+  ..#aaabbbaaabbbbbaaabbbbb#
+  ...#ccdcccdcccdcccdcccdd#.
+  ...#dcccdcccdcccdcccdccd#.
+  ...#cdeecdcccdcccdcceecd#.
+  ...#cceeccdcccdcccdceedd#.
+  ...#dcccdcccdcccdcccdccd#.
+  .###cdcccdcccdcccdcccdcd#.
+  #bbbccdcccdddddddcdcccdd#.
+  #bbbdcccdcccdbbcccccdccd#.
+  .#c#cdcccdcccbbccdcccdcd#.
+  .#c#dddddddcdbbdcddddddd#.
+  ..#.####################..
+  a=amber b=corn c=wood d=wood_dark e=window
+kit building round canvas cloth: 11x12 frames=1 box0=x1-10 y0-11 box1=- ink=30
+  palette: amber ink red white yellow
+  .....##....
+  ....#aa#...
+  ...#abab##.
+  ..#abababb#
+  ...#acaa##.
+  ..#ccacca#.
+  .#caacaacd#
+  .#caacaacd#
+  .#accaccad#
+  .#caacaacd#
+  ..#aaaaac#.
+  ...######..
+  a=red b=white c=yellow d=amber
+kit object cart pulled by a mule: 39x14 frames=2 box0=x0-38 y0-13 box1=x0-38 y0-13 ink=134
+  palette: dirt dirt_dark grey ink stone_dark white wood wood_dark
+  ..................................#.#..
+  .................................#a#a#.
+  ........................########.#a#a#.
+  ...................#####aaaaaaaa##aa#..
+  .################.#aaaaaaaaaaaaaaaaaa#.
+  #bbbbbbbbbbbbbbbb#.###aaaaaaaaaaaa#aac#
+  .#deedeedeedeeded#....#aaaaaaaaaaaaacc#
+  .#deedeedeedeeded#....#aaaaaaaaaa#aac#.
+  .#deedeedeedeeded#....#faaaaaaaaa##cc#.
+  .#deedeedeedeeded##....#cccccccc#.###..
+  .#deedeedeedeededee#...#aa#aa##aa#aa#..
+  .#d#g#eedeede#ggd##....#aa#aa##aa#aa#..
+  .#d#g#eedeede#ggd#.....##############..
+  ..###############.......##.##..##.##...
+  a=dirt b=grey c=white d=wood_dark e=wood f=dirt_dark g=stone_dark
+kit object crate: 10x8 frames=1 box0=x0-9 y0-7 box1=- ink=27
+  palette: amber ink wood wood_dark
+  .########.
+  #aaaaaaaa#
+  .#bbbbbbc#
+  .#bbbbbbc#
+  .#bbbbbbc#
+  .#bbbbbbc#
+  .#bbbbbbc#
+  ..#######.
+  a=amber b=wood c=wood_dark
+kit ground field: 26x6 frames=1 box0=x0-25 y0-5 box1=- ink=56
+  palette: dirt dirt_dark green ink
+  .########################.
+  #aaaaaaaaaaaaaaaaaaaaaaaa#
+  #bcbbcbbcbbcbbcbbcbbcbbcb#
+  #bbbbbbbbbbbbbbbbbbbbbbbb#
+  #bbcbbcbbcbbcbbcbbcbbcbbc#
+  .########################.
+  a=dirt_dark b=dirt c=green
+kit ground mound: 18x6 frames=1 box0=x0-17 y0-5 box1=- ink=34
+  palette: green ink
+  .....########.....
+  ...##aaaaaaaa##...
+  ..#aaaaaaaaaaaa#..
+  .#aaaaaaaaaaaaaa#.
+  #aaaaaaaaaaaaaaaa#
+  .################.
+  a=green
+kit water pond: 20x6 frames=1 box0=x0-19 y0-5 box1=- ink=38
+  palette: denim ink white
+  ...##############...
+  ..#aaaaaaaaaaaaaa#..
+  .#aaaaaaaaaaaaaaaa#.
+  #aabbaaaaaaaabaaaaa#
+  .#aaaaaaaaaaaaaaaa#.
+  ..################..
+  a=denim b=white
+kit water spout: 5x8 frames=1 box0=x0-4 y0-7 box1=- ink=17
+  palette: denim denim_dark ink white
+  ...#.
+  ..#a#
+  .#ab#
+  ..#a#
+  ..#b#
+  .##b#
+  #cbb#
+  .###.
+  a=white b=denim c=denim_dark
+kit light flame: 5x6 frames=1 box0=x0-4 y0-5 box1=- ink=10
+  palette: ink red yellow
+  ..#..
+  .#a#.
+  #bab#
+  #bab#
+  .#b#.
+  ..#..
+  a=yellow b=red
+kit light lamp: 5x9 frames=1 box0=x0-4 y0-8 box1=- ink=26
+  palette: ink wood yellow
+  .###.
+  #####
+  ##a##
+  #####
+  .#b#.
+  .#b#.
+  .#b#.
+  .#b#.
+  ..#..
+  a=yellow b=wood

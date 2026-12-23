@@ -1,0 +1,107 @@
+{
+ "name": "goodbye-hop",
+ "start": "2026-10-21 06:30:00",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "live",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    },
+    "bb22": {
+     "pose": "none"
+    },
+    "cc33": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 900,
+     "v": 1
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "bb22",
+   "set": {
+    "event": {
+     "id": "storm",
+     "t": 5,
+     "dur": 900,
+     "v": 2
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 420,
+   "beat": 15
+  },
+  {
+   "op": "live",
+   "tag": "the visited session ends",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    },
+    "cc33": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 600,
+   "beat": 15
+  },
+  {
+   "op": "patch",
+   "token": "cc33",
+   "set": {
+    "truck": {
+     "t": 2,
+     "load": "jar"
+    }
+   },
+   "tag": "ship"
+  },
+  {
+   "op": "wait",
+   "s": 420,
+   "beat": 15
+  },
+  {
+   "op": "live",
+   "tag": "the other session ends while he visits",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 600,
+   "beat": 15
+  },
+  {
+   "op": "live",
+   "tag": "no sessions",
+   "records": {}
+  },
+  {
+   "op": "wait",
+   "s": 300,
+   "beat": 60
+  }
+ ]
+}

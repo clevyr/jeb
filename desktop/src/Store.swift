@@ -1,6 +1,8 @@
-// Jeb's store, read for three things only: the `farm` key, the `live:*` keys
-// (one per running session, see the mod's hooks/live.ts) and the `areas` key (the
-// projects' areas, see Area.swift). Every other key is
+// Jeb's store, read for five things only: the `farm` key, the `live:*` keys
+// (one per running session, see the mod's hooks/live.ts), the `areas` key (the
+// projects' areas, see Area.swift), the `slackdir:*` keys (sealed Slack names, kept as bytes
+// and opened only by SlackHarvest.swift while "Load Slack names" is on) and the `story` key (the
+// model's reply ring, kept as bytes and parsed only by World/StoryReply.swift; a value over 16 KiB is skipped). Every other key is
 // skipped as bytes by a small scanner and never decoded, so nothing else in the
 // file (the sessions' heartbeats among them) is ever parsed, kept or passed on.
 //
@@ -13,6 +15,7 @@
 // mtime poll (every 2 s, in main.swift) stays as a fallback.
 
 import Foundation
+import JebSim
 
 /// The store file: JEB_STORE_PATH; else the plugin's own (jeb@jeb) when it exists, else the older jeb@inline one while that is all
 /// there is, else jeb@jeb's (the mod creates it on its first run under Claude Code's plugin system).
@@ -32,12 +35,18 @@ func refreshStorePath() {
     storePath = resolveStorePath()
 }
 
+/// The cap on the `story` key's value: the same number as STORY_RING_MAX_BYTES in mod/tests/fixtures/story-contract.ts and StoryReply.ringMaxBytes.
+let STORY_RING_MAX_BYTES = 16_384
+
 enum StoreLimits {
     static let fileBytes = 8 << 20     // a bigger file is not read at all
     static let farmBytes = 2 << 20
     static let liveBytes = 32 << 10    // one live record (a drop happening's art included)
     static let liveRecords = 16        // live records read; the mod keeps at most 8
     static let areasBytes = 24 * 1536  // the areas object: 24 areas of about 1.5 KB at most
+    static let slackdirBytes = 64 << 10 // one sealed Slack name record (the plugin's own cap is 44 KiB of names, sealed and encoded)
+    static let slackdirRecords = 8     // sealed records read; the plugin keeps one per running session
+    static let storyBytes = STORY_RING_MAX_BYTES // the `story` ring (3 replies); a bigger value is skipped and never decoded
 }
 
 /// The parts of the store the desktop may read, as raw JSON bytes per key.
@@ -45,10 +54,12 @@ struct StoreSlices: Equatable {
     var farm: Data?
     var live: [String: Data] = [:] // token -> record bytes
     var areas: Data?
+    var slackdir: [String: Data] = [:] // token -> sealed record bytes (opened only by SlackStoreNames, never decoded here)
+    var story: Data?                   // the model's reply ring, as bytes (parsed only by StoryReply)
 }
 
 /// Splits the top level of a JSON object into keys and value byte ranges, and
-/// keeps only `farm`, `live:<token>` and `areas` values. Other values are stepped over
+/// keeps only `farm`, `live:<token>`, `slackdir:<token>`, `story` and `areas` values. Other values are stepped over
 /// (strings and brackets matched, nothing decoded). Returns nil for anything that
 /// is not a well-formed top-level object.
 func storeSlices(_ data: Data) -> StoreSlices? {
@@ -111,12 +122,19 @@ func storeSlices(_ data: Data) -> StoreSlices? {
             let key = String(decoding: UnsafeBufferPointer(rebasing: b[keyRange]), as: UTF8.self)
             if key == "farm" {
                 if valueRange.count <= StoreLimits.farmBytes { out.farm = Data(UnsafeBufferPointer(rebasing: b[valueRange])) }
+            } else if key == "story" {
+                if valueRange.count <= StoreLimits.storyBytes { out.story = Data(UnsafeBufferPointer(rebasing: b[valueRange])) }
             } else if key == "areas" {
                 if valueRange.count <= StoreLimits.areasBytes { out.areas = Data(UnsafeBufferPointer(rebasing: b[valueRange])) }
             } else if key.hasPrefix("live:") {
                 let token = String(key.dropFirst(5))
                 if isToken(token), valueRange.count <= StoreLimits.liveBytes, out.live.count < StoreLimits.liveRecords {
                     out.live[token] = Data(UnsafeBufferPointer(rebasing: b[valueRange]))
+                }
+            } else if key.hasPrefix("slackdir:") {
+                let token = String(key.dropFirst(9))
+                if isToken(token), valueRange.count <= StoreLimits.slackdirBytes, out.slackdir.count < StoreLimits.slackdirRecords {
+                    out.slackdir[token] = Data(UnsafeBufferPointer(rebasing: b[valueRange]))
                 }
             }
             ws()
@@ -226,16 +244,23 @@ final class StoreSource {
     private(set) var live: [String: LiveRecord] = [:]
     private(set) var areas = Areas()
     private(set) var reads = 0
+    /// Whether the last `refresh` saw the `story` ring change (the model wrote a reply). The refresh's result tuple is for the scene's three parts.
+    private(set) var storyChanged = false
+    /// Seconds every live record is moved later (LiveRecord.shifted): the dev time skip's skew, so the sessions writing now stay current
+    /// for a sim running ahead. Always 0 outside a dev build. A change re-reads the records at the next refresh.
+    var liveShift: TimeInterval = 0
+    private var appliedShift: TimeInterval = 0
 
     /// Re-reads if the file changed (by mtime, size and inode) or `force`.
     /// Returns which parts changed.
     func refresh(force: Bool = false) -> (farm: Bool, live: Bool, areas: Bool) {
+        storyChanged = false
         refreshStorePath()
         var st = stat()
         guard stat(storePath, &st) == 0 else { return (false, false, false) }
         let mtime = Date(timeIntervalSince1970: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9)
         let next = (mtime, Int(st.st_size), UInt64(st.st_ino))
-        if !force, let stamp, stamp == next { return (false, false, false) }
+        if !force, let stamp, stamp == next, appliedShift == liveShift { return (false, false, false) }
         stamp = next
         guard st.st_size <= StoreLimits.fileBytes, let data = FileManager.default.contents(atPath: storePath),
               let parts = storeSlices(data) else { return (false, false, false) }
@@ -248,16 +273,17 @@ final class StoreSource {
                 farm = next
             }
         }
-        if parts.live != slices.live {
+        if parts.live != slices.live || appliedShift != liveShift {
             var records: [String: LiveRecord] = [:]
             for (token, bytes) in parts.live {
-                if let old = live[token], slices.live[token] == bytes { records[token] = old; continue }
+                if let old = live[token], slices.live[token] == bytes, appliedShift == liveShift { records[token] = old; continue }
                 if let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], let record = LiveRecord(object) {
-                    records[token] = record
+                    records[token] = record.shifted(by: liveShift)
                 }
             }
             liveChanged = records != live
             live = records
+            appliedShift = liveShift
         }
         if parts.areas != slices.areas {
             // A missing, oversized or unreadable `areas` is no areas: every camp is then drawn plain.
@@ -266,6 +292,7 @@ final class StoreSource {
             areasChanged = next != areas
             areas = next
         }
+        storyChanged = parts.story != slices.story && parts.story != nil
         slices = parts
         return (farmChanged, liveChanged, areasChanged)
     }

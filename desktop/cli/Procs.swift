@@ -57,6 +57,7 @@ func terminateAll() {
 struct Beat: Equatable {
     var stamp: String?
     var waiting: Bool
+    var migrating = false   // the app is upgrading world.db (display only; the migration marker decides)
     var age: Double         // seconds since the file was written
 }
 
@@ -75,10 +76,47 @@ func beatFiles(liveOnly: Bool = false, reap: Bool = false) -> [Int32: Beat] {
         var st = stat()
         guard stat(d + "/" + n, &st) == 0 else { continue }
         let mtime = Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9
-        out[pid] = Beat(stamp: j["stamp"]?.string, waiting: j["waiting"]?.truthy ?? false, age: Clock.now - mtime)
+        out[pid] = Beat(stamp: j["stamp"]?.string, waiting: j["waiting"]?.truthy ?? false, migrating: j["migrating"]?.truthy ?? false, age: Clock.now - mtime)
     }
     return out
 }
+
+// ---- the migration marker ----
+
+/// A world.db migration the app is running now, from JEB_HOME/world-migrating ({"pid","from","to","at"}).
+struct Migration: Equatable {
+    var pid: Int32
+    var from: Int
+    var to: Int
+    var at: Double          // epoch seconds
+}
+
+/// A marker older than this is not trusted: a migration that long is a stuck or dead one.
+let migrationMaxAge = 600.0
+
+/// Whether `pid` is a JebDesktop process, by its executable's name (the dev build is JebDesktop.dev).
+func isJebDesktopPid(_ pid: Int32) -> Bool {
+    var buffer = [CChar](repeating: 0, count: 4096)
+    guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+    return isJebDesktopName((String(cString: buffer) as NSString).lastPathComponent)
+}
+
+func isJebDesktopName(_ name: String) -> Bool { name == "JebDesktop" || name == "JebDesktop.dev" }
+
+/// The running migration, or nil. Live means the marker's pid exists, that pid is a JebDesktop (a recycled pid is not),
+/// and the marker is younger than `migrationMaxAge`. It never opens world.lock or world.db: taking that lock would make
+/// the app's own open fail as busy. `isDesktop` is the seam tests use for the process check.
+func migrationRunning(home: String = stateHome, now: Double = Clock.now, isDesktop: (Int32) -> Bool = isJebDesktopPid) -> Migration? {
+    guard let j = Json.load(home + "/world-migrating"), j.object != nil,
+          let pid = j["pid"]?.int.flatMap({ Int32(exactly: $0) }), pid > 1, let from = j["from"]?.int, let to = j["to"]?.int, let at = j["at"]?.double else { return nil }
+    guard now - at < migrationMaxAge else { return nil }
+    if kill(pid, 0) != 0 && errno == ESRCH { return nil }
+    guard isDesktop(pid) else { return nil }
+    return Migration(pid: pid, from: from, to: to, at: at)
+}
+
+/// The notice `quit` prints while the app is upgrading its data (the app delays its own exit; this only says why).
+let migrationQuitNotice = "Jeb is upgrading its data and will quit when it finishes"
 
 /// The marker the watchdog honours: quit stays quit until a login or `jebctl start`.
 func writeQuitMarker() {
@@ -109,6 +147,17 @@ func spawnDetached(_ argv: [String], env: [String: String], output: String? = ni
     defer { for p in cargv + cenv { free(p) } }
     var pid: pid_t = 0
     return posix_spawn(&pid, argv[0], &actions, &attr, &cargv, &cenv) == 0
+}
+
+/// Waits for each pid to exit, at most `seconds` in all. True when all are gone.
+func waitPids(_ pids: [Int32], seconds: Double) -> Bool {
+    var left = seconds
+    while left > 0 {
+        if pids.allSatisfy({ kill($0, 0) != 0 && errno == ESRCH }) { return true }
+        Clock.sleep(0.25)
+        left -= 0.25
+    }
+    return pids.allSatisfy { kill($0, 0) != 0 && errno == ESRCH }
 }
 
 /// Wait for --wait-pid to exit, at most 120 s. True once it is gone (or none was given).

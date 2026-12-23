@@ -1,0 +1,39 @@
+pipeline phase=all scenario=silence model=stub days=3 seed=424242
+== day 2026-06-01
+2026-06-01 08:00:00  outage count {"days":0,"flag":false}
+2026-06-01 11:00:00  ask written slot=am ask#1 {}
+2026-06-01 11:00:00  mod: silent for ask#1
+2026-06-01 11:15:00  local plan slot=am ask#1 {"marked":true}
+2026-06-01 14:00:00  ask written slot=pm ask#2 {}
+2026-06-01 14:00:00  mod: silent for ask#2
+2026-06-01 14:15:00  local plan slot=pm ask#2 {"marked":true}
+== day 2026-06-02
+2026-06-02 08:00:00  outage count {"days":1,"flag":false}
+2026-06-02 11:00:00  ask written slot=am ask#3 {}
+2026-06-02 11:00:00  mod: silent for ask#3
+2026-06-02 11:15:00  local plan slot=am ask#3 {"marked":true}
+2026-06-02 14:00:00  ask written slot=pm ask#4 {}
+2026-06-02 14:00:00  mod: silent for ask#4
+2026-06-02 14:15:00  local plan slot=pm ask#4 {"marked":true}
+== day 2026-06-03
+2026-06-03 08:00:00  outage count {"days":2,"flag":false}
+2026-06-03 11:00:00  ask written slot=am ask#5 {}
+2026-06-03 11:00:00  mod: silent for ask#5
+2026-06-03 11:15:00  local plan slot=am ask#5 {"marked":true}
+2026-06-03 14:00:00  ask written slot=pm ask#6 {}
+2026-06-03 14:00:00  mod: silent for ask#6
+2026-06-03 14:15:00  local plan slot=pm ask#6 {"marked":true}
+== asks
+2026-06-01 | am | local | 1
+2026-06-01 | pm | local | 1
+2026-06-02 | am | local | 1
+2026-06-02 | pm | local | 1
+2026-06-03 | am | local | 1
+2026-06-03 | pm | local | 1
+== entities
+== beats
+== log
+== thread
+== counts
+interpretations: 0
+plants: 0

@@ -1,0 +1,93 @@
+{
+ "name": "lead",
+ "start": "2026-10-21 12:00:00",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "two idle",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    },
+    "bb22": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 120,
+   "beat": 30
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "pose": "edit",
+    "busy": true
+   },
+   "tag": "aa11 busy"
+  },
+  {
+   "op": "wait",
+   "s": 120,
+   "beat": 30
+  },
+  {
+   "op": "patch",
+   "token": "bb22",
+   "set": {
+    "line": "Howdy there.",
+    "_said": 1,
+    "pose": "read"
+   },
+   "tag": "bb22 busy-pose and talking"
+  },
+  {
+   "op": "wait",
+   "s": 120,
+   "beat": 30
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "busy": false,
+    "pose": "none"
+   },
+   "tag": "aa11 done"
+  },
+  {
+   "op": "wait",
+   "s": 300,
+   "beat": 30
+  },
+  {
+   "op": "patch",
+   "token": "bb22",
+   "set": {
+    "pose": "none"
+   },
+   "tag": "bb22 done"
+  },
+  {
+   "op": "wait",
+   "s": 300,
+   "beat": 30
+  },
+  {
+   "op": "live",
+   "tag": "aa11 gone",
+   "records": {
+    "bb22": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 120,
+   "beat": 30
+  }
+ ]
+}

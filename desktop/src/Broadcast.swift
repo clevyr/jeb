@@ -33,6 +33,7 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 final class BroadcastWindow: NSObject, NSWindowDelegate {
     static let size = CGSize(width: 1280, height: 720) // the scene's size in points, at 2x
@@ -69,7 +70,7 @@ final class BroadcastWindow: NSObject, NSWindowDelegate {
         return Layout(frame: r, visible: r, backing: 2)
     }
 
-    init(art: Art, farm: Farm, live: [String: LiveRecord], story: Story, activate: Bool, follows: Bool = true) {
+    init(art: Art, farm: Farm, live: [String: LiveRecord], snapshot: @escaping SnapshotProvider, activate: Bool, follows: Bool = true) {
         self.follows = follows
         let sky = skyColours(hour: hourNow()).low
         let skyColour = NSColor(srgbRed: CGFloat(sky & 255) / 255, green: CGFloat(sky >> 8 & 255) / 255, blue: CGFloat(sky >> 16 & 255) / 255, alpha: 1)
@@ -89,7 +90,7 @@ final class BroadcastWindow: NSObject, NSWindowDelegate {
         window.contentView = host
         camera.anchorPoint = .zero
         root.addSublayer(camera)
-        scene = FarmScene(art: art, layout: Self.layout(), farm: farm, live: live, story: story, in: camera)
+        scene = FarmScene(art: art, layout: Self.layout(), farm: farm, live: live, snapshot: snapshot, in: camera)
         super.init()
         window.delegate = self
         let restored = window.setFrameUsingName("JebBroadcast")
@@ -110,7 +111,7 @@ final class BroadcastWindow: NSObject, NSWindowDelegate {
     func replaceScene(art: Art) {
         let old = scene
         CATransaction.begin()
-        scene = FarmScene(art: art, layout: old.layout, farm: old.farm, live: old.live, story: old.story, in: camera)
+        scene = FarmScene(art: art, layout: old.layout, farm: old.farm, live: old.live, snapshot: old.snapshot, in: camera)
         if !old.running { scene.setRunning(false) }
         old.tearDown()
         quiet { old.world.removeFromSuperlayer() }

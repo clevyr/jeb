@@ -19,5 +19,11 @@
   "secrets": { "keychainService": "com.jeb.connector.sim", "accounts": [] },
   "network": { "hosts": [] },
   "limits": { "eventsPerMinute": 30, "maxLineBytes": 16384 },
+  "jobs": [
+    { "id": "ok", "every": "1h", "argv": ["job", "ok"], "timeout": "10s" },
+    { "id": "fail", "every": "1h", "argv": ["job", "fail"], "timeout": "10s" },
+    { "id": "crash", "every": "1h", "argv": ["job", "crash"], "timeout": "10s" },
+    { "id": "hang", "every": "1h", "argv": ["job", "hang"], "timeout": "2s" }
+  ],
   "integrity": null
 }

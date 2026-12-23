@@ -1,0 +1,3 @@
+geometry place home roots 1 farm 1 camp 0 road 0
+stage cast p2/2 t0/0 c0/0 place=water sprites=1
+step t=T start cast=1/1 tree=1/1 roots=1 farm=1 camp=0 road=0 sessions=0 place=home phase=stay queue= to=- reason=- acting=- step=-1 area=- arealines=0 cast=p2t0c0@place+s1 line=A woman watches a hawk.

@@ -59,21 +59,30 @@ enum C {
         #"on\(\s*['"`]prompt\.(compose|section|context|attachment)"#, #"on\(\s*['"`]attribution\.text"#,
         #"component: '(UserMessage|AssistantMessage|ToolUse|ToolResult|ToolGroup|AskUserQuestion|InfoNotice|CommandOutput)'"#,
         #"\beval\("#, #"new Function\("#,
+        // Jeb never acts: no tool, agent, prompt, session or config writes, and no gating of Claude's tools.
+        #"\$\.tool\.(call|register|check)"#, #"\$\.agent\.(spawn|register)"#, #"\$\.prompt\.(submit|fill|suggest)"#,
+        #"\$\.session\.(send|append)"#, #"\$\.mcp\.connect"#, #"\$\.config\.set"#, #"on\(\s*['"`]tool\.check"#,
     ]
     static let creativeFiles = [".creative-brief.md", ".creative-changelog.md", ".creative-hint.txt", ".creative-summary.md"]
     /// Every file a gated build may contain (relative path, whole match). D7: no art sources.
     static let allowedFiles = [
-        #"hooks/[^/]+\.tsx?"#, #"hooks/hooks\.json"#, #"tests/[^/]+\.test\.tsx"#, #"types/index\.d\.ts"#, #"art/out/.+\.(png|gif)"#,
+        #"hooks/[^/]+\.tsx?"#, #"hooks/hooks\.json"#, #"tests/[^/]+\.test\.tsx"#, #"tests/fixtures/(world-view-contract|story-contract|slackdir-vector|slack-harvest-samples)\.ts"#, #"types/index\.d\.ts"#, #"art/out/.+\.(png|gif)"#,
         #"tsconfig\.json"#, #"\.claude-plugin/plugin\.json"#, #"\.claude-plugin/icon\.png"#, #"\.claude-plugin/types/.+"#,
     ]
     /// What a build may not change at all (D7 and decision 1b: pixel-art.ts joins the pinned list).
     static let pinnedFiles = [
         "hooks/hooks.json", ".claude-plugin/plugin.json", ".claude-plugin/icon.png", "tsconfig.json", "hooks/signals.ts",
         "hooks/surprise.ts", "hooks/news.ts", "hooks/pixel-art.ts", "hooks/areas.ts", "tests/guard.test.tsx",
+        "hooks/slack-read.ts", "hooks/observe.ts", "tests/fixtures/world-view-contract.ts", "tests/fixtures/story-contract.ts", "hooks/slack-dir.ts", "hooks/slack-crypto.ts",
+        "tests/fixtures/slackdir-vector.ts", "hooks/slack-harvest.ts", "tests/fixtures/slack-harvest-samples.ts", "hooks/slack-fetch.ts",
+        // The mod's one file read and one MCP call: a build cannot point them at another file or tool (see pinned-io.test.tsx).
+        "hooks/app-file.ts", "hooks/slack-call.ts",
+        // The story prompt and parser, and the test that holds what the ask sends.
+        "hooks/story.ts", "tests/story.test.tsx",
     ]
     /// Tests that hold the guarantees; they stay word for word.
-    static let lockedTests = ["guard.test.tsx", "perf.test.tsx", "lore.test.tsx", "drops.test.tsx"]
-    static let pinnedLines = [("hooks/drops.ts", #"\bMODEL_DAILY_CAP\s*[:=]"#)]
+    static let lockedTests = ["guard.test.tsx", "perf.test.tsx", "lore.test.tsx", "drops.test.tsx", "slack-read.test.tsx", "slack-dir.test.tsx", "slack-harvest.test.tsx", "slack-fetch.test.tsx", "pinned-io.test.tsx", "story.test.tsx"]
+    static let pinnedLines = [("hooks/drops.ts", #"\bMODEL_DAILY_CAP\s*[:=]"#), ("hooks/story.ts", #"\bSTORY_DAILY_CAP\s*[:=]"#)]
     /// The engine regenerates it, so the builder's copy is never used or synced.
     static let typesDir = [".claude-plugin", "types"]
     // Categories from `claude plugin validate --json` that may not gain items, and ones that may.

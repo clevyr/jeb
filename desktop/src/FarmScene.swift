@@ -10,7 +10,7 @@
 //     camp: the camp of the session Jeb is visiting (Camp.swift)
 //     road: the walk between two places (Road.swift)
 //   the one Jeb and Blue (Cast.swift), at whichever place is on show
-//   which place, and the story's lines, come from the App's one Story (Story.swift)
+//   which place, and the story's lines, come from the App's one Sim's snapshot (JebSim/Sim.swift)
 //
 // Nothing runs per frame in the app. What stands still is layer contents painted
 // once and repainted only when its inputs change (the farm, a live record, the
@@ -23,23 +23,24 @@
 
 import AppKit
 import QuartzCore
+import JebSim
 
 let applyLog = env["JEB_APPLY_LOG"] == "1"
-func isNightHour(_ hour: Int) -> Bool { hour >= 21 || hour < 6 }
 
-/// The moon's frame (0-7, new to waning) on `date`: its age in the synodic month, in eighths.
-func moonPhase(_ date: Date) -> Int {
-    let days = date.timeIntervalSince1970 / 86_400 + 2440587.5 - 2451550.1
-    let phase = (days.truncatingRemainder(dividingBy: 29.530588853) / 29.530588853 + 1).truncatingRemainder(dividingBy: 1)
-    return Int((phase * 8).rounded()) % 8
-}
+/// The sim clock's now; JEB_NOW (AppConfig.fixedNow) fixes it in the system clock (SimClock.swift).
+func nowDate() -> Date { simClock.now }
 
-/// The clock: the real one, or a fixed moment for a fixture render (JEB_NOW, ms since the epoch).
-let fixedNow: Date? = env["JEB_NOW"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
-func nowDate() -> Date { fixedNow ?? Date() }
+/// The wall time of sim time `simNow`: the dev time skip's skew taken off (0 outside a skipped dev run).
+func wallDate(_ simNow: Date) -> Date { simNow.addingTimeInterval(-((simClock as? SystemSimClock)?.skew ?? 0)) }
+
+/// Where a scene pulls the sim's snapshot from, given the night flag it was drawn with.
+typealias SnapshotProvider = (_ isNight: Bool) -> SimSnapshot
+
+/// The installed clock (the system one until a script or test swaps it).
+var simClock: SimClock = SystemSimClock(fixed: nil)
 
 func hourNow() -> Double {
-    if let fixed = ProcessInfo.processInfo.environment["JEB_HOUR"].flatMap(Double.init) { return fixed }
+    if let fixed = appConfig.fixedHour { return fixed }
     let c = Calendar.current.dateComponents([.hour, .minute], from: nowDate())
     return Double(c.hour ?? 12) + Double(c.minute ?? 0) / 60
 }
@@ -87,46 +88,31 @@ struct Layout: Equatable {
 let animKinds = Set((env["JEB_ANIMS"] ?? "clouds,smoke,leaves,stars,band").split(separator: ",").map(String.init))
 func animOn(_ kind: String) -> Bool { animKinds.contains(kind) }
 
-/// Scene-time callbacks on one main-thread timer, read from the scene's own layer
-/// clock, so a pause holds them exactly where they were.
+/// Scene-time callbacks: a facade over one `stage:<n>` lane of the sim clock (SimClock.swift). The lane's time is the
+/// scene's own: pausing it freezes every remaining time, so a pause holds the callbacks exactly where they were.
 final class SceneClock {
-    private var events: [(at: CFTimeInterval, seq: Int, key: String?, block: () -> Void)] = []
-    private var timer: Timer?
-    private var seq = 0
-    private let now: () -> CFTimeInterval
-    var running = true { didSet { reschedule() } }
-    private(set) var fired = 0
+    private static var made = 0
+    private let clock: SimClock
+    private let lane: SimLane
+    var running = true {
+        didSet {
+            guard running != oldValue else { return }
+            if running { clock.resume(lane) } else { clock.pause(lane) }
+        }
+    }
+    var fired: Int { clock.fired(in: lane) }
 
-    init(now: @escaping () -> CFTimeInterval) { self.now = now }
+    init() {
+        Self.made += 1
+        clock = simClock
+        lane = .stage(String(Self.made))
+    }
 
     func after(_ seconds: Double, key: String? = nil, _ block: @escaping () -> Void) {
-        if let key { events.removeAll { $0.key == key } }
-        seq += 1
-        events.append((now() + seconds, seq, key, block))
-        reschedule()
+        clock.schedule(after: seconds, lane: lane, key: key, block)
     }
 
-    func stop() { timer?.invalidate(); timer = nil; events = [] }
-
-    private func reschedule() {
-        timer?.invalidate()
-        timer = nil
-        guard running, let next = events.map(\.at).min() else { return }
-        let t = Timer(timeInterval: max(0.001, next - now()), repeats: false) { [weak self] _ in self?.fire() }
-        t.tolerance = 0.03
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
-    }
-
-    private func fire() {
-        fired += 1
-        let t = now() + 0.002
-        let due = events.filter { $0.at <= t }.sorted { ($0.at, $0.seq) < ($1.at, $1.seq) }
-        let ids = Set(due.map(\.seq))
-        events.removeAll { ids.contains($0.seq) }
-        for e in due { e.block() }
-        reschedule()
-    }
+    func stop() { clock.cancel(lane: lane) }
 }
 
 /// Changes to layers without Core Animation's implicit fades and slides.
@@ -146,7 +132,7 @@ final class FarmScene {
     private(set) var live: [String: LiveRecord]
 
     let world = CALayer()
-    private lazy var clock = SceneClock { [unowned self] in self.worldNow }
+    private let clock = SceneClock()
     private(set) var running = true
     private let tick = 1 / calmHz // the calm step clock: every calm change on a tick (a tenth of a second, adaptive)
     private let calmRange = CAFrameRateRange(minimum: Float(min(10, calmFps)), maximum: Float(calmFps), preferred: Float(calmFps))
@@ -154,7 +140,9 @@ final class FarmScene {
 
     private let sky = CALayer(), sunOrMoon = CALayer()
     private var skyKey: (UInt32, UInt32)?
-    let story: Story
+    /// What the sim says is true now, for the night flag this scene was drawn with (the Sim's snapshot).
+    let snapshot: SnapshotProvider
+    private var snap: SimSnapshot!
     /// The one place in the tree: its root, its land, and whichever of the three it is.
     private var placeRoot: CALayer?
     private var land: CALayer?
@@ -170,6 +158,8 @@ final class FarmScene {
     private(set) var sessionCount = 0
     private(set) var placeKind = "home"
     private(set) var queueLength = 0
+    /// What the Stage's budget chose to draw of the story cast, in the measuring form (`p1/1 t0/0 c4/30 place=-`; "-" when none): Bench prints it.
+    var stageDebug = "-"
     private let month = Calendar.current.component(.month, from: nowDate())
     private(set) var updates = 0
 
@@ -178,12 +168,12 @@ final class FarmScene {
     private var homeExtras: [CALayer] = []
     private var act = 0
 
-    init(art: Art, layout: Layout, farm: Farm, live: [String: LiveRecord], story: Story, in host: CALayer) {
+    init(art: Art, layout: Layout, farm: Farm, live: [String: LiveRecord], snapshot: @escaping SnapshotProvider, in host: CALayer) {
         self.art = art
         self.layout = layout
         self.farm = farm
         self.live = live
-        self.story = story
+        self.snapshot = snapshot
         valley = Valley(layout: layout)
         isNight = isNightHour(Int(hourNow()))
         quiet {
@@ -197,6 +187,7 @@ final class FarmScene {
             if env["JEB_BENCH_FREEZE"] == "1" {
                 world.timeOffset = world.convertTime(CACurrentMediaTime(), from: nil)
                 world.speed = 0
+                clock.running = false // the scene's lane stands still with the world clock
             }
             homeClock = FrameClock(frame0: 0, at: worldNow, period: 6 * tickSeconds, frozen: false)
             build()
@@ -324,7 +315,8 @@ final class FarmScene {
         let shown = live.filter { $0.value.isCurrent(now: now) && !$0.value.hidden }
 
         sessionCount = shown.count
-        let view = story.view(now: now)
+        snap = snapshot(isNight)
+        let view = snap.story
         placeKind = view.kindName
         queueLength = view.queue
         showPlace(view, arriving: arriving && !reanchor)
@@ -374,7 +366,7 @@ final class FarmScene {
         placeRoot = root
         land = ground
         landKey = ""
-        let theme = v.kind == .camp ? v.token.flatMap { story.theme(forArea: (live[$0] ?? story.record(of: $0))?.area) } : nil
+        let theme = v.kind == .camp ? v.token.flatMap { snap.theme(forArea: (live[$0] ?? snap.record(of: $0))?.area) } : nil
         paintLandNow(variant: v.kind == .home ? 0 : v.kind == .road ? 1 : 2 + Int(hashOf(v.token ?? "") % 4), theme: theme)
         let strip: CALayer
         switch v.kind {
@@ -424,18 +416,13 @@ final class FarmScene {
     /// other one, and, from the lead's record (the session he acts out), its truck, happenings and visitors, with the one Jeb and Blue.
     private func updateHome(_ v: StoryView, shown: [String: LiveRecord], now: Date) {
         guard let homestead else { return }
-        var m = FarmMoment()
-        let ordered = shown.sorted { ($0.value.at, $0.key) < ($1.value.at, $1.key) }
+        let snap = self.snap.farm // the meaning half and the registered systems, from the sim
+        var m = FarmMoment(snap)
         let acting = v.acting.flatMap { shown[$0] }
-        m.lanterns = shown.count - (acting == nil ? 0 : 1)
-        m.liveSquares = ordered.map { $0.value.live }
-        for (_, r) in ordered {
-            let ck = FrameClock(frame0: r.frame, at: worldTime(ofWallMs: r.at), period: r.framePeriod, frozen: r.still)
-            if r.stitch && m.stitch == nil { m.stitch = ck }
-            if r.rainbow { m.rainbow = true }
-            if r.wet { m.wet = true }
-            if r.star > m.star { m.star = r.star; m.starClock = ck }
-        }
+        // The frame clocks the snapshot's meaning names a session for.
+        func clock(of r: LiveRecord) -> FrameClock { FrameClock(frame0: r.frame, at: worldTime(ofWallMs: r.at), period: r.framePeriod, frozen: r.still) }
+        m.stitch = snap.stitchToken.flatMap { shown[$0] }.map(clock)
+        m.starClock = snap.starToken.flatMap { shown[$0] }.map(clock)
         if let r = acting, let token = v.acting {
             if actingToken != token { actingStable = nil; actingToken = token }
             let ck = bandClock(for: r, scene: self, stable: &actingStable)
@@ -444,13 +431,11 @@ final class FarmScene {
             if let e = r.event { m.events.append((e, ck, r.at)) }
             if let t = r.truck { m.trucks.append((t, ck, r.at, token)) }
             if r.fx.contains("puff") { m.puff = ck }
-            if r.act == "chase" && r.pose == "none" && r.mood != "working" && r.truck == nil && !isNight { m.chasing = true }
         } else {
             actingStable = nil; actingToken = nil
         }
-        m.storyLine = v.line
         homeActing = acting != nil
-        homestead.update(farm: farm, moment: m, home: homeClock)
+        homestead.update(farm: farm, moment: m, home: homeClock, cast: v.cast, slot: v.phase == .arrive ? .arrive : .stay)
         // His line is up for 8 s: look again when it goes.
         if v.line == nil, let r = acting, r.isTalking(now: now) { refresh(after: max(0.05, (r.saidAt + 8000 - now.timeIntervalSince1970 * 1000) / 1000)) }
     }
@@ -458,11 +443,11 @@ final class FarmScene {
     /// The camp of the session he is visiting; once it has ended, its last record, waving him off.
     private func updateCamp(_ v: StoryView, shown: [String: LiveRecord], now: Date) {
         guard let camp, let token = v.token else { return }
-        var r = shown[token] ?? story.record(of: token) ?? LiveRecord(["v": 1, "at": now.timeIntervalSince1970 * 1000, "frame": 0])!
+        var r = shown[token] ?? snap.record(of: token) ?? LiveRecord(["v": 1, "at": now.timeIntervalSince1970 * 1000, "frame": 0])!
         if v.goodbye || shown[token] == nil { r = goodbyeRecord(r) }
-        let theme = story.theme(forArea: r.area)
+        let theme = snap.theme(forArea: r.area)
         paintLandNow(variant: landVariant, theme: theme) // the area may have been read since he arrived
-        camp.update(farm: farm, record: r, line: v.line, theme: theme)
+        camp.update(farm: farm, record: r, line: v.line, cast: v.cast, slot: v.phase == .arrive ? .arrive : .stay, theme: theme)
         if v.line == nil, r.isTalking(now: now) { refresh(after: max(0.05, (r.saidAt + 8000 - now.timeIntervalSince1970 * 1000) / 1000)) }
     }
 
@@ -476,7 +461,7 @@ final class FarmScene {
 
     private func updateRoad(_ v: StoryView, now: Date) {
         guard let road, let trip = v.trip else { return }
-        road.update(trip: trip, line: v.line, now: now, jebX: CampLayout(width: valley.farmWidth).jebX)
+        road.update(trip: trip, line: v.line, cast: v.cast, now: now, jebX: CampLayout(width: valley.farmWidth).jebX)
     }
 
     /// A clump of pines at a camp's left edge, in front of what drives in from there.

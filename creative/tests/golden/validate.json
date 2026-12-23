@@ -127,6 +127,8 @@
               "clock.every",
               "clock.now",
               "env.get",
+              "fs.read",
+              "mcp.call",
               "model.complete",
               "session.id",
               "session.repo",

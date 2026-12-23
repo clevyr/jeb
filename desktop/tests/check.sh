@@ -6,8 +6,8 @@
 #   The Swift tools (the probe jebctl, dev/release/release, desktop/gates/jebgates, art/jebart) run with the clock and pid pinned
 #   through JEB_TEST_NOW / JEB_TEST_PID.
 #   --only <prefix> only the goldens whose path starts with <prefix>, e.g. runtime/follow or release/steps/auto-minor;
-#                   --only dev-run runs just dev/run's own test (desktop/tests/dev-run.sh), --only defaults just run-defaults-test.sh
-#                   --only sanitize just run-sanitize-test.sh, --only connector-host just run-connector-host-test.sh, --only sim just plugins/sim/tests/run-sim-test.sh (the connector simulator)
+#                   --only dev-run runs just dev/run's own test (desktop/tests/dev-run.sh), --only defaults just run-defaults-test.sh, --only devmark just run-devmark-test.sh, --only devskip just run-devskip-test.sh (the dev time skip's saved skew), --only devtrace just run-devtrace-test.sh (the dev trace), --only devrecord just run-devrecord-test.sh (the dev recorder and replay), --only inspector just run-inspector-test.sh (the dev story inspector), --only pipeline just run-pipeline-test.sh (the story pipeline driver and goldens), --only handoff just run-handoff-test.sh, --only store-delivery just run-store-delivery-test.sh
+#                   --only sanitize just run-sanitize-test.sh, --only connector-host just run-connector-host-test.sh, --only world just run-world-test.sh, --only job-queue just run-job-queue-test.sh, --only scope just run-scope-test.sh, --only slackdir just run-slackdir-test.sh, --only sim just plugins/sim/tests/run-sim-test.sh (the connector simulator), --only simday just run-simday-test.sh (the sim-day golden), --only simtool just run-simtool-test.sh (the jebsim tool and its play golden), --only jebsim just run-jebsim-test.sh (the JebSim module), --only story-beats just run-story-beats-test.sh (the story-beats goldens), --only kitpaint just run-kitpaint-test.sh (the kit paint golden)
 #   --update        write the produced files into desktop/tests/golden (for intentional deviations; review the diff)
 #   --render        also run the parity compare against the frozen band-out.txt (needs a built desktop/src/JebDesktop)
 #
@@ -33,10 +33,29 @@ done
 EXTRA=0
 case "$ONLY" in ""|dev-run*) sh "$ROOT/desktop/tests/dev-run.sh" || EXTRA=1;; esac
 case "$ONLY" in ""|defaults*) sh "$ROOT/desktop/tests/run-defaults-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|devmark*) sh "$ROOT/desktop/tests/run-devmark-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|devskip*) sh "$ROOT/desktop/tests/run-devskip-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|devtrace*) sh "$ROOT/desktop/tests/run-devtrace-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|inspector*) sh "$ROOT/desktop/tests/run-inspector-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|devrecord*) sh "$ROOT/desktop/tests/run-devrecord-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|pipeline*) sh "$ROOT/desktop/tests/run-pipeline-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|handoff*) sh "$ROOT/desktop/tests/run-handoff-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|store-delivery*) sh "$ROOT/desktop/tests/run-store-delivery-test.sh" || EXTRA=1;; esac
 case "$ONLY" in ""|sanitize*) sh "$ROOT/desktop/tests/run-sanitize-test.sh" || EXTRA=1;; esac
 case "$ONLY" in ""|connector-host*) sh "$ROOT/desktop/tests/run-connector-host-test.sh" || EXTRA=1;; esac
-case "$ONLY" in ""|sim*) sh "$ROOT/plugins/sim/tests/run-sim-test.sh" || EXTRA=1;; esac
-case "$ONLY" in dev-run*|defaults*|sanitize*|connector-host*|sim*) exit $EXTRA;; esac
+case "$ONLY" in ""|world*) sh "$ROOT/desktop/tests/run-world-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|job-queue*) sh "$ROOT/desktop/tests/run-job-queue-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|scope*) sh "$ROOT/desktop/tests/run-scope-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|slackdir*) sh "$ROOT/desktop/tests/run-slackdir-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|slackharvest*) sh "$ROOT/desktop/tests/run-slackharvest-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|slackwhitelist*) sh "$ROOT/desktop/tests/run-slackwhitelist-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|sim|sim[!dt]*) sh "$ROOT/plugins/sim/tests/run-sim-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|simday*) sh "$ROOT/desktop/tests/run-simday-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|simtool*) sh "$ROOT/desktop/tests/run-simtool-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|jebsim*) sh "$ROOT/desktop/tests/run-jebsim-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|story-beats*) sh "$ROOT/desktop/tests/run-story-beats-test.sh" || EXTRA=1;; esac
+case "$ONLY" in ""|kitpaint*) sh "$ROOT/desktop/tests/run-kitpaint-test.sh" || EXTRA=1;; esac
+case "$ONLY" in dev-run*|defaults*|devmark*|devskip*|devtrace*|devrecord*|inspector*|pipeline*|handoff*|store-delivery*|sanitize*|connector-host*|world*|job-queue*|scope*|slackdir*|slackharvest*|slackwhitelist*|sim*|simtool*|jebsim*|story-beats*|kitpaint*) exit $EXTRA;; esac
 TMP=${TMPDIR:-/tmp}; TMP=${TMP%/}      # macOS's default TMPDIR ends in "/"; a "//" in a path would dodge the normalizer
 
 # build the checker when a source is newer than the binary. Explicit file list.

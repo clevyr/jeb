@@ -1,0 +1,4 @@
+{"v":1,"name":"job-ok","seed":21,"onShutdown":"comply","onEOF":"exit",
+ "steps":[{"emit":"connector.status","data":{"state":"connected","retryAfterS":0}},
+          {"emit":"slack.presence","data":{"kind":"meeting","untilMin":30}},
+          {"exit":0}]}

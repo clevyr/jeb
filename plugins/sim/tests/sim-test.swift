@@ -26,7 +26,7 @@ let fm = FileManager.default
 
 let required = ["quiet-day", "busy-morning", "in-a-meeting", "new-townsfolk", "token-revoked", "event-flood", "reply-flood", "hostile-token",
                 "hostile-oversize-token", "hostile-bad-json", "hostile-seq", "one-mib-line", "ignore-shutdown", "crash-loop", "old-protocol",
-                "init-silent", "ping-silent", "no-read", "stderr-flood", "canary"]
+                "init-silent", "ping-silent", "no-read", "stderr-flood", "canary", "job-ok", "job-hang", "job-crash", "job-fail"]
 var scenarios: [String: SimScenario] = [:]
 let files = ((try? fm.contentsOfDirectory(atPath: scenarioDir)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
 yes("S1 scenario files found", !files.isEmpty)
@@ -236,6 +236,36 @@ check("S5 setup and forget log their argv", fm.contents(atPath: setupData + "/ar
 let noDataSetup = runSim(["setup"], cwd: quietCwd)
 check("S5 setup without a data dir exits 0", "\(noDataSetup.status)", "0")
 check("S5 setup without a data dir writes nothing", ((try? fm.contentsOfDirectory(atPath: quietCwd)) ?? ["?"]).joined(separator: ","), "")
+
+// job mode: `job <name>` runs the scenario job-<name> found beside the binary
+check("S5 parse job", SimOptions.parse(["job", "ok"])?.mode == .job("ok") ? "job" : "other", "job")
+yes("S5 job with no name is refused", SimOptions.parse(["job"]) == nil)
+yes("S5 job with extra arguments is refused", SimOptions.parse(["job", "ok", "x"]) == nil)
+let jobBeside = scratch("jobbin")
+try? fm.createDirectory(atPath: jobBeside, withIntermediateDirectories: true)
+try? fm.copyItem(atPath: binary, toPath: jobBeside + "/jeb-sim")
+try? fm.copyItem(atPath: scenarioDir, toPath: jobBeside + "/scenarios")
+func runJob(_ name: String) -> (status: Int32, out: String) {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: jobBeside + "/jeb-sim")
+    p.arguments = ["job", name]
+    let o = Pipe(), i = Pipe()
+    p.standardOutput = o
+    p.standardInput = i
+    p.standardError = FileHandle.nullDevice
+    try? p.run()
+    i.fileHandleForWriting.write(Data(initLine.utf8))
+    let data = o.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    try? i.fileHandleForWriting.close()
+    return (p.terminationReason == .uncaughtSignal ? -p.terminationStatus : p.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+let jobOk = runJob("ok")
+check("S5 job ok exits 0", "\(jobOk.status)", "0")
+yes("S5 job ok writes the handshake and two events", jobOk.out.split(separator: "\n").count == 4 && jobOk.out.contains("slack.presence"))
+check("S5 job fail exits 3", "\(runJob("fail").status)", "3")
+check("S5 job crash dies by a signal", "\(runJob("crash").status)", "\(-SIGKILL)")
+check("S5 an unknown job exits 2", "\(runJob("nope").status)", "2")
 
 // the watchdog ends a simulator that ignores shutdown and end of input
 let ignoreInput = Array((initLine + "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{\"reason\":\"app_quit\"}}\n").utf8)

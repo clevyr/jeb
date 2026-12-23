@@ -1,0 +1,168 @@
+{
+ "name": "calls-edges",
+ "start": "2026-10-21 06:00:00",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "live",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 120,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "event": {
+     "id": "bees",
+     "t": 12,
+     "dur": 70,
+     "v": 0
+    }
+   },
+   "tag": "raise event"
+  },
+  {
+   "op": "wait",
+   "s": 1500,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "event": null
+   },
+   "tag": "clear event"
+  },
+  {
+   "op": "wait",
+   "s": 300,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "hands": [
+     {
+      "plot": "tobacco",
+      "look": 2
+     }
+    ]
+   },
+   "tag": "raise hands"
+  },
+  {
+   "op": "wait",
+   "s": 1500,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "hands": null
+   },
+   "tag": "clear hands"
+  },
+  {
+   "op": "wait",
+   "s": 300,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "truck": {
+     "t": 3,
+     "load": "jar"
+    }
+   },
+   "tag": "raise ship"
+  },
+  {
+   "op": "wait",
+   "s": 1500,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "truck": null
+   },
+   "tag": "clear ship"
+  },
+  {
+   "op": "wait",
+   "s": 300,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "weather": {
+     "kind": "rain",
+     "plot": "all"
+    }
+   },
+   "tag": "raise weather"
+  },
+  {
+   "op": "wait",
+   "s": 1500,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "weather": null
+   },
+   "tag": "clear weather"
+  },
+  {
+   "op": "wait",
+   "s": 300,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "pose": "edit",
+    "busy": true
+   },
+   "tag": "busy on"
+  },
+  {
+   "op": "wait",
+   "s": 2400,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "pose": "none",
+    "busy": false
+   },
+   "tag": "busy off"
+  },
+  {
+   "op": "wait",
+   "s": 1200,
+   "beat": 60
+  }
+ ]
+}

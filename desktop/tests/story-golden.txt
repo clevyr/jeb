@@ -1,0 +1,362 @@
+== entities
+e26e805332605 figure postmaster 'Hattie Triplett' dormant anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"beard":"long","build":"stocky","form":"person","hair":"bald","hat":"cap","held":"bundle","lower":"trousers","main":"pine","rests":"ground","size":"s","skin":"tan","trim":"wood"},"src":"kit"} seen=12-11 11:00 trait=knows everybody's business
+edbb903da4a94 figure tinker 'Beulah Crabtree' dormant anchor=1 days=2 origin=local look={"b":2,"g":2,"kit":{"beard":"long","build":"slim","form":"person","hair":"bald","hat":"cap","held":"tool","lower":"overalls","main":"copper","rests":"ground","size":"m","skin":"pale","trim":"pine"},"src":"kit"} seen=12-11 11:00 trait=fixes what the farm breaks
+e5f3af949c58b figure neighbor 'Vesta Cantrell' gone anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"mustache","build":"slim","form":"person","hair":"short","held":"bundle","lower":"trousers","main":"grey","rests":"ground","size":"m","skin":"tan","trim":"dirt"},"src":"kit"} seen=12-10 14:00 trait=always brings a covered dish
+ea971979ede21 figure storyteller 'Jasper Harmon' gone anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"long","build":"broad","form":"person","hair":"long","hat":"bonnet","held":"tool","lower":"overalls","main":"denim","rests":"ground","size":"s","skin":"deep","trim":"corn"},"src":"kit"} seen=12-10 14:00 trait=spins a yarn out of nothin'
+e2630ee257408 place crossroads 'Badger Fork' here anchor=1 days=4 origin=local look={"b":2,"g":2,"kit":{"base":"path","form":"ground","main":"dirt","rests":"ground","size":"m","trim":"stone"},"src":"kit"} seen=12-15 14:00 trait=where the folks all pass through
+e0587724b15a5 figure tinker 'Hattie Sizemore' gone anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"mustache","build":"slim","form":"person","hair":"long","hat":"cap","held":"tool","lower":"overalls","main":"corn","rests":"ground","size":"s","skin":"brown","trim":"denim"},"src":"kit"} seen=12-11 11:00 trait=fixes what the farm breaks
+ede01098a9617 figure storyteller 'Ezra Yates' gone anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"long","build":"broad","form":"person","hair":"long","lower":"skirt","main":"corn","rests":"ground","size":"m","skin":"pale","trim":"pine"},"src":"kit"} seen=12-11 11:00 trait=spins a yarn out of nothin'
+e3fa22994d375 figure neighbor 'Lula Mabry' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"build":"slim","form":"person","hair":"short","hat":"bonnet","held":"lantern","lower":"trousers","main":"grey","rests":"ground","size":"m","skin":"deep","trim":"stone"},"src":"kit"} seen=12-14 11:00 trait=always brings a covered dish
+e5bb5e4128e56 figure postmaster 'Noble Hager' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"mustache","build":"stocky","form":"person","hair":"short","hat":"cap","held":"bundle","lower":"trousers","main":"white","rests":"ground","size":"l","skin":"deep","trim":"amber"},"src":"kit"} seen=12-14 11:00 trait=knows everybody's business
+e001f2a3a8e60 thing weathervane 'Ada's Churn' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"base":"tall","form":"object","main":"copper","material":"metal","rests":"ground","size":"s","top":"pointed","trim":"grey"},"src":"kit"} seen=12-15 14:00 trait=points wherever the wind says
+ea218e384542a figure postmaster 'Homer Wilder' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"mustache","build":"broad","form":"person","hair":"bald","hat":"cap","held":"bundle","lower":"trousers","main":"dirt","rests":"ground","size":"s","skin":"tan","trim":"white"},"src":"kit"} seen=12-15 14:00 trait=knows everybody's business
+ecb54c725bed1 figure lamplighter 'Ida Slone' here anchor=0 days=1 origin=local look={"b":2,"g":2,"kit":{"beard":"short","build":"broad","form":"person","hair":"braid","hat":"cap","held":"lantern","lower":"skirt","main":"stone","rests":"ground","size":"m","skin":"deep","trim":"denim"},"src":"kit"} seen=12-15 14:00 trait=keeps the lantern burning
+== gists
+i5db81db5d66a c0ba86e5a155b - local at=12-09 11:00 [the plow ain't stopped since sunup]
+i962e561469c2 cbbf74fd1435a - local at=12-09 11:00 [gossip's flyin' like sparrows]
+i39f0dc25a69e ccf69c2d366a8 - local at=12-10 11:00 [folks stand shoulder to shoulder]
+i7616a0594c7f c448ededbefa0 - local at=12-10 11:00 [news keeps comin' over the fence]
+ia8a2a2388010 cb0c846550cdd - local at=12-10 11:00 [a gate stands open and nobody's home]
+ibd0965387565 c10e61257d2cc - local at=12-10 11:00 [hands are full and the day is short]
+i0a34bec94f4b c4cfabfc66b1c - local at=12-11 11:00 [word travels quick down the lane]
+i6cb8479d02d8 c28a3a4c2fa09 - local at=12-11 11:00 [only the crickets keep working]
+iaf2b1dd2e96c c6988b2dbfb05 - local at=12-11 11:00 [chores stacked higher than the haymow]
+ib4a13164bd39 cf87548a1bcbf - local at=12-11 11:00 [plenty of friendly faces around]
+id0b96282081f c2933f68b9644 - local at=12-11 11:00 [old ways make room for new ones]
+i4e891188509a c43385af83837 - local at=12-14 11:00 [the farm hums like a hive]
+i82bd50dfdf64 c82cfc6ff734d - local at=12-14 11:00 [neighbors swapped stories by the stove]
+iadf1ab9a7a79 c8e2c541b27aa - local at=12-14 11:00 [everyone's got a tale to tell]
+i279c11e5ec39 c7cd47872e41b - local at=12-15 11:00 [a fresh furrow in another field]
+i3dba71309ca2 ce442a17693ff - local at=12-15 11:00 [the party line is busy again]
+i45949b4f669c ca9b5e5ce47c1 - local at=12-15 11:00 [the barn light never went out]
+i5aef79ee2893 cb0c846550cdd - local at=12-15 11:00 [somebody's overdue for supper]
+ic2dbf3eb9d15 c36d4bcfc4351 - local at=12-15 11:00 [everybody's elbow-deep in work]
+ic4f36cc99de1 c24ccc64d2b68 - local at=12-15 11:00 [company's gathered on the porch]
+== plants
+p3a03db40dbbf local mood sprouted target=edbb903da4a94 due=12-10 11:00..12-12 11:00 {"k":"mood"}
+p7ac2dff183f7 local weather sprouted target=e26e805332605 due=12-10 11:00..12-12 11:00 {"k":"weather"}
+p14a6d52e12fa local weather sprouted target=- due=12-11 11:00..12-12 11:00 {"k":"weather"}
+p46d87838d206 local visitor sprouted target=ea971979ede21 due=12-11 11:00..12-13 11:00 {"k":"visitor"}
+p4c7833e98dc6 local visitor sprouted target=- due=12-11 11:00..12-12 11:00 {"k":"visitor"}
+p5551c9a23f92 local gift sprouted target=e5f3af949c58b due=12-11 11:00..12-12 11:00 {"k":"gift"}
+p175ecccb6bae local mood sprouted target=e0587724b15a5 due=12-12 11:00..12-13 11:00 {"k":"mood"}
+p381fa63dda53 local visitor sprouted target=- due=12-12 11:00..12-14 11:00 {"k":"visitor"}
+pc7565ec65e15 local mood sprouted target=ede01098a9617 due=12-12 11:00..12-13 11:00 {"k":"mood"}
+p9b188c03baab local weather hidden target=- due=12-15 11:00..12-16 11:00 {"k":"weather"}
+pa318b7e42f45 local mood hidden target=e3fa22994d375 due=12-15 11:00..12-17 11:00 {"k":"mood"}
+pd10b6830f096 local gift hidden target=e5bb5e4128e56 due=12-15 11:00..12-16 11:00 {"k":"gift"}
+p2ed545ead2cf local gift hidden target=e2630ee257408 due=12-16 11:00..12-17 11:00 {"k":"gift"}
+p5a8980950189 local mood hidden target=ea218e384542a due=12-16 11:00..12-18 11:00 {"k":"mood"}
+p5aa524ca97f5 local gift hidden target=e001f2a3a8e60 due=12-16 11:00..12-18 11:00 {"k":"gift"}
+p6f01b1bdc70e local visitor hidden target=- due=12-16 11:00..12-18 11:00 {"k":"visitor"}
+pd70b8d2ce261 local weather hidden target=- due=12-16 11:00..12-17 11:00 {"k":"weather"}
+== beats
+2026-12-09 12-09 11:00 +90s meet arrive who=e26e805332605 shown local | Folks say Hattie Triplett is a postmaster worth knowin'. Jeb agrees. | Hattie Triplett came by.
+2026-12-09 12-09 11:20 +90s meet road who=edbb903da4a94 shown local | A tinker named Beulah Crabtree stopped to talk crops and weather. | Beulah Crabtree stops to chat.
+2026-12-09 12-09 14:00 +90s moment arrive who=e26e805332605 shown local | Hattie Triplett leaned on the fence and watched the work go by. | Hattie Triplett watches the work.
+2026-12-10 12-10 11:00 +90s meet road who=e5f3af949c58b shown local | Jeb met Vesta Cantrell by the gate. A neighbor, and friendly as a pup. | Jeb meets Vesta Cantrell.
+2026-12-10 12-10 11:20 +90s meet arrive who=ea971979ede21 shown local | Jeb met Jasper Harmon by the gate. A storyteller, and friendly as a pup. | Jeb meets Jasper Harmon.
+2026-12-10 12-10 14:00 +90s meet road who=e2630ee257408 shown local | A path led Jeb to Badger Fork, a quiet crossroads. | A path to Badger Fork.
+2026-12-10 12-10 14:20 +90s moment arrive who=ea971979ede21 shown local | Jasper Harmon swapped a tall tale with Jeb about a runaway hen. | Jasper Harmon tells a tall tale.
+2026-12-10 12-10 14:40 +90s moment road who=e5f3af949c58b shown local | Vesta Cantrell stopped to fix a loose board on the gate. | Vesta Cantrell fixes the gate.
+2026-12-11 12-11 11:00 +90s moment arrive who=edbb903da4a94 shown local | Beulah Crabtree whistled all day, light as a feather. | Beulah Crabtree whistles along.
+2026-12-11 12-11 11:20 +90s moment road who=e26e805332605 shown local | A breeze came up and Hattie Triplett turned a face to it. | Hattie Triplett feels the breeze.
+2026-12-11 12-11 11:40 +90s moment arrive who=e2630ee257408 shown local | Badger Fork sat quiet in the sun, the way a crossroads does. | Badger Fork sits quiet.
+2026-12-11 12-11 12:00 +90s meet road who=ede01098a9617 shown local | Folks say Ezra Yates is a storyteller worth knowin'. Jeb agrees. | Ezra Yates came by.
+2026-12-11 12-11 12:20 +90s meet arrive who=e0587724b15a5 shown local | Jeb met Hattie Sizemore by the gate. A tinker, and friendly as a pup. | Jeb meets Hattie Sizemore.
+2026-12-11 12-11 14:00 +90s moment arrive who=e2630ee257408 shown local | Jeb passed Badger Fork and stopped to look around. | Jeb passes Badger Fork.
+2026-12-14 12-14 11:00 +90s farewell arrive who=e5f3af949c58b shown local | Vesta Cantrell tipped a hat to Jeb one last time and headed down the road. | Vesta Cantrell heads down the road.
+2026-12-14 12-14 11:20 +90s farewell road who=ea971979ede21 shown local | Jasper Harmon left a wave at the gate and kept walkin'. | Jasper Harmon walks on.
+2026-12-14 12-14 11:40 +90s farewell arrive who=e0587724b15a5 shown local | Hattie Sizemore the tinker packed a bundle and waved Jeb goodbye. | Hattie Sizemore says goodbye.
+2026-12-14 12-14 12:00 +90s farewell road who=ede01098a9617 shown local | Ezra Yates the storyteller packed a bundle and waved Jeb goodbye. | Ezra Yates says goodbye.
+2026-12-14 12-14 12:20 +90s moment arrive who= shown local | Clouds gathered over the hills, then thought better of it. | Clouds come and go.
+2026-12-14 12-14 12:40 +90s moment road who=ea971979ede21 shown local | Jasper Harmon stopped by the gate with a story and a grin. | Jasper Harmon stops by.
+2026-12-14 12-14 13:00 +90s moment arrive who= shown local | A peddler's cart rattled up the lane and rolled on. | A cart rattles past.
+2026-12-14 12-14 13:20 +90s moment road who=e5f3af949c58b shown local | Vesta Cantrell set a jar of honey by the door and slipped off. | Vesta Cantrell leaves honey.
+2026-12-14 12-14 13:40 +90s moment arrive who=e0587724b15a5 shown local | Hattie Sizemore was in fine spirits and it caught on all around. | Hattie Sizemore is in good spirits.
+2026-12-14 12-14 14:00 +90s moment road who= shown local | A stranger waved from the road and kept walkin'. | A stranger waves.
+2026-12-14 12-14 14:20 +90s moment arrive who=ede01098a9617 shown local | Ezra Yates was in fine spirits and it caught on all around. | Ezra Yates is in good spirits.
+2026-12-14 12-14 14:40 +90s meet road who=e3fa22994d375 shown local | Folks say Lula Mabry is a neighbor worth knowin'. Jeb agrees. | Lula Mabry came by.
+2026-12-14 12-14 15:00 +90s moment arrive who=e2630ee257408 shown local | Birds were busy all around Badger Fork. | Birds visit Badger Fork.
+2026-12-14 12-14 15:20 +90s meet road who=e5bb5e4128e56 dropped local | Folks say Noble Hager is a postmaster worth knowin'. Jeb agrees. | Noble Hager came by.
+2026-12-15 12-15 11:00 +90s moment road who=e2630ee257408 shown local | Jeb passed Badger Fork and stopped to look around. | Jeb passes Badger Fork.
+2026-12-15 12-15 11:20 +90s meet arrive who=ea218e384542a shown local | Jeb met Homer Wilder by the gate. A postmaster, and friendly as a pup. | Jeb meets Homer Wilder.
+2026-12-15 12-15 11:40 +90s meet road who=e001f2a3a8e60 shown local | Someone left Ada's Churn on the porch, a weathervane for all. | Ada's Churn on the porch.
+2026-12-15 12-15 14:00 +90s moment arrive who=e2630ee257408 shown local | Jeb passed Badger Fork and stopped to look around. | Jeb passes Badger Fork.
+2026-12-15 12-15 14:20 +90s moment road who=e001f2a3a8e60 shown local | The dog sniffed at Ada's Churn and went on about its day. | Blue sniffs Ada's Churn.
+2026-12-15 12-15 14:40 +90s moment arrive who=ea218e384542a shown local | Homer Wilder leaned on the fence and watched the work go by. | Homer Wilder watches the work.
+2026-12-15 12-15 15:00 +90s meet road who=ecb54c725bed1 shown local | A lamplighter named Ida Slone stopped to talk crops and weather. | Ida Slone stops to chat.
+== currents
+current c0ba86e5a155b busy 0 born=1796830200 fed=1796830200 faded=1796914830 read=476 [sessions=0]
+current c10e61257d2cc busy 0 born=1796916600 fed=1796916600 faded=1797001230 read=476 [sessions=0]
+current c24ccc64d2b68 together 97 born=1797346830 fed=1797346830 faded=- read=0 [sessions=97]
+current c28a3a4c2fa09 quiet 0 born=1797004800 fed=1797004800 faded=1797260430 read=317 [sessions=0]
+current c2933f68b9644 change 12 born=1796914830 fed=1797001230 faded=1797260430 read=0 [sessions=12]
+current c36d4bcfc4351 busy 115 born=1797348600 fed=1797350400 faded=- read=547 [sessions=115]
+current c43385af83837 busy 0 born=1797262200 fed=1797262200 faded=1797346830 read=476 [sessions=0]
+current c448ededbefa0 chatter 0 born=1796918400 fed=1796918400 faded=1797004800 read=668 [slack=0]
+current c4cfabfc66b1c chatter 0 born=1797004800 fed=1797004800 faded=1797260430 read=668 [slack=0]
+current c6988b2dbfb05 busy 0 born=1797003000 fed=1797003000 faded=1797260430 read=476 [sessions=0]
+current c7cd47872e41b change 528 born=1797260430 fed=1797350400 faded=- read=602 [sessions=187,workday=341]
+current c82cfc6ff734d together 5 born=1797260430 fed=1797260430 faded=1797346830 read=708 [sessions=5]
+current c8e2c541b27aa chatter 25 born=1797264000 fed=1797264000 faded=1797350400 read=668 [slack=25]
+current ca9b5e5ce47c1 late 364 born=1797350400 fed=1797350400 faded=- read=472 [sessions=364]
+current cb0c846550cdd away 793 born=1796914830 fed=1797346830 faded=- read=904 [sessions=793]
+current cbbf74fd1435a chatter 0 born=1796832000 fed=1796832000 faded=1796918400 read=668 [slack=0]
+current ccf69c2d366a8 together 0 born=1796914830 fed=1796914830 faded=1797001230 read=708 [sessions=0]
+current cd80b22a039eb together 0 born=1796828430 fed=1796828430 faded=1796914830 read=0 [sessions=0]
+current ce442a17693ff chatter 397 born=1797350400 fed=1797350400 faded=- read=668 [slack=397]
+current cf87548a1bcbf together 0 born=1797001230 fed=1797001230 faded=1797260430 read=0 [sessions=0]
+link e001f2a3a8e60 c7cd47872e41b 600
+link e0587724b15a5 c6988b2dbfb05 600
+link e2630ee257408 cb0c846550cdd 600
+link e26e805332605 cbbf74fd1435a 600
+link e3fa22994d375 c82cfc6ff734d 600
+link e5bb5e4128e56 c8e2c541b27aa 600
+link e5f3af949c58b ccf69c2d366a8 600
+link ea218e384542a ce442a17693ff 600
+link ea971979ede21 c448ededbefa0 600
+link ecb54c725bed1 ca9b5e5ce47c1 600
+link edbb903da4a94 c0ba86e5a155b 600
+link ede01098a9617 c4cfabfc66b1c 600
+== trips
+12-09 10:00:00 leave Need to run an errand. Ramps are up, I hear.
+12-09 10:00:09 road Wild leeks in the shade, this mornin'.
+12-09 10:00:17 arrive Anyone know a ramp patch?
+12-09 10:01:47 leave Home's callin' me. Follow the oniony smell.
+12-09 10:01:56 road Dig 'em gentle, leave some be.
+12-09 10:02:04 arrive Found a patch. Wild as can be.
+12-09 11:02:30 leave Somethin's afoot yonder. Fry 'em with taters.
+12-09 11:02:39 road A black bear. We'll step around.
+12-09 11:02:47 arrive Hattie Triplett came by.
+12-09 11:05:47 leave Home's callin' me. Share with the neighbors.
+12-09 11:05:56 road Smellin' like a ramp, and proud.
+12-09 11:06:04 arrive Everybody's hungry for ramps.
+12-09 11:25:30 leave Heard a ruckus up there. Follow the oniony smell.
+12-09 11:25:39 road Beulah Crabtree stops to chat.
+12-09 11:25:47 arrive Found a patch. Wild as can be.
+12-09 11:28:47 leave Home's callin' me. Fry 'em with taters.
+12-09 11:28:56 road That hen's far from her coop.
+12-09 11:29:04 arrive Cleaned a mess of 'em. Lord, the smell.
+12-09 11:45:30 leave Reckon I best look in. Share with the neighbors.
+12-09 11:45:39 road Smellin' like a ramp, and proud.
+12-09 11:45:47 arrive Everybody's hungry for ramps.
+12-09 11:48:47 leave Home's callin' me. Follow the oniony smell.
+12-09 11:48:56 road Dig 'em gentle, leave some be.
+12-09 11:49:04 arrive Found a patch. Wild as can be.
+12-09 14:02:30 leave Somethin's afoot yonder. Fry 'em with taters.
+12-09 14:02:39 road Red bird on the fence. Fair omen.
+12-09 14:02:47 arrive Hattie Triplett watches the work.
+12-09 14:05:47 leave Home's callin' me. Share with the neighbors.
+12-09 14:05:56 road Smellin' like a ramp, and proud.
+12-09 14:06:04 arrive Everybody's hungry for ramps.
+12-09 14:25:30 leave Somethin's afoot yonder. Follow the oniony smell.
+12-09 14:25:39 road That doe don't scare easy.
+12-09 14:25:47 arrive Found a patch. Wild as can be.
+12-09 14:28:47 leave Home's callin' me. Fry 'em with taters.
+12-09 14:28:56 road Blue sneezes at the stink.
+12-09 14:29:04 arrive Cleaned a mess of 'em. Lord, the smell.
+12-09 14:45:30 leave Heard a ruckus up there. Share with the neighbors.
+12-09 14:45:39 road Smellin' like a ramp, and proud.
+12-09 14:45:47 arrive Everybody's hungry for ramps.
+12-09 14:48:47 leave Home's callin' me. Follow the oniony smell.
+12-09 14:48:56 road Turkey crossin'. I'll wait.
+12-09 14:49:04 arrive Found a patch. Wild as can be.
+12-09 15:04:04 leave Need to run an errand. Fry 'em with taters.
+12-09 15:04:13 road Blue sneezes at the stink.
+12-09 15:04:21 arrive Cleaned a mess of 'em. Lord, the smell.
+12-09 15:05:51 leave Home's callin' me. Share with the neighbors.
+12-09 15:06:00 road Smellin' like a ramp, and proud.
+12-09 15:06:08 arrive Everybody's hungry for ramps.
+12-10 10:00:00 leave Errand's a-callin' me. the old fiddle needs new strings.
+12-10 10:00:09 road this mornin' is good for tunin'.
+12-10 10:00:17 arrive A string for the fiddle, if you please.
+12-10 10:01:47 leave My porch is callin'. Strings are comin'.
+12-10 10:01:56 road Miss Opal's wavin' from her gate.
+12-10 10:02:04 arrive That string's too thick. Next.
+12-10 11:02:30 leave Reckon I best look in. Rehearsin' for Saturday.
+12-10 11:02:39 road Jeb meets Vesta Cantrell.
+12-10 11:02:47 arrive Played a reel. Folks clapped some.
+12-10 11:05:47 leave Time I headed home. Nearly in tune.
+12-10 11:05:56 road Blue howls on the high notes.
+12-10 11:06:04 arrive The fiddle sings. Mostly.
+12-10 11:25:30 leave Somethin's afoot yonder. Strings are comin'.
+12-10 11:25:39 road A black bear. We'll step around.
+12-10 11:25:47 arrive Jeb meets Jasper Harmon.
+12-10 11:28:47 leave Time I headed home. Rehearsin' for Saturday.
+12-10 11:28:56 road Little Liza Jane, one more time.
+12-10 11:29:04 arrive Played a reel. Folks clapped some.
+12-10 11:45:30 leave Heard a ruckus up there. Nearly in tune.
+12-10 11:45:39 road Blue howls on the high notes.
+12-10 11:45:47 arrive The fiddle sings. Mostly.
+12-10 11:48:47 leave Time I headed home. Strings are comin'.
+12-10 11:48:56 road That doe don't scare easy.
+12-10 11:49:04 arrive That string's too thick. Next.
+12-10 14:02:30 leave Reckon I best look in. Rehearsin' for Saturday.
+12-10 14:02:39 road A path to Badger Fork.
+12-10 14:02:47 arrive Played a reel. Folks clapped some.
+12-10 14:05:47 leave My porch is callin'. Nearly in tune.
+12-10 14:05:56 road Turkey crossin'. I'll wait.
+12-10 14:06:04 arrive The fiddle sings. Mostly.
+12-10 14:25:30 leave Reckon I best look in. Strings are comin'.
+12-10 14:25:39 road Hummin' scales to keep time.
+12-10 14:25:47 arrive Jasper Harmon tells a tall tale.
+12-10 14:28:47 leave My porch is callin'. Rehearsin' for Saturday.
+12-10 14:28:56 road Little Liza Jane, one more time.
+12-10 14:29:04 arrive Played a reel. Folks clapped some.
+12-10 14:45:30 leave Somethin's afoot yonder. Nearly in tune.
+12-10 14:45:39 road Vesta Cantrell fixes the gate.
+12-10 14:45:47 arrive The fiddle sings. Mostly.
+12-10 14:48:47 leave Time I headed home. Strings are comin'.
+12-10 14:48:56 road Hummin' scales to keep time.
+12-10 14:49:04 arrive That string's too thick. Next.
+12-10 15:04:04 leave Errand's a-callin' me. Rehearsin' for Saturday.
+12-10 15:04:13 road Little Liza Jane, one more time.
+12-10 15:04:21 arrive Played a reel. Folks clapped some.
+12-10 15:05:51 leave Time I headed home. Nearly in tune.
+12-10 15:06:00 road A cardinal's singin'. Good luck, that.
+12-10 15:06:08 arrive The fiddle sings. Mostly.
+12-11 10:00:00 leave Need to run an errand. Hannah's slipped her rope.
+12-11 10:00:09 road Mule tracks, headin' that way.
+12-11 10:00:17 arrive Seen a mule? Answers to Hannah.
+12-11 10:01:47 leave Home's callin' me. Follow them hoofprints.
+12-11 10:01:56 road Blue has the scent, I'd bet.
+12-11 10:02:04 arrive No mule. Just a good view.
+12-11 11:02:30 leave Somethin's afoot yonder. Hannah's a stubborn one.
+12-11 11:02:39 road A loose hen. Not mine, I swear.
+12-11 11:02:47 arrive Beulah Crabtree whistles along.
+12-11 11:05:47 leave Home's callin' me. Hot on her trail.
+12-11 11:05:56 road Fresh droppings. Gettin' close.
+12-11 11:06:04 arrive There she is, chewin' the clover.
+12-11 11:25:30 leave Heard a ruckus up there. Follow them hoofprints.
+12-11 11:25:39 road Hattie Triplett feels the breeze.
+12-11 11:25:47 arrive No mule. Just a good view.
+12-11 11:28:47 leave Home's callin' me. Hannah's a stubborn one.
+12-11 11:28:56 road Whistle pig's out sunnin' himself.
+12-11 11:29:04 arrive She was here? Figures.
+12-11 11:45:30 leave Reckon I best look in. Hot on her trail.
+12-11 11:45:39 road Fresh droppings. Gettin' close.
+12-11 11:45:47 arrive Badger Fork sits quiet.
+12-11 11:48:47 leave Supper's a-waitin'. Follow them hoofprints.
+12-11 11:48:56 road Blue has the scent, I'd bet.
+12-11 11:49:04 arrive No mule. Just a good view.
+12-11 14:02:30 leave Somethin's afoot yonder. Hannah's a stubborn one.
+12-11 14:02:39 road Ezra Yates came by.
+12-11 14:02:47 arrive Jeb meets Hattie Sizemore.
+12-11 14:05:47 leave Home's callin' me. Hot on her trail.
+12-11 14:05:56 road Fresh droppings. Gettin' close.
+12-11 14:06:04 arrive Jeb passes Badger Fork.
+12-11 14:25:30 leave Heard a ruckus up there. Follow them hoofprints.
+12-11 14:25:39 road Blue has the scent, I'd bet.
+12-11 14:25:47 arrive No mule. Just a good view.
+12-11 14:28:47 leave Home's callin' me. Hannah's a stubborn one.
+12-11 14:28:56 road Miss Opal says tell home hello.
+12-11 14:29:04 arrive She was here? Figures.
+12-11 14:45:30 leave Reckon I best look in. Hot on her trail.
+12-11 14:45:39 road Fresh droppings. Gettin' close.
+12-11 14:45:47 arrive There she is, chewin' the clover.
+12-11 14:48:47 leave Home's callin' me. Follow them hoofprints.
+12-11 14:48:56 road Blue has the scent, I'd bet.
+12-11 14:49:04 arrive No mule. Just a good view.
+12-11 15:04:04 leave Got an errand to run. Hannah's a stubborn one.
+12-11 15:04:13 road Whose cow is that, I wonder.
+12-11 15:04:21 arrive She was here? Figures.
+12-11 15:05:51 leave Home's callin' me. Hot on her trail.
+12-11 15:06:00 road Fresh droppings. Gettin' close.
+12-11 15:06:08 arrive There she is, chewin' the clover.
+12-14 10:00:00 leave Need to run an errand. Bees need news for the bees.
+12-14 10:00:09 road Ya always tell the bees first.
+12-14 10:00:17 arrive Bees, I've got news. Settle down.
+12-14 10:01:47 leave Supper's a-waitin'. Bees gettin' restless.
+12-14 10:01:56 road Hush now, they hear everything.
+12-14 10:02:04 arrive Told 'em. They hummed. Good sign.
+12-14 11:02:30 leave Somethin's afoot yonder. Honey owed to Opal.
+12-14 11:02:39 road Miss Opal says tell Hickory Branch hello.
+12-14 11:02:47 arrive Vesta Cantrell heads down the road.
+12-14 11:05:47 leave Supper's a-waitin'. Checkin' the hives.
+12-14 11:05:56 road Buzz of the bees, a fine tune.
+12-14 11:06:04 arrive Hives are humming. All's well.
+12-14 11:25:30 leave Heard a ruckus up there. Bees gettin' restless.
+12-14 11:25:39 road Jasper Harmon walks on.
+12-14 11:25:47 arrive Told 'em. They hummed. Good sign.
+12-14 11:28:47 leave Supper's a-waitin'. Honey owed to Opal.
+12-14 11:28:56 road Whose cow is that, I wonder.
+12-14 11:29:04 arrive A comb for Opal. Don't tell the bees.
+12-14 11:45:30 leave Reckon I best look in. Checkin' the hives.
+12-14 11:45:39 road Buzz of the bees, a fine tune.
+12-14 11:45:47 arrive Hattie Sizemore says goodbye.
+12-14 11:48:47 leave Supper's a-waitin'. Bees gettin' restless.
+12-14 11:48:56 road Hush now, they hear everything.
+12-14 11:49:04 arrive Told 'em. They hummed. Good sign.
+12-14 14:02:30 leave Somethin's afoot yonder. Honey owed to Opal.
+12-14 14:02:39 road Ezra Yates says goodbye.
+12-14 14:02:47 arrive Clouds come and go.
+12-14 14:05:47 leave My porch is callin'. Checkin' the hives.
+12-14 14:05:56 road Jasper Harmon stops by.
+12-14 14:06:04 arrive A cart rattles past.
+12-14 14:25:30 leave Reckon I best look in. Bees gettin' restless.
+12-14 14:25:39 road Vesta Cantrell leaves honey.
+12-14 14:25:47 arrive Hattie Sizemore is in good spirits.
+12-14 14:28:47 leave Time I headed home. Honey owed to Opal.
+12-14 14:28:56 road A stranger waves.
+12-14 14:29:04 arrive Ezra Yates is in good spirits.
+12-14 14:45:30 leave Somethin's afoot yonder. Checkin' the hives.
+12-14 14:45:39 road Lula Mabry came by.
+12-14 14:45:47 arrive Hives are humming. All's well.
+12-14 14:48:47 leave Time I headed home. Bees gettin' restless.
+12-14 14:48:56 road Hush now, they hear everything.
+12-14 14:49:04 arrive Told 'em. They hummed. Good sign.
+12-14 15:04:04 leave Errand's a-callin' me. Honey owed to Opal.
+12-14 15:04:13 road winter honey's the sweetest.
+12-14 15:04:21 arrive Birds visit Badger Fork.
+12-14 15:05:51 leave Time I headed home. Checkin' the hives.
+12-14 15:06:00 road Miss Opal's wavin' from her gate.
+12-14 15:06:08 arrive Hives are humming. All's well.
+12-15 10:00:00 leave Need to run an errand. Sorghum's boilin' down.
+12-15 10:00:09 road The whole holler smells sweet.
+12-15 10:00:17 arrive Who's got a skimmer? Mine's lost.
+12-15 10:01:47 leave Time I headed home. Fetch more cane juice.
+12-15 10:01:56 road A good boil takes patience.
+12-15 10:02:04 arrive Cane's in the pot. Stir, stir, stir.
+12-15 11:02:30 leave Somethin's afoot yonder. Foam wants skimmin'.
+12-15 11:02:39 road Jeb passes Badger Fork.
+12-15 11:02:47 arrive Skimmed it clean. Honest work.
+12-15 11:05:47 leave Time I headed home. Almost thick enough.
+12-15 11:05:56 road Test it on a spoon, as Granny said.
+12-15 11:06:04 arrive Thick as molasses. That's the stuff.
+12-15 11:25:30 leave Heard a ruckus up there. Fetch more cane juice.
+12-15 11:25:39 road A good boil takes patience.
+12-15 11:25:47 arrive Jeb meets Homer Wilder.
+12-15 11:28:47 leave Home's callin' me. Foam wants skimmin'.
+12-15 11:28:56 road That hen's far from her coop.
+12-15 11:29:04 arrive Skimmed it clean. Honest work.
+12-15 11:45:30 leave Reckon I best look in. Almost thick enough.
+12-15 11:45:39 road Ada's Churn on the porch.
+12-15 11:45:47 arrive Thick as molasses. That's the stuff.
+12-15 11:48:47 leave Home's callin' me. Fetch more cane juice.
+12-15 11:48:56 road A good boil takes patience.
+12-15 11:49:04 arrive Cane's in the pot. Stir, stir, stir.
+12-15 14:02:30 leave Somethin's afoot yonder. Foam wants skimmin'.
+12-15 14:02:39 road Whistle pig says it's winter.
+12-15 14:02:47 arrive Jeb passes Badger Fork.
+12-15 14:05:47 leave Time I headed home. Almost thick enough.
+12-15 14:05:56 road Test it on a spoon, as Granny said.
+12-15 14:06:04 arrive Thick as molasses. That's the stuff.
+12-15 14:25:30 leave Heard a ruckus up there. Fetch more cane juice.
+12-15 14:25:39 road Blue sniffs Ada's Churn.
+12-15 14:25:47 arrive Cane's in the pot. Stir, stir, stir.
+12-15 14:28:47 leave Time I headed home. Foam wants skimmin'.
+12-15 14:28:56 road Them turkeys own this road.
+12-15 14:29:04 arrive Skimmed it clean. Honest work.
+12-15 14:45:30 leave Reckon I best look in. Almost thick enough.
+12-15 14:45:39 road Test it on a spoon, as Granny said.
+12-15 14:45:47 arrive Homer Wilder watches the work.
+12-15 14:48:47 leave Time I headed home. Fetch more cane juice.
+12-15 14:48:56 road A good boil takes patience.
+12-15 14:49:04 arrive Cane's in the pot. Stir, stir, stir.
+12-15 15:04:04 leave Got an errand to run. Foam wants skimmin'.
+12-15 15:04:13 road Ida Slone stops to chat.
+12-15 15:04:21 arrive Skimmed it clean. Honest work.
+12-15 15:05:51 leave Home's callin' me. Almost thick enough.
+12-15 15:06:00 road Test it on a spoon, as Granny said.
+12-15 15:06:08 arrive Thick as molasses. That's the stuff.

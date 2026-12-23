@@ -163,6 +163,7 @@ func cmdStatus() {
         let beat = beats[p.pid].map { "stamp \($0.stamp ?? "None")\($0.waiting ? " (waiting to take over)" : ""), heartbeat \(fixed($0.age, 1)) s old" }
         say("  pid \(p.pid) up \(Int(Clock.now - p.start)) s  " + (beat ?? "no heartbeat (not started by the install)"))
     }
+    if let m = migrationRunning() { say("World: upgrading data (schema \(m.from) to \(m.to), since \(Clock.strftime("%H:%M", m.at)))") }
     say("quit marker: " + (fm.fileExists(atPath: stateHome + "/quit") ? "yes (stays quit until login or `jebctl start`)" : "no"))
     say(perfLine())
     say("updates: " + (fm.fileExists(atPath: stateHome + "/updates-paused") ? "paused" : "on"))

@@ -1,0 +1,27 @@
+{
+ "name": "sections",
+ "start": "2026-10-21 12:00:00",
+ "ops": [
+  {
+   "op": "section",
+   "name": "looks"
+  },
+  {
+   "op": "section",
+   "name": "days"
+  },
+  {
+   "op": "section",
+   "name": "moon"
+  },
+  {
+   "op": "section",
+   "name": "parse"
+  },
+  {
+   "op": "section",
+   "name": "audit",
+   "file": "src/fixtures/area-bad.store.json"
+  }
+ ]
+}

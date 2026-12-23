@@ -8,6 +8,7 @@ enum SimOut: Equatable {
     case write([UInt8])     // one line to stdout
     case stderr([UInt8])    // one line to stderr
     case exit(Int32)
+    case abort              // die by a signal, as a crash does
     case record(String)     // a note for events.log; "expect:<reason>" tells a test which reject the next write must get
 }
 
@@ -143,6 +144,9 @@ struct SimCore {
             }
         } else if let text = step.stderr {
             for _ in 0..<count { outs.append(.stderr(Array((text + "\n").utf8))) }
+        } else if step.abort == true {
+            outs.append(.abort)
+            exited = true
         } else if let code = step.exit {
             outs.append(.exit(Int32(code)))
             exited = true

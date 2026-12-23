@@ -1,0 +1,171 @@
+{
+ "name": "areas",
+ "start": "2026-10-21 06:00:00",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "areas read",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    }
+   },
+   "areas": {
+    "a1b2c3d4": {
+     "v": 1,
+     "made": "offline",
+     "day": "2026-10-21",
+     "seen": "2026-10-21",
+     "name": "New Hollow",
+     "terrain": "creek",
+     "palette": "moss",
+     "weather": "fog",
+     "mood": "gold",
+     "motif": "bird",
+     "props": [
+      "lantern",
+      "birdhouse",
+      "puddle"
+     ],
+     "lore": [
+      "Plain test lore one.",
+      "Plain test lore two."
+     ],
+     "beats": [
+      {
+       "line": "Test beat one.",
+       "prop": "lantern",
+       "zone": "yard"
+      },
+      {
+       "line": "Test beat two.",
+       "prop": null,
+       "zone": "porch"
+      },
+      {
+       "line": "Test beat three.",
+       "prop": "cloud",
+       "zone": "sky"
+      }
+     ]
+    },
+    "e5f6a7b8": {
+     "v": 1,
+     "made": "offline",
+     "day": "2026-10-01",
+     "seen": "2026-10-10",
+     "name": "Old Ridge",
+     "terrain": "ridge",
+     "palette": "moss",
+     "weather": "fog",
+     "mood": "gold",
+     "motif": "bird",
+     "props": [
+      "lantern",
+      "birdhouse",
+      "puddle"
+     ],
+     "lore": [
+      "Plain test lore one.",
+      "Plain test lore two."
+     ],
+     "beats": [
+      {
+       "line": "Test beat one.",
+       "prop": "lantern",
+       "zone": "yard"
+      },
+      {
+       "line": "Test beat two.",
+       "prop": null,
+       "zone": "porch"
+      },
+      {
+       "line": "Test beat three.",
+       "prop": "cloud",
+       "zone": "sky"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "area": "a1b2c3d4"
+   },
+   "tag": "new area"
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "area": null
+   },
+   "tag": "leave area"
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "area": "a1b2c3d4"
+   },
+   "tag": "same area again (no call)"
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "area": "e5f6a7b8"
+   },
+   "tag": "area after a long absence"
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "area": "99999999"
+   },
+   "tag": "area not read (no call)"
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "area": "e5f6a7b8"
+   },
+   "tag": "back to a worked area"
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 60
+  }
+ ]
+}

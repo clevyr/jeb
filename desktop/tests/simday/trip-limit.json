@@ -1,0 +1,122 @@
+{
+ "name": "trip-limit",
+ "start": "2026-10-21 06:00:00",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "live",
+   "records": {
+    "t1": {
+     "pose": "none"
+    },
+    "t2": {
+     "pose": "none"
+    },
+    "t3": {
+     "pose": "none"
+    },
+    "t4": {
+     "pose": "none"
+    },
+    "t5": {
+     "pose": "none"
+    },
+    "t6": {
+     "pose": "none"
+    },
+    "t7": {
+     "pose": "none"
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "t1",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 1
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "t2",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 2
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "t3",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 3
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "t4",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 4
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "t5",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 5
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "t6",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 6
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "t7",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 7
+    }
+   }
+  },
+  {
+   "op": "wait",
+   "s": 5400,
+   "beat": 60
+  }
+ ]
+}

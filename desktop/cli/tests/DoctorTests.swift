@@ -45,4 +45,63 @@ func doctorTests(_ t: Tester) {
         t.eq(nextFixStep([.start, .update], tried: [.start, .update]), nil)
         t.eq(nextFixStep([], tried: []), nil)
     }
+    func ws(_ fields: String) -> Data {
+        Data(("{\"v\":1,\"schema\":1,\"check\":\"ok\",\"recovery\":\"none\",\"restoredFrom\":null,\"lastBackup\":null,\"skipped\":[]," + fields + "}").utf8)
+    }
+    t.test("worldLines prints no group when the status file is missing") {
+        t.eq(worldLines(nil), nil)
+    }
+    t.test("worldLines: a ready store is one ok line") {
+        let r = worldLines(ws("\"state\":\"ready\""))
+        t.eq(r?.lines, ["  ok    The world store is ready (schema 1, last backup none yet)"])
+        t.eq(r?.steps, [])
+        t.eq(r?.problems, 0)
+        let b = worldLines(Data("{\"v\":1,\"state\":\"ready\",\"schema\":2,\"check\":\"ok\",\"recovery\":\"none\",\"lastBackup\":\"2026-05-20\",\"skipped\":[]}".utf8))
+        t.eq(b?.lines, ["  ok    The world store is ready (schema 2, last backup 2026-05-20)"])
+    }
+    t.test("worldLines: paused jobs get one note per plugin; a missing key means none") {
+        let r = worldLines(ws("\"state\":\"ready\",\"parkedJobs\":[\"calendar\",\"sim\"]"))
+        t.eq(r?.lines, ["  ok    The world store is ready (schema 1, last backup none yet)",
+                        "  note  Jobs for calendar are paused after 3 failures in a row; they resume when the plugin is updated",
+                        "  note  Jobs for sim are paused after 3 failures in a row; they resume when the plugin is updated"])
+        t.eq(r?.problems, 0)
+        t.eq(worldLines(ws("\"state\":\"ready\",\"parkedJobs\":[]"))?.lines.count, 1)
+    }
+    t.test("worldLines: a too-new store is a FIX with the update step") {
+        let r = worldLines(ws("\"state\":\"tooNew\",\"found\":9"))
+        t.eq(r?.lines, ["  FIX   The world store was written by a newer Jeb; update this one (connectors run without facts or jobs until then)"])
+        t.eq(r?.steps, [.update])
+        t.eq(r?.problems, 1)
+    }
+    t.test("worldLines: cannotOpen, migrationFailed and sqliteTooOld each need a fix") {
+        t.eq(worldLines(ws("\"state\":\"cannotOpen\""))?.steps, [.restartAll])
+        t.eq(worldLines(ws("\"state\":\"migrationFailed\""))?.steps, [.update])
+        t.eq(worldLines(ws("\"state\":\"sqliteTooOld\""))?.steps, [.update])
+    }
+    t.test("worldLines: a restored store gets a note naming the backup day") {
+        let r = worldLines(Data("{\"v\":1,\"state\":\"ready\",\"schema\":1,\"check\":\"ok\",\"recovery\":\"restored\",\"restoredFrom\":\"2026-05-20\",\"lastBackup\":\"2026-05-20\",\"skipped\":[]}".utf8))
+        t.eq(r?.lines, ["  ok    The world store is ready (schema 1, last backup 2026-05-20)", "  note  The world store was restored from the backup of 2026-05-20"])
+        t.eq(r?.problems, 0)
+    }
+    t.test("worldLines: a fresh store gets a note") {
+        let r = worldLines(Data("{\"v\":1,\"state\":\"ready\",\"schema\":1,\"check\":\"ok\",\"recovery\":\"fresh\",\"lastBackup\":null,\"skipped\":[]}".utf8))
+        t.eq(r?.lines.last, "  note  The world store started fresh; the damaged copy was set aside next to it")
+        t.eq(r?.problems, 0)
+    }
+    t.test("worldLines: skipped imports are named in a note") {
+        let r = worldLines(Data("{\"v\":1,\"state\":\"ready\",\"schema\":1,\"check\":\"ok\",\"recovery\":\"none\",\"lastBackup\":null,\"skipped\":[\"story.json\",\"townsfolk.json\"]}".utf8))
+        t.eq(r?.lines.last, "  note  The first-run import skipped: story.json, townsfolk.json")
+    }
+    t.test("worldLines: a failed self-check is a FIX") {
+        let r = worldLines(Data("{\"v\":1,\"state\":\"ready\",\"check\":\"failed\"}".utf8))
+        t.eq(r?.steps, [.restartAll])
+    }
+    t.test("worldLines: unreadable, unknown-version or unknown-state files are one note") {
+        let note = ["  note  The world status file can't be read; Jeb rewrites it the next time it runs"]
+        for bad in ["not json", "[]", "{\"v\":2,\"state\":\"ready\"}", "{\"state\":\"ready\"}", "{\"v\":1,\"state\":\"weird\"}", ""] {
+            let r = worldLines(Data(bad.utf8))
+            t.eq(r?.lines, note, bad)
+            t.eq(r?.problems, 0, bad)
+        }
+    }
 }

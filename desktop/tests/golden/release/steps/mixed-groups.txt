@@ -8,6 +8,7 @@ releasing v2.0.0 (last release v1.2.0)
   validate marketplace: skipped (dry run)
   test plugin: skipped (dry run)
   release build: skipped (dry run)
+  dev code scan: skipped (dry run)
   parity: skipped (dry run)
   commit chore(release): v2.0.0: skipped (dry run)
   app zip: skipped (dry run); would attach JebDesktop-v2.0.0-macos.zip

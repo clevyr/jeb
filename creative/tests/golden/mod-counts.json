@@ -3,9 +3,15 @@
   "guard.test.tsx": 33,
   "perf.test.tsx": 19,
   "lore.test.tsx": 3,
-  "drops.test.tsx": 58
+  "drops.test.tsx": 58,
+  "slack-read.test.tsx": 5,
+  "slack-dir.test.tsx": 3,
+  "slack-harvest.test.tsx": 11,
+  "slack-fetch.test.tsx": 59,
+  "pinned-io.test.tsx": 4,
+  "story.test.tsx": 71
  },
- "test_count": 387,
- "hooks_bytes": 560640,
+ "test_count": 583,
+ "hooks_bytes": 708214,
  "tree_size": 2377297
 }

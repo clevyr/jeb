@@ -56,6 +56,17 @@ func unitCases() -> [Case] {
             t.eq(C.counted.map { $0.0 }, (g["counted"]?.object ?? []).map { $0.0 }, "counted list")
             return "\(C.forbidden.count) forbidden, \(C.counted.count) counted"
         },
+        u("05b io-in-pinned-files") { t in
+            // Every `$.mcp.` and `$.fs.read` of the live mod is in a pinned file, so the counted gate cannot be met by repointing one in place.
+            var found: [String] = []
+            for f in ((try? FileManager.default.contentsOfDirectory(atPath: live + "/hooks")) ?? []).sorted() {
+                let text = readText(live + "/hooks/" + f) ?? ""
+                if rxCount(#"\$\.mcp\."#, text) + rxCount(#"\$\.fs\.read"#, text) > 0 { found.append("hooks/" + f) }
+            }
+            t.eq(found, ["hooks/app-file.ts", "hooks/slack-call.ts"], "files with a $.mcp. or $.fs.read")
+            t.check(found.allSatisfy { C.pinnedFiles.contains($0) }, "an io file is not pinned")
+            return found.joined(separator: ", ")
+        },
         u("06 tools-digest") { t in
             let want = rxFirst(#"digest (\w+)"#, goldenText("tools-digest.txt"))?[1] ?? "?"
             t.eq(try treeDigest(Env.realTools), want, "digest of the pinned tools")

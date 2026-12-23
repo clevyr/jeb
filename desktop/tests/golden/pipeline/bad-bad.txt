@@ -1,0 +1,57 @@
+pipeline phase=all scenario=bad-bad model=stub days=3 seed=424242
+== day 2026-06-01
+2026-06-01 08:00:00  outage count {"days":0,"flag":false}
+2026-06-01 11:00:00  ask written slot=am ask#1 {}
+2026-06-01 11:00:00  mod: two answers failed their check for ask#1
+2026-06-01 11:00:00  mod: decline written for ask#1
+2026-06-01 11:02:00  ring read {"bytes":61}
+2026-06-01 11:02:00  take result {"acted":1}
+2026-06-01 11:02:00  local plan slot=am ask#1 {"marked":true}
+2026-06-01 14:00:00  ask written slot=pm ask#2 {}
+2026-06-01 14:00:00  mod: two answers failed their check for ask#2
+2026-06-01 14:00:00  mod: decline written for ask#2
+2026-06-01 14:02:00  ring read {"bytes":106}
+2026-06-01 14:02:00  take result {"acted":1}
+2026-06-01 14:02:00  local plan slot=pm ask#2 {"marked":true}
+== day 2026-06-02
+2026-06-02 08:00:00  outage count {"days":1,"flag":false}
+2026-06-02 11:00:00  ask written slot=am ask#3 {}
+2026-06-02 11:00:00  mod: two answers failed their check for ask#3
+2026-06-02 11:00:00  mod: decline written for ask#3
+2026-06-02 11:02:00  ring read {"bytes":151}
+2026-06-02 11:02:00  take result {"acted":1}
+2026-06-02 11:02:00  local plan slot=am ask#3 {"marked":true}
+2026-06-02 14:00:00  ask written slot=pm ask#4 {}
+2026-06-02 14:00:00  mod: two answers failed their check for ask#4
+2026-06-02 14:00:00  mod: decline written for ask#4
+2026-06-02 14:02:00  ring read {"bytes":151}
+2026-06-02 14:02:00  take result {"acted":1}
+2026-06-02 14:02:00  local plan slot=pm ask#4 {"marked":true}
+== day 2026-06-03
+2026-06-03 08:00:00  outage count {"days":2,"flag":false}
+2026-06-03 11:00:00  ask written slot=am ask#5 {}
+2026-06-03 11:00:00  mod: two answers failed their check for ask#5
+2026-06-03 11:00:00  mod: decline written for ask#5
+2026-06-03 11:02:00  ring read {"bytes":151}
+2026-06-03 11:02:00  take result {"acted":1}
+2026-06-03 11:02:00  local plan slot=am ask#5 {"marked":true}
+2026-06-03 14:00:00  ask written slot=pm ask#6 {}
+2026-06-03 14:00:00  mod: two answers failed their check for ask#6
+2026-06-03 14:00:00  mod: decline written for ask#6
+2026-06-03 14:02:00  ring read {"bytes":151}
+2026-06-03 14:02:00  take result {"acted":1}
+2026-06-03 14:02:00  local plan slot=pm ask#6 {"marked":true}
+== asks
+2026-06-01 | am | local | 1
+2026-06-01 | pm | local | 1
+2026-06-02 | am | local | 1
+2026-06-02 | pm | local | 1
+2026-06-03 | am | local | 1
+2026-06-03 | pm | local | 1
+== entities
+== beats
+== log
+== thread
+== counts
+interpretations: 0
+plants: 0

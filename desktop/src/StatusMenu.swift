@@ -1,6 +1,7 @@
 // The menu-bar item: Jeb's head (from the parsed art) and a small menu to manage
 // the desktop. The app stays an accessory (no Dock icon). The menu is built each
 // time it opens (menuNeedsUpdate), so nothing runs while it is closed.
+// While a world.db migration runs the status line reads "Upgrading Jeb's data..." and every item is off (MigrationGate).
 //
 // "Check for Updates" starts the update agent of the install mode (jebHome/install-mode: release runs
 // `jebctl follow`, dev the updater) with `launchctl kickstart`; the agents do the work and keep every gate.
@@ -20,6 +21,7 @@
 // "icon" writes the icon over light and dark backgrounds to JEB_MENU_TEST_DIR.
 
 import AppKit
+import JebSim
 
 final class StatusMenu: NSObject, NSMenuDelegate {
     private let app: App
@@ -33,11 +35,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var refreshTimer: Timer?
     /// Shows one of every banner (main.swift wires it to the notifier).
     var onSample: (() -> Void)?
+    private var menuOpen = false
+    /// While a world.db migration runs (MigrationGate.swift): one status line, everything else off.
+    private var gate: MigrationGate { MigrationGate(migrating: app.migrating) }
 
     init(app: App) {
         self.app = app
         super.init()
         menu.delegate = self
+        // the migration can start before this menu exists (the first build reads app.migrating) or while it is open
+        app.onMigratingChange = { [weak self] in self?.migrationChanged() }
         menu.autoenablesItems = false
         item.menu = menu
         setIcon(art: app.art)
@@ -57,7 +64,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let reps = [1, 2].compactMap { k in art.image("jeb-idle", rows: art.headRows("jeb-idle", 20), scale: k).map(NSBitmapImageRep.init(cgImage:)) }
         guard reps.count == 2 else {
             button.image = nil
-            button.title = "Jeb"
+            button.title = devMark(env: env).map { "Jeb \($0)" } ?? "Jeb"
             return
         }
         // Always 20 pt tall: a taller crop (a holiday costume) scales down to fit, width in proportion.
@@ -67,15 +74,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         image.isTemplate = false
         button.image = image
         button.imageScaling = .scaleNone
-        button.title = ""
-        button.toolTip = "Jeb Desktop"
+        if let mark = devMark(env: env) {
+            button.title = mark
+            button.imagePosition = .imageLeft
+            button.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .bold)
+            button.toolTip = "Jeb Desktop (dev)"
+        } else {
+            button.title = ""
+            button.toolTip = "Jeb Desktop"
+        }
     }
 
     // MARK: The menu, built on open
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let status = NSMenuItem(title: statusLine(), action: nil, keyEquivalent: "")
+        let status = NSMenuItem(title: gate.statusLine(devStatusLine(statusLine(), env: env)), action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
         menu.addItem(.separator())
@@ -120,7 +134,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             ? "Off in Claude Code: turn it on with /plugin,\nJeb, Configure options, to use this switch."
             : "Weekday surprises at 9:00, 12:00 and 15:00, and a place\nfor each project. Up to 9 Haiku calls a day on your account.\nOff stops new ones; what's on the farm stays.")
         features.addItem(drops)
+        features.addItem(.separator())
+        let slack = NSMenu()
+        let slackNames = action("Load names", #selector(toggleSlackNames))
+        slackNames.state = (app.slackController?.loadingChecked ?? (AppFlagsFile.load().slackNames == true)) ? .on : .off
+        describe(slackNames, "Jeb reads your Slack channel list through Claude Code's\nSlack connector, so the whitelist is ready when you open it.\nRead only. Names stay in memory; only picks are saved.")
+        slack.addItem(slackNames)
+        let whitelist = action("Whitelist…", #selector(openSlackWhitelist))
+        whitelist.state = readScope(home: jebHome)?.isOn == true ? .on : .off
+        describe(whitelist, app.slackController?.menuLine
+            ?? "Count only the Slack channels and people you pick.\nOff counts every Slack call. Jeb never writes to Slack.")
+        slack.addItem(whitelist)
+        features.addItem(submenu("Slack", slack))
         menu.addItem(submenu("Features", features))
+        #if JEB_DEV_BUILD
+        if devMark(env: env) != nil { menu.addItem(submenu("Dev", devMenu())) }
+        #endif
 
         menu.addItem(.separator())
         agent = updateAgent()
@@ -140,12 +169,28 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(action("Reload art", #selector(reloadArt)))
         menu.addItem(action("Save Screenshot", #selector(saveScreenshot)))
+        menu.addItem(action("New world...", #selector(newWorld)))
         menu.addItem(action("Restart", #selector(restart)))
         menu.addItem(.separator())
         menu.addItem(action("Quit Jeb Desktop", #selector(quit)))
+        if gate.migrating { disableAll(menu) }
+    }
+
+    /// Every item but the status line (the first) off, submenus included, so none can be opened.
+    private func disableAll(_ m: NSMenu) {
+        for (i, entry) in m.items.enumerated() where !(m === menu && i == 0) {
+            entry.isEnabled = gate.enabled(entry.isEnabled)
+            if let sub = entry.submenu { disableAll(sub) }
+        }
+    }
+
+    /// The migration started or ended. An open menu shows stale items, so close it; the next open is built from the new state.
+    private func migrationChanged() {
+        if menuOpen { menu.cancelTracking() }
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        menuOpen = true
         refreshTimer?.invalidate()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refreshUpdateItems() }
         RunLoop.main.add(t, forMode: .common)       // .common includes event tracking: the menu is open
@@ -153,6 +198,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        menuOpen = false
         refreshTimer?.invalidate()
         refreshTimer = nil
     }
@@ -206,7 +252,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                                      clickedAt: clickedAt, now: Date().timeIntervalSince1970)
         info.title = startProblem ?? lines.info ?? updateInfoLine(agent.mode)
         check.title = lines.action
-        check.isEnabled = lines.enabled
+        check.isEnabled = gate.enabled(lines.enabled)
     }
 
     private func updateInfoLine(_ mode: String) -> String {
@@ -237,6 +283,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     // MARK: Actions
 
     @objc private func checkForUpdates(_ sender: NSMenuItem) {
+        guard gate.actionsAllowed else { return }
         guard let label = sender.representedObject as? String else { return }
         let target = "gui/\(getuid())/\(label)"
         log("menu: check for updates (\(label))")
@@ -263,41 +310,66 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         do { try task.run() } catch { log("menu: kickstart failed: \(error)") }
     }
 
-    @objc private func toggleBroadcast() { app.toggleBroadcast() }
+    @objc private func toggleBroadcast() {
+        guard gate.actionsAllowed else { return }
+        app.toggleBroadcast()
+    }
 
-    @objc private func toggleBroadcastFollow() { app.broadcastFollow.toggle() }
+    @objc private func toggleBroadcastFollow() {
+        guard gate.actionsAllowed else { return }
+        app.broadcastFollow.toggle()
+    }
 
     @objc private func toggleNotifyUpdates() {
+        guard gate.actionsAllowed else { return }
         NotifyPrefsFile.update { $0.updates.toggle() }
         log("menu: update notifications \(NotifyPrefsFile.load().updates ? "on" : "off")")
     }
 
     @objc private func toggleNotifyHolidays() {
+        guard gate.actionsAllowed else { return }
         NotifyPrefsFile.update { $0.holidays.toggle() }
         log("menu: holiday greetings \(NotifyPrefsFile.load().holidays ? "on" : "off")")
     }
 
     @objc private func toggleNotifySound() {
+        guard gate.actionsAllowed else { return }
         NotifyPrefsFile.update { $0.sound.toggle() }
         log("menu: banner sound \(NotifyPrefsFile.load().sound ? "on" : "off")")
     }
 
     @objc private func toggleCreativeDrops() {
+        guard gate.actionsAllowed else { return }
         AppFlagsFile.update { $0.creativeDrops.toggle() }
         log("menu: creative drops \(AppFlagsFile.load().creativeDrops ? "on" : "off")")
     }
 
+    /// Features › Slack › Load names: turns the lasting setting off, or on (asking once, the first time, if the owner was never asked).
+    @objc private func toggleSlackNames() {
+        guard gate.actionsAllowed else { return }
+        app.slackWhitelist.toggleLoading()
+    }
+
+    /// Features › Slack › Whitelist…: opens the Slack Whitelist window straight away (the first time ever it asks the one "Load Slack names?" question first).
+    @objc private func openSlackWhitelist() {
+        guard gate.actionsAllowed else { return }
+        app.slackWhitelist.openFromMenu()
+    }
+
     @objc private func showSampleBanners() {
+        guard gate.actionsAllowed else { return }
         log("menu: sample banners")
         onSample?()
     }
 
     @objc private func togglePause() {
+        guard gate.actionsAllowed else { return }
         app.manualPause.toggle()
         log(app.manualPause ? "menu: paused" : "menu: resumed")
     }
 
     @objc private func chooseRate(_ sender: NSMenuItem) {
+        guard gate.actionsAllowed else { return }
         guard let value = sender.representedObject as? String, let r = Rate(rawValue: value) else { return }
         rate = r
         app.applyRateToViews()
@@ -305,10 +377,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func reloadArt() {
+        guard gate.actionsAllowed else { return }
         if app.artSource.reload() { app.useNewArt(); log("menu: art reloaded") } else { log("menu: art not reloaded (see above)") }
     }
 
     @objc private func saveScreenshot() {
+        guard gate.actionsAllowed else { return }
         do {
             let paths = try app.screenshots()
             log("menu: screenshot saved \(paths.count) file(s)")
@@ -316,14 +390,101 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } catch { log("menu: screenshot failed: \(error)") }
     }
 
+    /// New world...: asks first (Cancel is the default button), then World.newWorld() backs up and clears the story; Slack names and the farm stay.
+    @objc private func newWorld() {
+        guard gate.actionsAllowed else { return }
+        let alert = NSAlert()
+        alert.messageText = "Start a new world?"
+        alert.informativeText = "Jeb's townsfolk and story are cleared. Slack names and the farm are kept."
+        alert.addButton(withTitle: "Cancel")      // the first button is the default
+        alert.addButton(withTitle: "New World")
+        guard alert.runModal() == .alertSecondButtonReturn else { log("menu: new world cancelled"); return }
+        guard let world else { log("menu: new world not started (no world store)"); return }
+        let result = world.newWorld()
+        if case .done = result {   // drops what the sim and the driver still hold from the old story
+            attachWorldCanon(world)
+            storyDirector?.newWorld()
+        }
+        world.writeViewNow()
+        switch result {
+        case .done(let epoch, let backup):
+            log("menu: new world, epoch \(epoch), backup \(backup)")
+            #if JEB_DEV_BUILD
+            devResetSkew(world)
+            #endif
+        case .notDone(let reason): log("menu: new world not started: \(reason)")
+        }
+    }
+
+    #if JEB_DEV_BUILD
+    private var inspector: StoryInspectorPanel?
+    private var simCompare: SimComparePanel?
+
+    /// The Dev submenu (dev builds only): the time skip (main.swift devTimeSkip) and how far the sim clock runs ahead.
+    private func devMenu() -> NSMenu {
+        let dev = NSMenu()
+        let skew = (simClock as? SystemSimClock)?.skew ?? 0
+        let line = NSMenuItem(title: String(format: "Clock +%.1fh", skew / 3600), action: nil, keyEquivalent: "")
+        line.isEnabled = false
+        dev.addItem(line)
+        for (title, tag) in [("Skip 1 Hour", "1h"), ("Skip 3 Hours", "3h"), ("Skip to Next Slot", "slot"), ("Skip to Next Morning", "morning")] {
+            let entry = action(title, #selector(devSkip(_:)))
+            entry.representedObject = tag
+            dev.addItem(entry)
+        }
+        dev.addItem(.separator())
+        dev.addItem(action("Story Inspector…", #selector(openInspector)))
+        dev.addItem(action("What Changed in the Sim…", #selector(openSimCompare)))
+        return dev
+    }
+
+    /// Opens the dev story inspector (StoryInspector.swift), kept for the menu's life.
+    @objc private func openInspector() {
+        if inspector == nil {
+            inspector = StoryInspectorPanel(read: { spoilers in
+                storyDirector?.inspectorInput(spoilers: spoilers, skew: (simClock as? SystemSimClock)?.skew ?? 0, home: jebHome)
+            }, hide: { storyDirector?.setSpriteHidden(entity: $0, $1) })
+        }
+        inspector?.show()
+    }
+
+    /// Opens the sim comparison (SimComparePanel.swift), kept for the menu's life. It plays its own sim and never touches the running one.
+    @objc private func openSimCompare() {
+        if simCompare == nil { simCompare = SimComparePanel(baseline: SimBaseline(home: jebHome)) }
+        simCompare?.show()
+    }
+
+    @objc private func devSkip(_ sender: NSMenuItem) {
+        guard gate.actionsAllowed else { return }
+        switch sender.representedObject as? String {
+        case "1h": devTimeSkip(.hours(1))
+        case "3h": devTimeSkip(.hours(3))
+        case "slot": devTimeSkip(.nextSlot)
+        case "morning": devTimeSkip(.nextMorning)
+        default: break
+        }
+    }
+
+    /// After New world in a dev build: the skew goes back to 0 with a restart, after the outage count (dated on the skewed clock) is
+    /// dropped, so nothing in the world is left dated ahead of the wall clock. New world already emptied story_ask.
+    private func devResetSkew(_ world: World) {
+        guard devMark(env: env) != nil, let clock = simClock as? SystemSimClock, clock.skew > 0 else { return }
+        try? world.withStory { s in try s.deleteMeta("outage_days"); try s.deleteMeta("outage_last") }
+        guard DevSkew.reset(home: jebHome) else { log("dev: the time skew could not be reset"); return }
+        app.startSuccessor(because: "dev: new world resets the time skew")
+    }
+    #endif
+
     @objc private func restart() {
+        guard gate.actionsAllowed else { return }
         app.startSuccessor(because: "menu: restart")
     }
 
     @objc private func quit() {
+        guard gate.actionsAllowed else { return }
         log("menu: quit")
         writeQuitMarker() // the watchdog starts nothing until a login or `jebctl start` clears it
-        shutDown() // exit 0: a launch agent with KeepAlive SuccessfulExit=false leaves it quit
+        requestShutdown(reason: .appQuit) // exit 0: a launch agent with KeepAlive SuccessfulExit=false leaves it quit
     }
 
     // MARK: Testing

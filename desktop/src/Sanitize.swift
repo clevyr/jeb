@@ -151,7 +151,7 @@ struct SeqState: Equatable {
 
 // MARK: - Snapshot
 
-/// All the desktop, the menu and connectors.json ever see: enums and counts, no text. Times are host stamps.
+/// All the desktop, the menu and world-view.json (by way of world.db) ever see: enums and counts, no text. Times are host stamps.
 struct ConnectorSnapshot: Equatable {
     var state = ConnectorState.starting
     var retryAfterS = 0

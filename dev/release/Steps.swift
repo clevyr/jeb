@@ -8,10 +8,12 @@ func appZipName(_ tag: String) -> String { "JebDesktop-\(tag)-macos.zip" }
 
 /// The gate helpers the app zip carries beside JebDesktop; not in git, so they are compiled here (cwd = desktop/src or
 /// its snapshot; the last argument is the -o target).
-let gateTools: [(String, [String])] = [
-    ("detect", ["swiftc", "-O", "tools/detect-src/main.swift", "Art.swift", "PixelArt.swift", "Farm.swift", "Holiday.swift", "-o", "tools/detect"]),
+/// `sim` is the folder holding libJebSim.a and JebSim.swiftmodule for the architecture being built (desktop/src/JebSim/build.sh
+/// puts them in desktop/src/.build/jebsim/<native|arm64|x86_64>; the release build runs first), which detect links.
+func gateTools(sim: String) -> [(String, [String])] { [
+    ("detect", ["swiftc", "-O", "tools/detect-src/main.swift", "Art.swift", "PixelArt.swift", "HolidayNow.swift", "AppConfig.swift", "-I", sim, "-L", sim, "-lJebSim", "-o", "tools/detect"]),
     ("png2raw", ["swiftc", "-O", "tools/png2raw.swift", "-o", "tools/png2raw"]),
-]
+] }
 
 private func strip(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -87,10 +89,11 @@ func checkSignerConst() {
 /// An error text, or nil.
 func buildUniversalTools(_ src: String, _ dest: String) -> String? {
     try? FileManager.default.createDirectory(atPath: dest, withIntermediateDirectories: true)
-    for (n, cmd) in gateTools {
+    for n in gateTools(sim: "").map({ $0.0 }) {
         var parts: [String] = []
         for arch in ["arm64", "x86_64"] {
             let out = "\(dest)/\(n).\(arch)"
+            let cmd = gateTools(sim: src + "/.build/jebsim/" + arch).first { $0.0 == n }!.1
             let r = run(absolute(cmd.dropLast() + [out, "-target", "\(arch)-apple-macos15"]), cwd: src)
             if r.status != 0 { return "\(n) (\(arch)): \(tail(r.err.isEmpty ? r.out : r.err))" }
             parts.append(out)
@@ -144,7 +147,10 @@ private func gates() {
     scratch.append(String(cString: tmpl))
     defer { cleanScratch(String(cString: tmpl)) }
     do { try snapshot(srcDir, snap) } catch { say("failed"); stop("could not snapshot desktop/src for the gates: \(error.localizedDescription)") }
-    for (n, cmd) in gateTools where !FileManager.default.fileExists(atPath: "\(snap)/tools/\(n)") {
+    // the release build ran first, so the library for this Mac's architecture is already in srcDir/.build/jebsim
+    var host = utsname(); uname(&host)
+    let hostArch = withUnsafeBytes(of: &host.machine) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+    for (n, cmd) in gateTools(sim: srcDir + "/.build/jebsim/" + hostArch) where !FileManager.default.fileExists(atPath: "\(snap)/tools/\(n)") {
         let r = run(absolute(cmd), cwd: snap)
         if r.status != 0 { say("failed"); stop("could not build the parity helpers: \(n): \(tail(r.err.isEmpty ? r.out : r.err))") }
     }
@@ -236,6 +242,7 @@ func releaseSteps(_ args: [String], wrapped: Bool) -> (tag: String, base: String
     step("validate marketplace", ["claude", "plugin", "validate", "."], cwd: clone)
     step("test plugin", ["claude", "plugin", "test", "mod"], cwd: clone)
     step("release build", ["./build.sh"], cwd: srcDir, env: environ(["JEB_OUT": "JebDesktop.dev", "JEB_UNIVERSAL": "1"]))
+    step("dev code scan", ["sh", clone + "/dev/release/devscan.sh", srcDir + "/JebDesktop.dev"], cwd: clone)
     if args.contains("--parity") {
         if dryRun { say("  parity: skipped (dry run)") } else { gates() }
     }

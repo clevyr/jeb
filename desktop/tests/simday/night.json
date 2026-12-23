@@ -1,0 +1,107 @@
+{
+ "name": "night",
+ "start": "2026-10-21 20:53:30",
+ "ops": [
+  {
+   "op": "live",
+   "tag": "live",
+   "records": {
+    "aa11": {
+     "pose": "none"
+    },
+    "bb22": {
+     "pose": "none"
+    }
+   },
+   "areas": {
+    "a1b2c3d4": {
+     "v": 1,
+     "made": "offline",
+     "day": "2026-10-21",
+     "seen": "2026-10-21",
+     "name": "Night Hollow",
+     "terrain": "creek",
+     "palette": "moss",
+     "weather": "fog",
+     "mood": "gold",
+     "motif": "bird",
+     "props": [
+      "lantern",
+      "birdhouse",
+      "puddle"
+     ],
+     "lore": [
+      "Plain test lore one.",
+      "Plain test lore two."
+     ],
+     "beats": [
+      {
+       "line": "Test beat one.",
+       "prop": "lantern",
+       "zone": "yard"
+      },
+      {
+       "line": "Test beat two.",
+       "prop": null,
+       "zone": "porch"
+      },
+      {
+       "line": "Test beat three.",
+       "prop": "cloud",
+       "zone": "sky"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "event": {
+     "id": "storm",
+     "t": 5,
+     "dur": 600,
+     "v": 1
+    }
+   },
+   "tag": "medium call before night"
+  },
+  {
+   "op": "wait",
+   "s": 900,
+   "beat": 30
+  },
+  {
+   "op": "patch",
+   "token": "bb22",
+   "set": {
+    "event": {
+     "id": "bells",
+     "t": 5,
+     "dur": 600,
+     "v": 2
+    }
+   },
+   "tag": "medium call at night"
+  },
+  {
+   "op": "wait",
+   "s": 1800,
+   "beat": 60
+  },
+  {
+   "op": "patch",
+   "token": "aa11",
+   "set": {
+    "area": "a1b2c3d4"
+   },
+   "tag": "high call at night"
+  },
+  {
+   "op": "wait",
+   "s": 1200,
+   "beat": 60
+  }
+ ]
+}

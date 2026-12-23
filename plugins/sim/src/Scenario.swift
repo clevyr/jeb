@@ -67,7 +67,8 @@ struct SimStep: Decodable {
     var expect: String?
     var exit: Int?
     var stderr: String?
-    enum CodingKeys: String, CodingKey { case emit, data, seq, repeatCount = "repeat", wait, raw, pad, token, expect, exit, stderr }
+    var abort: Bool?
+    enum CodingKeys: String, CodingKey { case emit, data, seq, repeatCount = "repeat", wait, raw, pad, token, expect, exit, stderr, abort }
 }
 
 enum SimScenarioError: Error, Equatable {
@@ -143,8 +144,8 @@ struct SimScenario: Decodable {
             guard ok else { throw bad("unknown handshake reply") }
         }
         for (i, s) in steps.enumerated() {
-            let ops = [s.emit != nil, s.raw != nil, s.wait != nil, s.exit != nil, s.stderr != nil].filter { $0 }.count
-            guard ops == 1 else { throw bad("step \(i) needs exactly one of emit, raw, wait, exit, stderr") }
+            let ops = [s.emit != nil, s.raw != nil, s.wait != nil, s.exit != nil, s.stderr != nil, s.abort == true].filter { $0 }.count
+            guard ops == 1 else { throw bad("step \(i) needs exactly one of emit, raw, wait, exit, stderr, abort") }
             if let w = s.wait, !Self.waits.contains(w) { throw bad("step \(i): unknown wait") }
             if let e = s.expect, !Self.rejectReasons.contains(e) { throw bad("step \(i): unknown expect") }
             if let t = s.token, t != "bot", t != "app" { throw bad("step \(i): token must be bot or app") }

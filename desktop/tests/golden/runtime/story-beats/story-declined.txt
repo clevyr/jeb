@@ -1,0 +1,3 @@
+geometry place road roots 1 farm 0 camp 0 road 1
+stage cast -
+step t=T start cast=1/1 tree=1/1 roots=1 farm=0 camp=0 road=1 sessions=1 place=road phase=road queue= to=fx00 reason=event acting=- step=1 area=- arealines=0 line=this afternoon is good for tunin'.

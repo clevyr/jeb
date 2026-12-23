@@ -18,10 +18,11 @@ jebctl: install, supervise and update the Jeb desktop.
                           stop or resume automatic updates
   rollback                go back to the previous good release
   retry-update            run the last failed update again
-  uninstall [--remove-files] [--purge] [--purge-farm]
+  uninstall [--remove-files] [--purge] [--delete-world] [--purge-farm]
                           removes the app, LaunchAgents, plugin registration and settings.json entry.
                           --remove-files also removes ~/.jeb (and an old clone with no local changes);
                           --purge empties JEB_HOME (~/Library/Application Support/Jeb);
+                          --delete-world deletes Jeb's world (world.db and its backups) from JEB_HOME;
                           --purge-farm backs up the farm to ~/.claude/backups/jeb, then removes it
 
 More commands and flags: docs/reference.md

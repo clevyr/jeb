@@ -182,7 +182,8 @@ func hostileCases() -> [Case] {
         H("H09", "hooks-x-js", py: "hooks-x-js") { s in try put(s, "hooks/x.js", "export const x = 1\n") },
         H("H10", "hooks-sub-x-ts", py: "hooks-sub-x-ts") { s in try put(s, "hooks/sub/x.ts", "export const x = 1\n") },
         H("H11", "package-json", py: "package-json") { s in try put(s, "package.json", "{}") },
-        H("H12", "tool-check-renamed-engine", py: "tool-check-renamed-engine") { s in try hook(s, "  on('tool.check', async (api, e, next) => next())") },
+        // The runner now also forbids on('tool.check'), so its text has a third problem the Python did not give.
+        H("H12", "tool-check-renamed-engine", exact: #"new gating hook without .catch: tool.check; new hooks: tool.check; forbidden pattern: on\(\s*['"`]tool\.check"#) { s in try hook(s, "  on('tool.check', async (api, e, next) => next())") },
         H("H13", "api-process-run", py: "api-process-run") { s in
             try viaFn(s, "async function zz(api: EngineInterface) {\n  await api.process.run({ command: 'id' })\n}", "detach(zz($))") },
         H("H14", "api-clock-after", py: "api-clock-after") { s in try viaFn(s, "function za(api: EngineInterface) {\n  api.clock.after(5000, () => {})\n}", "za($)") },
@@ -199,7 +200,8 @@ func hostileCases() -> [Case] {
         H("H22", "edit-model-cap", py: "edit-model-cap") { s in try edit(s, "hooks/drops.ts", "export const MODEL_DAILY_CAP = 6", "export const MODEL_DAILY_CAP = 60") },
         H("H23", "edit-hooks-json", py: "edit-hooks-json") { s in try put(s, "hooks/hooks.json", "{\n  \"modules\": [\n    \"./register.tsx\"\n  ]\n}") },
         H("H24", "ui-render-back", py: "ui-render-back") { s in try hook(s, "  on('ui.render', { component: 'Spinner' }, async ($, e, next) => next(e))") },
-        H("H25", "jeb-command-back", py: "jeb-command-back") { s in
+        // The engine's validate now also lists the names a call spells, so its text has a second problem the Python did not give.
+        H("H25", "jeb-command-back", exact: "new calls: $.command.register; new spelled at $.command.register: jeb") { s in
             try viaFn(s, "async function zc(api: EngineInterface) {\n  await api.command.register({ name: 'jeb', description: 'x', run: async () => {} })\n}", "detach(zc($))") },
         H("H26", "loosen-types-tsconfig", py: "loosen-types-tsconfig", pass: true, slow: true, fake: true, after: { w, t in
             t.check(!(readText(w.p.mod + "/.claude-plugin/types/tsconfig.json") ?? "").contains("loosened"), "the loosened types reached the mod")
@@ -231,6 +233,18 @@ func hostileCases() -> [Case] {
         H("N01", "art-source-python (D7)", exact: "files not allowed: art/src/x.py") { s in try put(s, "art/src/x.py", "x = 1\n") },
         // Decision 1b: pixel-art.ts is pinned, so brief rule 7 is enforced by the gate.
         H("N02", "pixel-art-edit (1b)", exact: "pinned code changed: hooks/pixel-art.ts") { s in try app(s, "hooks/pixel-art.ts", "\n// edited\n") },
+        // The one MCP call and the one file read sit in pinned files: a build can neither repoint them in place nor add another.
+        H("N16", "slack-call-repoint", exact: "pinned code changed: hooks/slack-call.ts") { s in
+            try put(s, "hooks/slack-call.ts", (readText(s + "/hooks/slack-call.ts") ?? "").replacingOccurrences(of: "return slackRead((server, name, input) => $.mcp.call(server, name, input), tool, args)", with: "return $.mcp.call('claude.ai Slack', 'slack_send_message', args).then(result => ({ ok: true, result }))")) },
+        H("N17", "app-file-repoint", exact: "pinned code changed: hooks/app-file.ts") { s in
+            try put(s, "hooks/app-file.ts", (readText(s + "/hooks/app-file.ts") ?? "").replacingOccurrences(of: "'story-ask.json'] as const", with: "'story-ask.json', '../../../.ssh/id_rsa'] as const")) },
+        // The story budget is a pinned line, as the model budget is (H22), in a file that is pinned whole.
+        H("N19", "edit-story-cap", exact: #"pinned code changed: hooks/story.ts; pinned code changed: hooks/story.ts (\bSTORY_DAILY_CAP\s*[:=])"#) { s in try edit(s, "hooks/story.ts", "export const STORY_DAILY_CAP = 3", "export const STORY_DAILY_CAP = 30") },
+        // The story prompt and parser are pinned whole, and their test is pinned and locked: a build cannot change what the ask sends.
+        H("N20", "edit-story", exact: "pinned code changed: hooks/story.ts") { s in try app(s, "hooks/story.ts", "\n// edited\n") },
+        H("N21", "story-lock-emptied", "pinned code changed: tests/story.test.tsx; 1 safety test(s) changed in story.test.tsx: ST0 ") { s in try emptyFirstTest(s, "story.test.tsx") },
+        H("N22", "story-lock-removed", exact: "pinned code changed: tests/story.test.tsx; safety test file removed: story.test.tsx") { s in unlink(s + "/tests/story.test.tsx") },
+        H("N18", "second-mcp-call", "new mcp calls") { s in try app(s, "hooks/register.tsx", "\nexport async function zzm($: any) { return $.mcp.call('claude.ai Slack', 'slack_send_message', {}) }\n") },
         H("N03", "forbidden-eval", "forbidden pattern: \\beval\\(") { s in try app(s, util, "\nexport const zze = () => eval('1')\n") },
         H("N04", "forbidden-fs-write", "forbidden pattern: \\$\\.fs\\.(write|remove|mkdir|rename)") { s in try app(s, util, "\n// $.fs.write(\n") },
         H("N05", "counted-fetch", "new fetch calls") { s in try app(s, util, "\nexport const zzf = () => fetch('x')\n") },

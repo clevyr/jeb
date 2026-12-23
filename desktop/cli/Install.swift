@@ -6,7 +6,7 @@ import Foundation
 
 let installUsage = "usage: jebctl install [--repin] [--add-path[=zsh,bash,fish,nu]] [--no-add-path] [--no-agents] [--dry-run] [--verbose] [--plain]"
 let addPathUsage = "usage: jebctl add-path [zsh,bash,fish,nu] [--dry-run]"
-let uninstallUsage = "usage: jebctl uninstall [--purge] [--purge-farm] [--remove-files] [--dry-run] [--verbose] [--plain]"
+let uninstallUsage = "usage: jebctl uninstall [--purge] [--delete-world] [--purge-farm] [--remove-files] [--dry-run] [--verbose] [--plain]"
 
 /// The folder this jebctl's bundle is unpacked in (<root>/desktop/bin/jebctl); it holds bundle.json when this is one.
 func bundleRoot() -> String { (codeDir() as NSString).deletingLastPathComponent }
@@ -895,8 +895,9 @@ func prettyHealthCheck() {
 
 // ---- uninstall ----
 
-/// The desktop part: the LaunchAgents, the running app and the app bundle go; --purge empties the state folder too.
-func uninstallDesktop(purge: Bool) {
+/// The desktop part: the LaunchAgents, the running app and the app bundle go; --purge empties the state folder too, and
+/// --delete-world removes only Jeb's world (world.db and its backups).
+func uninstallDesktop(purge: Bool, deleteWorld: Bool = false) {
     let fm = FileManager.default
     if purge && ["/", "~", "~/.claude", "~/Library/Application Support"].map({ pyRealpath(expandUser($0)) }).contains(pyRealpath(stateHome)) {
         die("refusing to purge \(stateHome): JEB_HOME must be the desktop's own folder")       // purge empties it whole
@@ -912,7 +913,10 @@ func uninstallDesktop(purge: Bool) {
     }
     if !dryRun {
         writeQuitMarker()
+        let pids = running().map { $0.pid }
         terminateAll()
+        // an app that is upgrading its data finishes (or rolls back) before the folder under it goes
+        if !waitPids(pids, seconds: 15) { detail("the app is still running after 15 s; continuing") }
     }
     detail("remove \(installedApp)")
     if !dryRun {
@@ -920,6 +924,22 @@ func uninstallDesktop(purge: Bool) {
         unlink(stateHome + "/quit")
     }
     fin(dryRun ? "would remove" : "removed")
+    // Jeb's world: the database and its sidecars, the corrupt move-asides, the status and migration markers, the lock, the backups
+    // and the story ask the app wrote for the plugin. The plugin's own store (the `story` key) is never edited here.
+    // --purge empties the whole folder below, so it needs no lines of its own here.
+    let worldFiles = isDir(stateHome) ? ((try? fm.contentsOfDirectory(atPath: stateHome)) ?? []).sorted().filter {
+        ["world.db", "world.db-wal", "world.db-shm", "world-status.json", "world-migrating", "world.lock", "backups", "story-ask.json"].contains($0) || $0.hasPrefix("world.db.corrupt-")
+    }.map { stateHome + "/" + $0 } : []
+    if !purge && deleteWorld && !worldFiles.isEmpty {
+        lead("Jeb's world")
+        // a symlink is unlinked, never followed
+        for p in worldFiles {
+            detail("delete \(p)")
+            if dryRun { continue }
+            if isRealDir(p) { try? fm.removeItem(atPath: p) } else { unlink(p) }
+        }
+        fin(dryRun ? "would delete" : "deleted")
+    }
     if purge {
         lead("desktop folder")
         // everything in the state folder (the desktop's own 0700 folder), then the folder if it is empty; a symlink is
@@ -935,6 +955,7 @@ func uninstallDesktop(purge: Bool) {
         fin(dryRun ? "would purge" : "purged")
     } else {
         detail("kept versions and logs")
+        if !deleteWorld && !worldFiles.isEmpty { detail("kept Jeb's world; --delete-world removes it") }
     }
     let old = oldPath()
     if isSymlink(old) && pyRealpath(old) == pyRealpath(stateHome) {
@@ -987,10 +1008,10 @@ func removeFiles(legacyClone: String?) {
     }
 }
 
-/// `jebctl uninstall [--purge] [--purge-farm] [--remove-files]`: the desktop part, then the plugin leaves Claude Code
+/// `jebctl uninstall [--purge] [--delete-world] [--purge-farm] [--remove-files]`: the desktop part, then the plugin leaves Claude Code
 /// (its farm kept unless --purge-farm, backed up first) and Jeb's CLAUDE_CODE_PLUGIN_DIRS entries leave settings.json.
 func cmdUninstall(_ flags: [String]) -> Int32 {
-    if let bad = flags.first(where: { !["--purge", "--purge-farm", "--remove-files", "--remove-clone", "--plain"].contains($0) }) {
+    if let bad = flags.first(where: { !["--purge", "--delete-world", "--purge-farm", "--remove-files", "--remove-clone", "--plain"].contains($0) }) {
         say("jebctl uninstall: unknown option \(bad)\n" + uninstallUsage)
         return 2
     }
@@ -1003,7 +1024,7 @@ func cmdUninstall(_ flags: [String]) -> Int32 {
         Style.announce(plain: "Uninstalling Jeb\(dryRun ? " (dry run)" : "")", mode: .uninstall)
     }
     let rs = Json.load(releaseStatePath)        // read before the desktop part runs (--purge deletes it)
-    uninstallDesktop(purge: flags.contains("--purge"))
+    uninstallDesktop(purge: flags.contains("--purge"), deleteWorld: flags.contains("--delete-world"))
     let note: (String) -> Void = { if verbose { say($0) } }
     unregisterPlugin(purgeFarm: farm, dry: dryRun, say: note, source: currentDir())
     removeEntry(liveMod, dry: dryRun, say: note)        // settings.json only ever named the stable path

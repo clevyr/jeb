@@ -22,8 +22,11 @@
 // write (a kqueue watch), the art when its file changes, and the app itself when
 // its binary is rebuilt.
 //
-// Files: main.swift (entry point, windows, the one Story, pausing, reloads, stats),
-// Store.swift, Farm.swift, Live.swift, Story.swift (which place, the trips and their
+// The story, place, time, hour and story-path variables (JEB_STORY*, JEB_PLACE, JEB_PLACE_SINCE, JEB_NOW, JEB_HOUR, JEB_STORY_SCALE,
+// JEB_STORY_PATH, JEB_HOLIDAY) are parsed once in AppConfig.swift.
+//
+// Files: AppConfig.swift (those settings), main.swift (entry point, windows, the one Sim, pausing, reloads, stats),
+// Store.swift, Farm.swift, Live.swift, JebSim/Story (which place, the trips and their
 // lines), FarmScene.swift (the valley), Valley.swift, Strip.swift, Homestead.swift,
 // Camp.swift, Road.swift, Cast.swift, Broadcast.swift (the Broadcast Window), Holiday.swift, Art.swift, PixelArt.swift, StatusMenu.swift, UpdateStatus.swift, JebLines.swift, BannerArt.swift and Banner.swift (Jeb's own notification banner), UpdateNotifier.swift, IconExport.swift, EmojiExport.swift,
 // Heartbeat.swift (install hooks), ConnectorWire.swift, Sanitize.swift and ConnectorHost.swift (the connector host; Foundation only), Probe.swift, Bench.swift (also Save Screenshot's renderer; JEB_SHOT_DIR its folder).   Build: ./build.sh   Dev run: dev/run start
@@ -40,11 +43,24 @@
 // joining every Space (the old behaviour, for comparison); JEB_PROBE=1 logs every
 // Space, activation, occlusion, screen, sleep and lock notification with the
 // render state (Probe.swift).
+// Connectors (ConnectorHost.swift): the host starts once this instance is alone (no hand-over, or the older instance
+// has gone), on the plugins folder of the installed app (~/.jeb/current/plugins), or
+// plugins/ beside desktop/ for a dev build (stamp "dev"); none under JEB_BENCH. It rescans every minute and on the
+// Darwin notification com.jeb.desktop.connectors-changed, and its children stop before the app exits.
 
 import AppKit
 import QuartzCore
+import JebSim
 
 let env = ProcessInfo.processInfo.environment
+simClock = SystemSimClock(fixed: appConfig.fixedNow, skew: devStartSkew()) // the sim's time and wakes (SimClock.swift); JEB_SIMDAY swaps in a manual one
+/// The dev time skip's saved skew (DevTimeSkip.swift): a dev build (JEB_DEV=1, on the wall clock) starts the sim where the last skip left it.
+func devStartSkew() -> TimeInterval {
+    #if JEB_DEV_BUILD
+    if devMark(env: env) != nil, appConfig.fixedNow == nil { return DevSkew.load(home: jebHome) }
+    #endif
+    return 0
+}
 let noPause = env["JEB_NO_PAUSE"] == "1"
 // The mod: JEB_MOD, else the bundle's own JebMod (tools/bundle.sh writes it, so a hand-over started
 // without launchd's environment finds it too), else mod/ beside desktop/ for a build in desktop/src.
@@ -119,7 +135,7 @@ final class DesktopWindow {
     var scene: FarmScene
     var stale = false // the store changed since this scene last heard (its Space is not showing)
 
-    init(screen: NSScreen, art: Art, farm: Farm, live: [String: LiveRecord], story: Story) {
+    init(screen: NSScreen, art: Art, farm: Farm, live: [String: LiveRecord], snapshot: @escaping SnapshotProvider) {
         self.screen = screen
         let layout = Layout(screen: screen)
         let sky = skyColours(hour: hourNow()).low
@@ -151,7 +167,7 @@ final class DesktopWindow {
         host.layer = root
         host.wantsLayer = true
         window.contentView = host
-        scene = FarmScene(art: art, layout: layout, farm: farm, live: live, story: story, in: root)
+        scene = FarmScene(art: art, layout: layout, farm: farm, live: live, snapshot: snapshot, in: root)
         fit(layout)
         log("screen \(Int(screen.frame.width))x\(Int(screen.frame.height))pt @\(Int(screen.backingScaleFactor))x \(screen.maximumFramesPerSecond) Hz: scene \(layout.width)x\(layout.height) at \(layout.scale)x, insets bottom \(layout.bottom) left \(layout.left) right \(layout.right) top \(layout.top)")
         window.orderFrontRegardless()
@@ -177,7 +193,7 @@ final class DesktopWindow {
         // One transaction: the new world goes in over the old and the old comes out
         // in the same frame.
         CATransaction.begin()
-        scene = FarmScene(art: art, layout: layout ?? old.layout, farm: old.farm, live: old.live, story: old.story, in: root)
+        scene = FarmScene(art: art, layout: layout ?? old.layout, farm: old.farm, live: old.live, snapshot: old.snapshot, in: root)
         if !old.running { scene.setRunning(false) }
         old.tearDown()
         quiet { old.world.removeFromSuperlayer() }
@@ -234,13 +250,24 @@ final class App {
     private(set) var art: Art
     let artSource: ArtSource
     private let source = StoreSource()
-    /// The one story every window and screen draws from (Story.swift).
-    let story = Story()
+    /// The one sim every window and screen draws from (JebSim/Sim.swift): the store feeds it, the scenes pull its snapshot.
+    let sim = makeSim()
+    var snapshotProvider: SnapshotProvider { { [sim] isNight in sim.snapshot(isNight: isNight) } }
     private var watcher: StoreWatcher?
     private var latencyLog = env["JEB_LATENCY_LOG"] == "1"
     private(set) var windows: [DesktopWindow] = []
     private(set) var broadcast: BroadcastWindow?
     private(set) var pauseReason: String? // nil while running
+    /// A world.db migration is running (main thread; the menu and the pause read it). Set from the store's hook via main.async.
+    var migrating = false {
+        didSet {
+            guard migrating != oldValue else { return }
+            log(migrating ? "world: upgrading data; paused until it finishes" : "world: data upgrade finished")
+            updatePause()
+            onMigratingChange?()
+        }
+    }
+    var onMigratingChange: (() -> Void)?
     var manualPause = settings.bool(forKey: "paused") {
         didSet { settings.set(manualPause, forKey: "paused"); lastChange = Date(); updatePause() }
     }
@@ -256,8 +283,12 @@ final class App {
     private var pausedSeconds = 0.0, pausedSince: Date?
     private var shownSeconds = 0.0, shownSince: Date? // for the stats: time the desktop was in view
     private let builtAt = modified(executablePath)
-    private var seenBinary: Date?, triedBinary: Date?
+    private var seenBinary: Date?, triedBinary: Date?, ignoredBinary: Date?
     private var tookOver = false
+    private var pendingSuccessor: Process?   // a successor this instance started that has not taken over yet
+    /// Fired once, when this instance is alone: no hand-over, or the older instance has gone.
+    var onAlone: (() -> Void)?
+    private var aloneFired = false
     private let heartbeat = Heartbeat()
     /// The older instance this one takes over from: the one that started it, or (a start by the
     /// launch agent while another instance runs) the one with a heartbeat.
@@ -268,14 +299,27 @@ final class App {
 
     init(artSource: ArtSource, art: Art) { self.artSource = artSource; self.art = art }
 
+    /// The sealed Slack name records in the store (opened by SlackStoreNames while "Load Slack names" is on).
+    var slackdirSlices: [String: Data] { source.slices.slackdir }
+
+    /// The tokens of the live Claude Code sessions right now: only their sealed Slack records are opened.
+    var liveSlackTokens: Set<String> {
+        let now = nowDate()   // the records are moved by a dev skew, so the sim's now
+        return Set(source.live.filter { $0.value.isCurrent(now: now) }.map { $0.key })
+    }
+
     func start() {
+        try? FileManager.default.removeItem(atPath: jebHome + "/slackdir-request.json")   // a request file an earlier version left behind
+        cleanSlackLaunch(home: jebHome)   // a slackLoad / slackCollect signal and a key file an earlier run left behind: nothing is loading yet
         _ = source.refresh()
-        story.noteAreas(source.areas)
+        sim.ingest(.areas(source.areas))
+        sim.ingest(.farm(source.farm))
         heartbeat.waiting = { [weak self] in !(self?.tookOver ?? true) }
         heartbeat.state = { [weak self] in (self?.isRunning ?? true, self?.pauseReason, self?.windows.map { $0.scene.sessionCount }.max() ?? 0) }
+        heartbeat.migrating = { [weak self] in self?.migrating ?? false }
         heartbeat.start()
-        story.ingest(live: source.live)
-        story.onChange = { [weak self] in self?.storyChanged() }
+        sim.ingest(.live(source.live))
+        sim.onEvent { [weak self] e in if case .storyChanged = e { self?.storyChanged() } }
         watcher = StoreWatcher(path: storePath) { [weak self] in self?.storeChanged(by: "watch") }
         watcher?.start()
         // Started while the screen is locked: the notifications only report changes.
@@ -335,6 +379,8 @@ final class App {
                     exit(0)
                 }
             }
+            // Handed over and the older instance is gone: this one is alone.
+            if tookOver, !aloneFired, let from = handoffFrom, kill(from, 0) != 0 { fireAlone() }
             checkBinary()
             updatePause()
         }
@@ -342,16 +388,20 @@ final class App {
         every(3) { [self] in windows.forEach { $0.relayoutIfNeeded(art: art) } }
         // The sky and the clock's things on the farm once a minute; a new scene when
         // night falls or ends. Paused or not: the layers show it either way.
-        every(60) { [self] in
+        simClock.recurring(every: 60, lane: .sim, phase: 60) { [self] in // a sim-lane wake, first fire a minute after start
             let night = isNightHour(Int(hourNow()))
             let holidayChanged = art.refreshHoliday() // a holiday began or ended: new scenes and menu-bar head
             if holidayChanged { onArt?(art) }
+            onMinute?()
             if night != lastNight || holidayChanged {
                 lastNight = night
                 windows.forEach { $0.replaceScene(art: art) }
                 broadcast?.replaceScene(art: art)
             } else {
-                story.ingest(live: source.live) // the clock's own decisions (night, a record gone stale)
+                #if JEB_DEV_BUILD
+                DevRecord.shared?.minute()
+                #endif
+                sim.ingest(.minute) // the clock's own decisions (night, a record gone stale)
                 windows.forEach { $0.scene.minute() }
                 broadcast?.scene.minute()
             }
@@ -360,17 +410,61 @@ final class App {
         if settings.bool(forKey: "broadcast") { openBroadcast(activate: false) }
     }
 
+    /// Once, however many paths reach it.
+    private func fireAlone() {
+        guard !aloneFired else { return }
+        aloneFired = true
+        onAlone?()
+    }
+    /// Every minute, with the clock's other things (the connector host's rescan).
+    var onMinute: (() -> Void)?
+    /// The story driver's hooks (set once the world is open): live records were seen, and the model wrote its `story` ring.
+    var onActivity: (([String: LiveRecord]) -> Void)?
+    var onStory: ((Data) -> Void)?
+    /// The `story` ring as the last store read saw it (nil when there is none, or it was over its cap).
+    var storySlice: Data? { source.slices.story }
+
+    #if JEB_DEV_BUILD
+    /// The dev recorder's first lines: the store as the last read saw it (the sim was fed it before the recorder started).
+    func devRecordStore() {
+        DevRecord.shared?.areas(source.slices.areas)
+        DevRecord.shared?.live(source.slices.live, shift: source.liveShift)
+    }
+    #endif
+
+    /// Moves every live record later by `seconds` (the dev time skip's skew; 0 otherwise) and re-reads the store.
+    func setLiveShift(_ seconds: TimeInterval) {
+        guard source.liveShift != seconds else { return }
+        source.liveShift = seconds
+        storeChanged(by: "skew")
+    }
+
     /// The store changed (or may have): what the scenes draw from it, re-read and applied.
     private func storeChanged(by how: String) {
-        // Paused because nothing can be seen (covered, asleep, locked, or by hand): the store
-        // is not even read; the scenes catch up the moment they run again.
-        if let reason = pauseReason, reason != "idle" { storePending = true; return }
+        // During a migration the store is not read at all. Paused because nothing can be seen (covered, asleep, locked, or by
+        // hand), it is read for the story and Slack, and the scene changes are held until the scenes run again (StoreDelivery.swift).
+        let access = storeAccess(pauseReason: pauseReason)
+        guard access != .skip else { storePending = true; return }
         storePending = false
         let t0 = Date()
-        let changed = source.refresh()
-        guard changed.farm || changed.live || changed.areas else { return }
-        if changed.areas { story.noteAreas(source.areas) }
-        story.ingest(live: source.live)
+        let read = source.refresh()
+        let delivery = storeHold.take(StoreChange(farm: read.farm, live: read.live, areas: read.areas), access: access)
+        if delivery.sessions { onActivity?(source.live) }
+        if source.storyChanged, let ring = source.slices.story { onStory?(ring) }
+        if delivery.sessions { slackController?.sessionsChanged() }   // a Claude Code session came or went: "Load Slack names" may ask for a load
+        let changed = delivery.scene
+        guard changed.any else { return }
+        if changed.areas {
+            #if JEB_DEV_BUILD
+            DevRecord.shared?.areas(source.slices.areas)
+            #endif
+            sim.ingest(.areas(source.areas))
+        }
+        if changed.farm { sim.ingest(.farm(source.farm)) }
+        #if JEB_DEV_BUILD
+        DevRecord.shared?.live(source.slices.live, shift: source.liveShift)
+        #endif
+        sim.ingest(.live(source.live))
         // The windows on the Spaces showing now get it at once; the others (each Space has its
         // own window and scene) catch up within a few seconds, or as soon as their Space shows.
         for w in windows {
@@ -402,7 +496,8 @@ final class App {
     }
 
     private var catchUpPending = false
-    private var storePending = false
+    private var storePending = false        // a read was skipped
+    private var storeHold = StoreHold()     // scene changes read while paused, not applied yet
     private func catchUp() {
         catchUpPending = false
         for w in windows where w.stale { w.scene.apply(farm: source.farm, live: source.live); w.stale = false }
@@ -440,7 +535,7 @@ final class App {
         }
         for screen in NSScreen.screens where !windows.contains(where: { $0.screen == screen && $0.window.isOnActiveSpace }) {
             guard !activeSpaceIsFullScreen(screen) else { probeLog("per-space: active Space is full screen; no window"); continue }
-            let w = DesktopWindow(screen: screen, art: art, farm: source.farm, live: source.live, story: story)
+            let w = DesktopWindow(screen: screen, art: art, farm: source.farm, live: source.live, snapshot: snapshotProvider)
             windows.append(w)
             takeOver()
             log("per-space: new window \(w.window.windowNumber) for this Space (\(windows.count) in all)")
@@ -455,7 +550,7 @@ final class App {
 
     func openBroadcast(activate: Bool = true) {
         guard broadcast == nil else { return }
-        let b = BroadcastWindow(art: art, farm: source.farm, live: source.live, story: story, activate: activate, follows: broadcastFollow)
+        let b = BroadcastWindow(art: art, farm: source.farm, live: source.live, snapshot: snapshotProvider, activate: activate, follows: broadcastFollow)
         b.onClose = { [weak self, weak b] in
             guard let self, let b, broadcast === b else { return }
             closeBroadcast()
@@ -476,11 +571,28 @@ final class App {
         log("broadcast window closed")
     }
 
+    // MARK: The Slack Whitelist (SlackWhitelistController.swift): created at launch when "Load Slack names" is on, else on first use.
+
+    /// The Slack Whitelist's controller: owns the "Load Slack names" setting, the window, the clocks and scope.json.
+    private(set) var slackController: SlackWhitelistController?
+    var slackWhitelist: SlackWhitelistController {
+        if let c = slackController { return c }
+        let controller = SlackWhitelistController(art: { [unowned self] in self.art }, world: { world }, live: { [unowned self] in
+            let now = nowDate()   // the records are moved by a dev skew, so the sim's now
+            return Set(self.source.live.filter { $0.value.isCurrent(now: now) }.map { $0.key })
+        })
+        controller.onChange = { [weak self] in self?.onSlackWhitelistChange?() }
+        slackController = controller
+        return controller
+    }
+    /// Main.swift wires this: a menu refresh.
+    var onSlackWhitelistChange: (() -> Void)?
+
     func buildWindows() {
         let farm = source.farm, live = source.live
         let old = windows
         // Per-Space mode started on a full-screen Space: the first desktop Space visited gets the windows.
-        windows = spacesMode == "per" && activeSpaceIsFullScreen() ? [] : NSScreen.screens.map { DesktopWindow(screen: $0, art: art, farm: farm, live: live, story: story) }
+        windows = spacesMode == "per" && activeSpaceIsFullScreen() ? [] : NSScreen.screens.map { DesktopWindow(screen: $0, art: art, farm: farm, live: live, snapshot: snapshotProvider) }
         // After the new ones are up: the old go, with their scenes and drawables.
         old.forEach { $0.tearDown() }
         lastChange = Date()
@@ -500,14 +612,18 @@ final class App {
         let idle = broadcast?.isShown != true && Date().timeIntervalSince(lastChange) > idleSeconds && !windows.contains { $0.scene.sessionCount > 0 }
         let covered = !noPause && !windows.contains(where: \.isShown) && broadcast?.isShown != true
         let forced = env["JEB_FORCE_PAUSE"] == "1" // measuring only: paused from the start
-        let run = !manualPause && !forced && !asleep && !locked && !idle && !covered
-        pauseReason = run ? nil : forced ? "forced" : manualPause ? "by you" : asleep ? "asleep" : locked ? "locked" : idle ? "idle" : "covered"
+        let run = !manualPause && !forced && !asleep && !locked && !idle && !covered && !migrating
+        let before = pauseReason
+        pauseReason = run ? nil : forced ? "forced" : migrating ? "upgrading data" : manualPause ? "by you" : asleep ? "asleep" : locked ? "locked" : idle ? "idle" : "covered"
+        // Also when the reason only becomes idle, with no resume. Later, not from here: the read calls updatePause.
+        if resumeRead(from: before, to: pauseReason, pending: storePending || storeHold.held.any) {
+            DispatchQueue.main.async { [weak self] in self?.storeChanged(by: "resume") }
+        }
         guard run != isRunning else { return }
-        if run { story.tick() } // it moved on while the scenes stood still: they resume from where it is now
+        if run { sim.tick() } // it moved on while the scenes stood still: they resume from where it is now
         isRunning = run
         windows.forEach { $0.setRunning(run) }
         broadcast?.setRunning(run)
-        if run && storePending { DispatchQueue.main.async { [weak self] in self?.storeChanged(by: "resume") } }
         if run, let since = pausedSince { pausedSeconds += Date().timeIntervalSince(since); pausedSince = nil }
         if !run { pausedSince = Date() }
         log(run ? "resumed" : "paused (\(pauseReason ?? ""))")    }
@@ -517,12 +633,29 @@ final class App {
     /// When the binary changes (and has stayed the same for one poll, so the build
     /// is done), start it. The new process draws its windows on top of these, then
     /// stops this one (`takeOver`), so the desktop is never empty and only one
-    /// instance is left. If the new one fails, this one carries on.
+    /// instance is left. If the new one fails, this one carries on. One successor at
+    /// a time: an instance still waiting to take over leaves a further rebuild to the
+    /// instance that started it, which stops its pending successor and starts a new one.
     private func checkBinary() {
+        guard !migrating else { return }   // a restart now would cut the migration short; the next poll after it finishes picks the new binary up
         guard let now = modified(executablePath), now != builtAt, now != triedBinary else { seenBinary = nil; return }
-        guard now == seenBinary else { seenBinary = now; return }
-        triedBinary = now
-        startSuccessor(because: "binary rebuilt")
+        guard now != seenBinary else { return act(on: now) }
+        seenBinary = now
+    }
+
+    private func act(on now: Date) {
+        let action = rebuildAction(waitingToTakeOver: !tookOver && handoffFrom != nil, successorPending: pendingSuccessor?.isRunning == true)
+        switch action {
+        case .ignore:   // not marked as tried: reconsidered once this instance has taken over
+            if ignoredBinary != now { ignoredBinary = now; log("binary rebuilt while waiting to take over; leaving it to the instance that started this one") }
+        case .replace:
+            triedBinary = now
+            if let old = pendingSuccessor { log("binary rebuilt again: stopping pending successor pid \(old.processIdentifier)"); old.terminate() }
+            startSuccessor(because: "binary rebuilt")
+        case .start:
+            triedBinary = now
+            startSuccessor(because: "binary rebuilt")
+        }
     }
 
     /// Starts this binary again; the new process takes over once it has drawn.
@@ -533,9 +666,13 @@ final class App {
         var environment = env
         environment["JEB_HANDOFF_FROM"] = String(getpid())
         next.environment = environment
-        next.terminationHandler = { p in log("new binary (pid \(p.processIdentifier)) exited with \(p.terminationStatus); carrying on") }
+        next.terminationHandler = { [weak self] p in
+            log("new binary (pid \(p.processIdentifier)) exited with \(p.terminationStatus); carrying on")
+            DispatchQueue.main.async { if self?.pendingSuccessor === p { self?.pendingSuccessor = nil } }
+        }
         do {
             try next.run()
+            pendingSuccessor = next
             log("\(why): started pid \(next.processIdentifier) to take over")
         } catch {
             log("\(why) but could not start: \(error)")
@@ -552,17 +689,19 @@ final class App {
         guard let from = handoffFrom else {
             tookOver = true
             if let file = env["JEB_PID_FILE"] { try? "\(getpid())\n".write(toFile: file, atomically: true, encoding: .utf8) }
+            fireAlone()
             return
         }
         guard !windows.isEmpty else { log("handoff: waiting for a desktop Space before taking over"); return }
         tookOver = true
         if let file = env["JEB_PID_FILE"] { try? "\(getpid())\n".write(toFile: file, atomically: true, encoding: .utf8) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             // Only ever an older JebDesktop (this build or an earlier one).
             var buffer = [CChar](repeating: 0, count: 4096)
             guard proc_pidpath(from, &buffer, UInt32(buffer.count)) > 0,
                   (String(cString: buffer) as NSString).lastPathComponent == (executablePath as NSString).lastPathComponent else {
                 log("handoff: pid \(from) is not an older JebDesktop; leaving it")
+                self?.fireAlone() // nothing was told to stop: whatever that pid is, it is not an instance of this app
                 return
             }
             kill(from, SIGUSR1) // "handed over"
@@ -573,7 +712,7 @@ final class App {
     /// The live records now read from the store (the menu looks for a session with the creative drops off).
     var liveRecords: [LiveRecord] { Array(source.live.values) }
     /// Save Screenshot and SIGUSR2: the paths of the PNGs saved (Bench.swift).
-    func screenshots() throws -> [String] { try saveScreenshots(art: art, farm: source.farm, live: source.live, story: story) }
+    func screenshots() throws -> [String] { try saveScreenshots(art: art, farm: source.farm, live: source.live, snapshot: snapshotProvider) }
 
     /// A new frame rate: new scenes, whose animations ask for it.
     func applyRateToViews() { windows.forEach { $0.replaceScene(art: art) }; broadcast?.replaceScene(art: art) }
@@ -583,12 +722,15 @@ final class App {
         let shown = shownSeconds + (shownSince.map { Date().timeIntervalSince($0) } ?? 0)
         shownSeconds = 0
         if shownSince != nil { shownSince = Date() }
+        let storyFired = (simClock as? SystemSimClock)?.fired ?? 0, storyWakes = storyFired - statsStoryWakes
+        statsStoryWakes = storyFired
+        let story = sim.snapshot().story
         for (i, w) in windows.enumerated() {
             let wakes = w.scene.wakes - (statsWakes[ObjectIdentifier(w.scene)] ?? 0)
             statsWakes[ObjectIdentifier(w.scene)] = w.scene.wakes
             let cast = w.scene.castCount
-            log(String(format: "screen %d: place %@, queue %d, %d sessions, %d store reads, %d scene updates, %d scene wakes, %d layers animated; paused %.0f s, in view %.0f s, of %.0f s; cast %d Jeb, %d Blue (%d/%d in the tree), %d place roots",
-                       i, w.scene.placeKind, w.scene.queueLength, w.scene.sessionCount, source.reads, w.scene.updates, wakes, w.scene.animatedLayers, paused, shown, Date().timeIntervalSince(statsSince),
+            log(String(format: "screen %d: place %@, queue %d, %d sessions, %d store reads, %d scene updates, %d scene wakes, %d story wakes, %d layers animated; paused %.0f s, in view %.0f s, of %.0f s; cast %d Jeb, %d Blue (%d/%d in the tree), %d place roots",
+                       i, story.kindName, story.queue, w.scene.sessionCount, source.reads, w.scene.updates, wakes, storyWakes, w.scene.animatedLayers, paused, shown, Date().timeIntervalSince(statsSince),
                        cast.jeb, cast.blue, cast.jebAll, cast.blueAll, w.scene.placeCount.roots))
         }
         pausedSeconds = 0
@@ -596,6 +738,7 @@ final class App {
         statsSince = Date()
     }
     private var statsWakes: [ObjectIdentifier: Int] = [:]
+    private var statsStoryWakes = 0
 }
 
 // MARK: - main
@@ -606,7 +749,7 @@ final class WaitingMenu: NSObject {
 
     override init() {
         super.init()
-        item.button?.title = "Jeb"
+        item.button?.title = devMark(env: env) == nil ? "Jeb" : "Jeb DEV"
         let menu = NSMenu()
         menu.autoenablesItems = false
         for line in ["Waiting for art: hooks/pixel-art.ts not found", "Run ./install again from the clone"] {
@@ -722,8 +865,9 @@ guard artSource.refresh(), let art = artSource.art else {
     log("no usable art at \(artPath)")
     waitForArt()
 }
+if let script = env["JEB_SIMDAY"] { runSimDay(script: script, art: art) } // a scripted day on a manual clock, see Bench.swift
 if let seconds = env["JEB_BENCH"].flatMap(Double.init) { // measuring only: no window, see Bench.swift
-    if env["JEB_STORY_AUDIT"] == "1" { let source = StoreSource(); _ = source.refresh(); Story.audit(art: art, areas: source.areas); exit(0) }
+    if appConfig.storyAudit { let source = StoreSource(); _ = source.refresh(); StorySystem.audit(art: art, areas: source.areas); exit(0) }
     if env["JEB_HEARTBEAT_TEST"] == "1" { // the install hooks only (Heartbeat.swift): no window, five seconds
         startedByLaunchd()
         let beat = Heartbeat(); beat.waiting = { env["JEB_HEARTBEAT_WAITING"] == "1" }; beat.start()
@@ -733,9 +877,160 @@ if let seconds = env["JEB_BENCH"].flatMap(Double.init) { // measuring only: no w
     runBench(seconds: seconds, art: art, farm: source.farm, live: source.live, areas: source.areas)
 }
 startedByLaunchd()
+#if JEB_DEV_BUILD
+FileHandle.standardError.write(Data("JebDesktop: \(DevBuild.marker)\n".utf8))
+#endif
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let desktop = App(artSource: artSource, art: art)
+
+// Connectors (ConnectorHost.swift). The host's own methods never run on its queue's callbacks: onPublish hops to main.
+/// The plugins folder: the installed app's, or (a dev build only) plugins/ beside desktop/; else none, and no host.
+let pluginRoot: String? = {
+    if Bundle.main.bundleIdentifier != nil { return AgentHeal.liveRoot + "/plugins" }
+    guard buildStamp == "dev" else { return nil }
+    return Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent()
+        .appendingPathComponent("../../plugins").standardizedFileURL.path
+}()
+var connectors: ConnectorHost?
+/// The latest reports of every plugin the host knows (main thread); the menu reads them in a later chunk.
+var connectorReports: [String: PluginReport] = [:]
+
+/// Starts the host, once this instance is alone (App.onAlone): a rescan now, every minute, and when the farm's tools post
+/// com.jeb.desktop.connectors-changed.
+func startConnectors(facts: RawFactSink? = nil) {
+    guard connectors == nil, env["JEB_BENCH"] == nil, let root = pluginRoot else { return }
+    let host = ConnectorHost(root: root, home: jebHome, clock: SystemClock(), hostVersion: buildStamp, facts: facts)
+    host.log = { log("connectors: \($0)") }
+    host.onPublish = { reports in DispatchQueue.main.async { connectorReports = reports } }
+    connectors = host
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+        DispatchQueue.main.async { connectors?.rescan() }
+    }, "com.jeb.desktop.connectors-changed" as CFString, nil, .deliverImmediately)
+    desktop.onMinute = { host.rescan() }
+    log("connectors: host started on \(root)")
+    host.rescan()
+}
+
+/// The world store (World/World.swift) and the job queue. Both are touched from the main thread only, after the open.
+var world: World?
+/// The sim onto the world's canon store (World.attachCanon), logged in a dev build: at launch and after the menu's New world.
+@discardableResult
+func attachWorldCanon(_ world: World) -> Bool {
+    #if JEB_DEV_BUILD
+    return world.attachCanon(to: desktop.sim, wrap: { DevCanonLog(inner: $0, log: { log($0) }) })
+    #else
+    return world.attachCanon(to: desktop.sim)
+    #endif
+}
+var storyDirector: StoryDirector?
+/// The world from creation, before its open returns, so a shutdown can see a migration that is still running. Main thread.
+var pendingWorld: World?
+var jobQueue: JobQueue?
+/// Stands in for the host when there are no plugins: the queue then has no jobs, only the built-in backup (run in-process).
+final class NoJobs: JobRunner {
+    func runJob(plugin: String, job: String, completion: @escaping (JobOutcome) -> Void) { completion(.skipped) }
+}
+
+/// Opens the world off the main thread (a quick_check or the first-run import can be slow), then starts the connectors and the job queue
+/// on main. A world that is not writable (too new, busy, cannot open, ...) leaves the connectors as they were: no facts, no queue.
+func startWorld() {
+    guard env["JEB_BENCH"] == nil else { return }
+    let opened = World(home: jebHome, now: { simClock.now }, log: { log("world: \($0)") })
+    // the hook runs on the store queue, which is busy for the whole migration: never main.sync from it
+    opened.onMigrating = { running, _, _ in DispatchQueue.main.async { desktop.migrating = running } }
+    pendingWorld = opened
+    DispatchQueue.global(qos: .utility).async {
+        opened.open()
+        let writable = opened.store.isWritable
+        if writable { opened.thin(now: nowDate()) }
+        DispatchQueue.main.async {
+            world = opened
+            if writable {
+                log("world: open and writable at \(jebHome)")
+            } else {
+                log("world: not writable (the store is closed or read-only); connectors run without facts and jobs")
+                opened.close()
+                world = nil
+            }
+            startConnectors(facts: writable ? opened : nil)
+            guard writable else { return }
+            let host = connectors
+            let queue = JobQueue(runner: host ?? NoJobs(), jobs: { host?.jobs() ?? [] }, state: opened,
+                                 conditions: SystemConditions(), clock: SystemClock(),
+                                 backup: JobQueue.Backup(due: { opened.backupDue(now: $0) }, run: {
+                                     if case .done = opened.backup() { return .ok }
+                                     return .failed
+                                 }),
+                                 version: { host?.version(of: $0) }, log: { log("jobs: \($0)") })
+            jobQueue = queue
+            // a leak from serve or any job parks the whole plugin; Retry unparks it (the host calls these off its own queue)
+            host?.onLeak = { queue.parkPlugin($0) }
+            host?.onUnpark = { queue.unparkPlugin($0) }
+            queue.start()
+            log("world: job queue started\(host == nil ? " (no plugins; backup only)" : "")")
+            // the story driver: asks, replies, the local director's slots, the hourly signals and the outage count
+            if attachWorldCanon(opened) {
+                #if JEB_DEV_BUILD
+                DevTrace.shared = DevTrace(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 only, never the installed home
+                DevRecord.shared = DevRecord(home: jebHome, env: env, now: { simClock.now })   // JEB_DEV=1 and JEB_RECORD=1 only, never the installed home
+                desktop.devRecordStore()
+                #endif
+                let driver = StoryDirector(world: opened, sim: desktop.sim, settings: settings, sprites: desktop.art.spriteRefs, catchesUp: appConfig.fixedNow == nil)
+                storyDirector = driver
+                let onArt = desktop.onArt
+                desktop.onArt = { onArt?($0); driver.sprites = $0.spriteRefs }
+                // the catch-up chapter for the time away (3.11), before any reply or tick of this run; again after each sleep
+                driver.catchUp()
+                let workspace = NSWorkspace.shared.notificationCenter
+                workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in driver.willSleep() }
+                workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in driver.didWake() }
+                desktop.onActivity = { driver.noteActivity(live: $0) }
+                desktop.onStory = { driver.takeReplies($0) }
+                if let ring = desktop.storySlice { driver.takeReplies(ring) }
+                driver.start()
+                let before = desktop.onMinute
+                desktop.onMinute = { before?(); driver.tick() }
+                log("story: driver started")
+            }
+            // thinning, daily: the minute tick checks, the work runs off the main thread
+            var lastThin = nowDate()
+            let previous = desktop.onMinute
+            desktop.onMinute = {
+                previous?()
+                opened.tickView()
+                let now = nowDate()
+                guard now.timeIntervalSince(lastThin) >= 86_400 else { return }
+                lastThin = now
+                DispatchQueue.global(qos: .utility).async { opened.thin(now: now) }
+            }
+        }
+    }
+}
+desktop.onAlone = { startWorld() }
+desktop.setLiveShift((simClock as? SystemSimClock)?.skew ?? 0)
+
+#if JEB_DEV_BUILD
+/// The Dev menu's time skip (chunk 3.14): moves the sim clock to the target stop by stop (every ask slot and midnight on the way, then the
+/// target) and ticks the story driver at each, so the day changes and slots are seen in order. A middle stop plans its slot locally; only
+/// the last may write a real ask. The new skew is saved (DevSkew) and the live records are moved by it.
+func devTimeSkip(_ kind: TimeSkipKind) {
+    guard devMark(env: env) != nil, let clock = simClock as? SystemSimClock, appConfig.fixedNow == nil else {
+        log("dev: time skip needs a dev build on the wall clock"); return
+    }
+    let hours = storyHours(settings: settings, env: env)
+    let target = TimeSkip.target(kind, now: clock.now, calendar: .current, hours: hours)
+    let stops = TimeSkip.stops(from: clock.now, to: target, calendar: .current, hours: hours)
+    for (i, stop) in stops.enumerated() {
+        DevRecord.shared?.skip(by: stop.timeIntervalSince(clock.now))
+        clock.skip(by: stop.timeIntervalSince(clock.now))
+        storyDirector?.tick(now: stop, localOnly: i < stops.count - 1)
+    }
+    if !DevSkew.save(home: jebHome, clock.skew) { log("dev: the time skew could not be saved") }
+    desktop.setLiveShift(clock.skew)
+    log("dev: time skip \(kind) to \(target) in \(stops.count) stops; clock +\(String(format: "%.1f", clock.skew / 3600))h")
+}
+#endif
 desktop.start()
 if env["JEB_PROBE"] == "1" { desktop.startProbe() }
 let statusMenu = StatusMenu(app: desktop)
@@ -746,16 +1041,58 @@ func bannerLook() -> BannerLook {
 }
 let updateNotifier = UpdateNotifier(art: { desktop.art }, look: bannerLook)
 updateNotifier.start()
+if env["JEB_BENCH"] == nil, AppFlagsFile.load().slackNames == true { desktop.slackWhitelist.start() }   // "Load Slack names" was left on: load again
 statusMenu.onSample = { updateNotifier.preview {} }
+updateNotifier.openSlackWhitelist = { if MigrationGate(migrating: desktop.migrating).actionsAllowed { desktop.slackWhitelist.openFromMenu() } }
 AgentHeal.atStartup()       // a release install's dropped agents are loaded again, off the main thread
 log("started (occlusion pause \(noPause ? "off" : "on"), idle pause after \(Int(idleSeconds)) s, art \(artPath))")
 
-/// Stops cleanly (SIGUSR1: a newer instance has taken over; the menu's Quit).
-func shutDown() -> Never {
+/// Stops cleanly (SIGUSR1: a newer instance has taken over, reason .handover; the menu's Quit and the other signals, .appQuit):
+/// the connector children first (up to 7 s).
+func shutDown(reason: ShutdownReason = .appQuit) -> Never {
+    desktop.slackController?.tearDown()
+    jobQueue?.stop()
+    connectors?.stopAllAndWait(reason: reason, timeoutS: 7)
+    storyDirector?.saveLastSeen()
+    world?.flush()
+    world?.close()
     unlink(heartbeatFile)
     desktop.logStats()
     exit(0)
 }
+
+/// Two-phase shutdown (main thread). With no migration running it is `shutDown` at once. With one running it logs, leaves
+/// the main thread free (the heartbeat keeps beating, so the watchdog does not step in), waits off it for the migration
+/// to end for at most `ShutdownGate.bound` seconds, then runs `shutDown` on main. Giving up is safe: the migration's
+/// transaction rolls back when the process exits. Idempotent: the first reason wins.
+var shutdownRequested = false
+func requestShutdown(reason: ShutdownReason) {
+    guard !shutdownRequested else { return }
+    shutdownRequested = true
+    guard let pending = pendingWorld, ShutdownGate.decide(migrating: pending.migrationState.running, elapsed: 0) == .wait else { shutDown(reason: reason) }
+    log("shutdown: waiting up to \(Int(ShutdownGate.bound)) s for the data upgrade to finish")
+    DispatchQueue.global(qos: .userInitiated).async {
+        let start = Date()
+        while ShutdownGate.decide(migrating: pending.migrationState.running, elapsed: Date().timeIntervalSince(start)) == .wait {
+            _ = pending.waitForMigration(timeout: 0.2)
+        }
+        DispatchQueue.main.async {
+            log(pending.migrationState.running ? "shutdown: the data upgrade did not finish in time; exiting (it rolls back)" : "shutdown: the data upgrade finished")
+            shutDown(reason: reason)
+        }
+    }
+}
+
+/// Logout and `NSApp.terminate` go through the same two-phase shutdown; shutDown exits the process, so the reply is only a fallback.
+final class QuitDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        log("terminate requested (logout or quit)")
+        requestShutdown(reason: .appQuit)
+        return .terminateLater
+    }
+}
+let quitDelegate = QuitDelegate()
+app.delegate = quitDelegate
 
 var signalSources: [DispatchSourceSignal] = []
 for sig in [SIGTERM, SIGINT, SIGUSR1] {
@@ -763,7 +1100,7 @@ for sig in [SIGTERM, SIGINT, SIGUSR1] {
     let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
     source.setEventHandler {
         log("signal \(sig): exiting\(sig == SIGUSR1 ? " (handed over)" : "")")
-        shutDown()
+        requestShutdown(reason: sig == SIGUSR1 ? .handover : .appQuit)
     }
     source.resume()
     signalSources.append(source)

@@ -726,8 +726,10 @@ test('GD1 through a stretch of work Jeb reads no file, registers no command, and
     if (watched.includes(event)) {
       const hook = rest[rest.length - 1]
       rest[rest.length - 1] = (...args: any[]) => {
-        // The one file Jeb may read is the app's flags file, for the creative drops.
-        if (!(event === 'fs.read' && args[1]?.path === '/home/zxquser/Library/Application Support/Jeb/flags.json')) {
+        // The files Jeb may read are the app's flags file, for the creative drops and the Slack names' load signal, and the app's
+        // story ask (story-ask.json), for the story director.
+        const appFiles = ['flags.json', 'story-ask.json'].map(name => `/home/zxquser/Library/Application Support/Jeb/${name}`)
+        if (!(event === 'fs.read' && appFiles.includes(args[1]?.path))) {
           asked.push(event)
         }
 
@@ -1762,7 +1764,7 @@ test('GD3 areas: every offline area, over many keys and profiles, is within the 
   }
 })
 
-test('GD1 areas: the model is asked only by signals.ts: every call of a day is a drop\'s or an area\'s own prompt, and no other hook module\'s code calls the model or reaches the web, a process, a file write, a notice or an MCP server', { timeoutMs: 120_000 }, async ($, on) => {
+test('GD1 areas: the model is asked only by signals.ts: every call of a day is a drop\'s or an area\'s own prompt, and no other hook module\'s code calls the model or reaches the web, a process, a file write, a notice or an MCP server (the Slack reads behind the whitelist aside: see slack-fetch.test.tsx)', { timeoutMs: 120_000 }, async ($, on) => {
   rig(on)
   areaWorld(areaReplyFor)
   await start($)
@@ -1786,5 +1788,5 @@ test('GD1 areas: the model is asked only by signals.ts: every call of a day is a
       expect(banned.test(text), `${name} matches ${String(banned)}`).toBe(false)
     }
   }
-  expect(Object.keys(signalsMod).sort()).toEqual(['MODEL_TIMEOUT_MS', 'askHaiku', 'askHaikuArea', 'promptInputOf'])
+  expect(Object.keys(signalsMod).sort()).toEqual(['DEFAULT_MODEL', 'MODEL_TIMEOUT_MS', 'askHaiku', 'askHaikuArea', 'askModel', 'promptInputOf'])
 })

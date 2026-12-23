@@ -1,0 +1,12 @@
+{
+ "name": "story-stay",
+ "start": "2026-10-21 14:00:00",
+ "ops": [
+  {"op": "story", "file": "src/fixtures/story-home.store.json"},
+  {"op": "print", "tag": "before"},
+  {"op": "wait", "s": 40, "beat": 20},
+  {"op": "print", "tag": "stay"},
+  {"op": "wait", "s": 100},
+  {"op": "print", "tag": "after"}
+ ]
+}

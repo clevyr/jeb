@@ -178,7 +178,7 @@ test('DR2 the model budget: six calls a day, whatever asks, reset at midnight', 
 // ---- no host reads ----
 
 test('DR3 signals.ts offers the model call and the prompt input, and no allowlist, no reads of the host', () => {
-  expect(Object.keys(signals).sort()).toEqual(['MODEL_TIMEOUT_MS', 'askHaiku', 'askHaikuArea', 'promptInputOf'])
+  expect(Object.keys(signals).sort()).toEqual(['DEFAULT_MODEL', 'MODEL_TIMEOUT_MS', 'askHaiku', 'askHaikuArea', 'askModel', 'promptInputOf'])
 })
 
 test('DR3 no write-like tool can be called: with every kind of tool listed, a day of drops makes no MCP call at all', { timeoutMs: 120_000 }, async ($, on) => {

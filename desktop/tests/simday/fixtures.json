@@ -1,0 +1,186 @@
+{
+ "name": "fixtures",
+ "start": "2026-10-21 14:00:00",
+ "ops": [
+  {
+   "op": "load",
+   "file": "src/fixtures/story-1.store.json",
+   "tag": "load story-1"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/story-2.store.json",
+   "tag": "load story-2"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/story-3.store.json",
+   "tag": "load story-3"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/story-4.store.json",
+   "tag": "load story-4"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/story-5.store.json",
+   "tag": "load story-5"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/area-trip.store.json",
+   "tag": "load area-trip"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/area-camp.store.json",
+   "tag": "load area-camp"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/visit-arrive.store.json",
+   "tag": "load visit-arrive"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/visit-mail.store.json",
+   "tag": "load visit-mail"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/lead-two.store.json",
+   "tag": "load lead-two"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/lead-hold.store.json",
+   "tag": "load lead-hold"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/goodbye.store.json",
+   "tag": "load goodbye"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/call-event.store.json",
+   "tag": "load call-event"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/call-spell.store.json",
+   "tag": "load call-spell"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/hands.store.json",
+   "tag": "load hands"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/truck-butter.store.json",
+   "tag": "load truck-butter"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/ev-bear.store.json",
+   "tag": "load ev-bear"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  },
+  {
+   "op": "load",
+   "file": "src/fixtures/queue-order.store.json",
+   "tag": "load queue-order"
+  },
+  {
+   "op": "wait",
+   "s": 400,
+   "beat": 60
+  }
+ ]
+}

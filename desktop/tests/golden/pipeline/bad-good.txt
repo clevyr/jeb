@@ -1,0 +1,71 @@
+pipeline phase=all scenario=bad-good model=stub days=3 seed=424242
+== day 2026-06-01
+2026-06-01 08:00:00  outage count {"days":0,"flag":false}
+2026-06-01 11:00:00  ask written slot=am ask#1 {}
+2026-06-01 11:00:00  mod: first answer failed its check for ask#1, retried
+2026-06-01 11:00:00  mod: reply written for ask#1
+2026-06-01 11:02:00  ring read {"bytes":524}
+2026-06-01 11:02:00  apply counts ask#1 {"admitted":1,"rejected":0,"dropped":0,"created":1,"departed":0,"interpretations":0,"plants":0}
+2026-06-01 11:02:00  take result {"acted":1}
+2026-06-01 14:00:00  ask written slot=pm ask#2 {}
+2026-06-01 14:00:00  mod: first answer failed its check for ask#2, retried
+2026-06-01 14:00:00  mod: reply written for ask#2
+2026-06-01 14:02:00  ring read {"bytes":854}
+2026-06-01 14:02:00  apply counts ask#2 {"admitted":1,"rejected":0,"dropped":0,"created":0,"departed":0,"interpretations":0,"plants":0}
+2026-06-01 14:02:00  take result {"acted":1}
+== day 2026-06-02
+2026-06-02 08:00:00  outage count {"days":0,"flag":false}
+2026-06-02 11:00:00  ask written slot=am ask#3 {}
+2026-06-02 11:00:00  mod: first answer failed its check for ask#3, retried
+2026-06-02 11:00:00  mod: reply written for ask#3
+2026-06-02 11:02:00  ring read {"bytes":1184}
+2026-06-02 11:02:00  apply counts ask#3 {"admitted":1,"rejected":0,"dropped":0,"created":0,"departed":0,"interpretations":0,"plants":0}
+2026-06-02 11:02:00  take result {"acted":1}
+2026-06-02 14:00:00  ask written slot=pm ask#4 {}
+2026-06-02 14:00:00  mod: first answer failed its check for ask#4, retried
+2026-06-02 14:00:00  mod: reply written for ask#4
+2026-06-02 14:02:00  ring read {"bytes":1006}
+2026-06-02 14:02:00  apply counts ask#4 {"admitted":1,"rejected":0,"dropped":0,"created":0,"departed":0,"interpretations":0,"plants":0}
+2026-06-02 14:02:00  take result {"acted":1}
+== day 2026-06-03
+2026-06-03 08:00:00  outage count {"days":0,"flag":false}
+2026-06-03 11:00:00  ask written slot=am ask#5 {}
+2026-06-03 11:00:00  mod: first answer failed its check for ask#5, retried
+2026-06-03 11:00:00  mod: reply written for ask#5
+2026-06-03 11:02:00  ring read {"bytes":1006}
+2026-06-03 11:02:00  apply counts ask#5 {"admitted":1,"rejected":0,"dropped":0,"created":0,"departed":0,"interpretations":0,"plants":0}
+2026-06-03 11:02:00  take result {"acted":1}
+2026-06-03 14:00:00  ask written slot=pm ask#6 {}
+2026-06-03 14:00:00  mod: first answer failed its check for ask#6, retried
+2026-06-03 14:00:00  mod: reply written for ask#6
+2026-06-03 14:02:00  ring read {"bytes":1006}
+2026-06-03 14:02:00  apply counts ask#6 {"admitted":1,"rejected":0,"dropped":0,"created":0,"departed":0,"interpretations":0,"plants":0}
+2026-06-03 14:02:00  take result {"acted":1}
+== asks
+2026-06-01 | am | answered | 1
+2026-06-01 | pm | answered | 1
+2026-06-02 | am | answered | 1
+2026-06-02 | pm | answered | 1
+2026-06-03 | am | answered | 1
+2026-06-03 | pm | answered | 1
+== entities
+figure | tinker | Abner Roark | here | director
+== beats
+2026-06-01 | arrive | meet | haiku | planned | Squeaky cart here. | who: Abner Roark
+2026-06-01 | road | meet | haiku | planned | Honey run, Jeb? | who: Abner Roark
+2026-06-02 | road | meet | haiku | planned | Honey run, Jeb? | who: Abner Roark
+2026-06-02 | road | meet | haiku | planned | Honey run, Jeb? | who: Abner Roark
+2026-06-03 | road | meet | haiku | planned | Honey run, Jeb? | who: Abner Roark
+2026-06-03 | road | meet | haiku | planned | Honey run, Jeb? | who: Abner Roark
+== log
+2026-06-01 | A tinker turns up on the road.
+2026-06-01 | Abner Roark asks about the honey run.
+2026-06-02 | Abner Roark asks about the honey run.
+2026-06-02 | Abner Roark asks about the honey run.
+2026-06-03 | Abner Roark asks about the honey run.
+2026-06-03 | Abner Roark asks about the honey run.
+== thread
+the honey run | open
+== counts
+interpretations: 0
+plants: 0

@@ -1,0 +1,16 @@
+{
+ "name": "story-beats",
+ "start": "2026-10-21 14:00:00",
+ "ops": [
+  {"op": "load", "file": "src/fixtures/story-meet.store.json", "tag": "load story-meet"},
+  {"op": "story", "file": "src/fixtures/story-meet.store.json"},
+  {"op": "wait", "s": 300, "beat": 60},
+  {"op": "print", "tag": "leave"},
+  {"op": "wait", "s": 10},
+  {"op": "print", "tag": "road"},
+  {"op": "wait", "s": 8},
+  {"op": "print", "tag": "arrive"},
+  {"op": "wait", "s": 10},
+  {"op": "print", "tag": "done"}
+ ]
+}
